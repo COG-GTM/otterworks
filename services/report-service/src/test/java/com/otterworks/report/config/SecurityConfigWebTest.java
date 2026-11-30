@@ -54,10 +54,17 @@ public class SecurityConfigWebTest {
         for (int i = 0; i < 5; i++) {
             HttpHeaders headers = new HttpHeaders();
             headers.set(HttpHeaders.ACCEPT_LANGUAGE, "en-x-" + i);
-            restTemplate.exchange("/v3/api-docs", org.springframework.http.HttpMethod.GET,
-                    new HttpEntity<>(headers), String.class);
+            ResponseEntity<String> response = restTemplate.exchange("/v3/api-docs",
+                    org.springframework.http.HttpMethod.GET, new HttpEntity<>(headers), String.class);
+            assertEquals(HttpStatus.OK, response.getStatusCode());
         }
         Map<?, ?> cache = (Map<?, ?>) ReflectionTestUtils.getField(openAPIService, "cachedOpenAPI");
-        assertTrue(cache.size() <= 1, "cached OpenAPI documents: " + cache.keySet());
+        assertEquals(1, cache.size(), "cached OpenAPI documents: " + cache.keySet());
+    }
+
+    @Test
+    public void openApiServerUrlIsFixedRatherThanDerivedFromRequestHost() {
+        String docs = restTemplate.getForObject("/v3/api-docs", String.class);
+        assertTrue(docs.contains("\"servers\":[{\"url\":\"/\""), docs);
     }
 }
