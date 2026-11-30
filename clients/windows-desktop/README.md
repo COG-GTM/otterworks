@@ -99,7 +99,6 @@ dotnet build OtterWorks.Desktop.sln -c Release
 dotnet build OtterWorks.Desktop.sln -c Release -f net10.0-windows
 ```
 
-The `net48` target also needs the **.NET Framework 4.8 Developer Pack** (targeting pack).
 Visual Studio 2022 (MSBuild 17) cannot build the `net10.0-windows` target; use the .NET 10
 SDK or Visual Studio 2026.
 
