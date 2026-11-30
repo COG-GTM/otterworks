@@ -91,6 +91,8 @@ dotnet build OtterWorks.Desktop.sln -c Release
 
 Or build one target with `-f net48` or `-f net10.0-windows`.
 
+NuGet versions are pinned in `OtterWorks.Desktop/packages.lock.json`. Add `-p:RestoreLockedMode=true` to fail when the lock file is out of date instead of rewriting it.
+
 ## Run
 
 ```powershell
