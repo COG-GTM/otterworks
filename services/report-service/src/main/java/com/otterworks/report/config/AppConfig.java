@@ -56,6 +56,8 @@ public class AppConfig {
 
         CloseableHttpClient httpClient = HttpClients.custom()
                 .setConnectionManager(connectionManager)
+                // HttpClient 5 retries 429/503 by default; HttpClient 4 surfaced them immediately
+                .disableAutomaticRetries()
                 .setDefaultRequestConfig(RequestConfig.custom()
                         .setResponseTimeout(Timeout.ofMilliseconds(readTimeout))
                         .build())
