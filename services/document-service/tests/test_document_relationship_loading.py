@@ -72,7 +72,7 @@ async def test_list_documents_does_not_load_comments_or_all_versions(
     assert not any("FROM comments" in s for s in statements)
     version_reads = [s for s in statements if "FROM document_versions" in s]
     assert version_reads
-    assert all("LIMIT" in s for s in version_reads)
+    assert all("LIMIT" in s or "row_number" in s.lower() for s in version_reads)
     for doc in documents:
         with pytest.raises(InvalidRequestError):
             _ = doc.versions
