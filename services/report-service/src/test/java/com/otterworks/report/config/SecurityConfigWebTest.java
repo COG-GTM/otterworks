@@ -1,6 +1,7 @@
 package com.otterworks.report.config;
 
 import org.junit.jupiter.api.Test;
+import org.springdoc.core.service.OpenAPIService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -10,19 +11,27 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Runs against a real servlet container so error dispatches to /error go through the
  * security filter chain (MockMvc does not perform them).
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "spring.datasource.url=jdbc:h2:mem:security-web-test;DB_CLOSE_DELAY=-1")
 @ActiveProfiles("test")
 public class SecurityConfigWebTest {
 
     @Autowired
     private TestRestTemplate restTemplate;
+
+    @Autowired
+    private OpenAPIService openAPIService;
 
     @Test
     public void invalidReportRequestReturns400NotForbidden() {
@@ -38,5 +47,17 @@ public class SecurityConfigWebTest {
     public void openApiDocsAreServedAsJsonAndYaml() {
         assertEquals(HttpStatus.OK, restTemplate.getForEntity("/v3/api-docs", String.class).getStatusCode());
         assertEquals(HttpStatus.OK, restTemplate.getForEntity("/v3/api-docs.yaml", String.class).getStatusCode());
+    }
+
+    @Test
+    public void openApiCacheDoesNotGrowWithCallerSuppliedLocales() {
+        for (int i = 0; i < 5; i++) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.set(HttpHeaders.ACCEPT_LANGUAGE, "en-x-" + i);
+            restTemplate.exchange("/v3/api-docs", org.springframework.http.HttpMethod.GET,
+                    new HttpEntity<>(headers), String.class);
+        }
+        Map<?, ?> cache = (Map<?, ?>) ReflectionTestUtils.getField(openAPIService, "cachedOpenAPI");
+        assertTrue(cache.size() <= 1, "cached OpenAPI documents: " + cache.keySet());
     }
 }
