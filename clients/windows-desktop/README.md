@@ -42,8 +42,11 @@ clients/windows-desktop/
 
 - **Windows 10/11 or Windows Server 2019/2022**
 - **.NET 10 SDK** (`dotnet --list-sdks` shows `10.0.x`), which builds both targets.
-- **.NET Framework 4.8 runtime** (preinstalled on current Windows) and the
-  **.NET Framework 4.8 Developer Pack** (reference assemblies) for the `net48` build.
+- To run: the **.NET Framework 4.8 runtime** (preinstalled on current Windows) for `net48`,
+  and the **.NET 10 Desktop Runtime** for `net10.0-windows` (installed with the SDK; other
+  machines need it separately).
+- The `net48` reference assemblies are restored from NuGet, so the .NET Framework 4.8
+  Developer Pack is not required.
 - Optional: **Visual Studio 2026** (VS 2022 / MSBuild 17.x cannot load a .NET 10 target).
 
 ## Configuration
@@ -98,7 +101,7 @@ NuGet versions are pinned in `OtterWorks.Desktop/packages.lock.json`. Add `-p:Re
 ```powershell
 # .NET Framework 4.8
 .\OtterWorks.Desktop\bin\Release\net48\OtterWorks.Desktop.exe
-# .NET 10
+# .NET 10 (needs the .NET 10 Desktop Runtime)
 .\OtterWorks.Desktop\bin\Release\net10.0-windows\OtterWorks.Desktop.exe
 ```
 
