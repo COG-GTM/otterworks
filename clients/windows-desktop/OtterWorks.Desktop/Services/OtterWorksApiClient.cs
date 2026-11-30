@@ -102,7 +102,7 @@ namespace OtterWorks.Desktop.Services
                 throw new ApiException(
                     0,
                     "Could not reach the OtterWorks backend. Verify it is running and that the " +
-                    "API base URL is correct.\n\n" + ex.Message);
+                    "API base URL is correct.\n\n" + DescribeSendFailure(ex));
             }
             catch (TaskCanceledException)
             {
@@ -139,6 +139,20 @@ namespace OtterWorks.Desktop.Services
                         "The OtterWorks backend returned an unexpected (non-JSON) response.");
                 }
             }
+        }
+
+        private static string DescribeSendFailure(HttpRequestException ex)
+        {
+#if NET8_0_OR_GREATER
+            // .NET Framework 4.8 reports every transport failure with this text; .NET reports
+            // the socket error instead (e.g. "No connection could be made because the target
+            // machine actively refused it. (localhost:8080)").
+            if (ex.HttpRequestError != HttpRequestError.Unknown)
+            {
+                return "An error occurred while sending the request.";
+            }
+#endif
+            return ex.Message;
         }
 
         private void ApplyAuth(HttpRequestMessage request)
