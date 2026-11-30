@@ -43,10 +43,16 @@ class Document(Base):
     )
 
     versions: Mapped[list["DocumentVersion"]] = relationship(
-        back_populates="document", cascade="all, delete-orphan", lazy="selectin"
+        back_populates="document",
+        cascade="all, delete-orphan",
+        lazy="raise",
+        passive_deletes=True,
     )
     comments: Mapped[list["Comment"]] = relationship(
-        back_populates="document", cascade="all, delete-orphan", lazy="selectin"
+        back_populates="document",
+        cascade="all, delete-orphan",
+        lazy="raise",
+        passive_deletes=True,
     )
 
 
