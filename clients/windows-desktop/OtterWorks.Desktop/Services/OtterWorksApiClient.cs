@@ -31,7 +31,8 @@ namespace OtterWorks.Desktop.Services
             _baseUrl = settings.ApiBaseUrl.TrimEnd('/');
 
             // .NET 10 routes loopback through HTTP_PROXY/ALL_PROXY; .NET Framework never did.
-            var handler = new HttpClientHandler { UseProxy = !new Uri(_baseUrl).IsLoopback };
+            bool loopback = Uri.TryCreate(_baseUrl, UriKind.Absolute, out Uri baseUri) && baseUri.IsLoopback;
+            var handler = new HttpClientHandler { UseProxy = !loopback };
             _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
         }
 
