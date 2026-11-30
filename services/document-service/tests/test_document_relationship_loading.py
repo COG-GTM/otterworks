@@ -57,7 +57,7 @@ async def test_get_does_not_load_versions_or_comments(
 
 
 @pytest.mark.asyncio
-async def test_list_documents_does_not_load_comments(
+async def test_list_documents_does_not_load_comments_or_all_versions(
     db_session: AsyncSession, owner_id: uuid.UUID, statements: list[str]
 ):
     service = DocumentService(db_session)
@@ -70,3 +70,9 @@ async def test_list_documents_does_not_load_comments(
 
     assert total == 2
     assert not any("FROM comments" in s for s in statements)
+    version_reads = [s for s in statements if "FROM document_versions" in s]
+    assert version_reads
+    assert all("LIMIT" in s for s in version_reads)
+    for doc in documents:
+        with pytest.raises(InvalidRequestError):
+            _ = doc.versions
