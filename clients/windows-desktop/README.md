@@ -45,10 +45,12 @@ clients/windows-desktop/
 ## Prerequisites
 
 - **Windows 10/11 or Windows Server 2019/2022**
-- **.NET 10 SDK** to build (restores `Newtonsoft.Json` from NuGet automatically).
-- **.NET Framework 4.8 Developer Pack** (targeting pack) for the `net48` target.
+- **.NET 10 SDK** to build both targets (restores `Newtonsoft.Json` from NuGet automatically).
+  The `net48` reference assemblies come from NuGet too, so the .NET Framework 4.8 Developer
+  Pack is not required.
 - To run: the **.NET Framework 4.8 runtime** (preinstalled on current Windows) for `net48`,
-  the **.NET 10 Desktop Runtime** for `net10.0-windows`.
+  and the **.NET 10 Desktop Runtime** for `net10.0-windows` (installed with the SDK; other
+  machines need it separately).
 
 ## Configuration
 
