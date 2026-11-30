@@ -49,6 +49,8 @@ clients/windows-desktop/
 - **.NET 10 SDK** (`dotnet --list-sdks` shows `10.0.x`). It includes the .NET 10 Windows
   Desktop runtime the `net10.0-windows` build runs on.
 - **.NET Framework 4.8 Developer Pack** (targeting pack), to build the `net48` target.
+- **.NET Framework 4.8 runtime** (preinstalled on Windows 10 1903+, Windows 11 and Windows
+  Server 2022; install it on Windows Server 2019), to run the `net48` build.
 
 The project is SDK-style and multi-targets `net10.0-windows` (the migration target) and
 `net48` (the existing client, kept building until the .NET 10 client is signed off).
