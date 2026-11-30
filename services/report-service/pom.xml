@@ -33,6 +33,8 @@
         <!-- Commons Text — report banner/footer interpolation. >= 1.10.0 required (CVE-2022-42889) -->
         <commons-text.version>1.12.0</commons-text.version>
         <mockito.version>5.11.0</mockito.version>
+        <!-- Boot 3.2.12 manages Tomcat 10.1.33; 10.1.42+ fixes CVE-2025-48988 / CVE-2025-48976 -->
+        <tomcat.version>10.1.44</tomcat.version>
     </properties>
 
     <dependencies>
