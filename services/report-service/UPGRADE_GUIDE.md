@@ -124,7 +124,7 @@ Spring Boot 3.x requires Java 17+ (Axis 1) and jakarta namespace (Axis 3).
 ```bash
 mvn spring-boot:run       # application starts without errors
 mvn test                  # all tests pass
-curl http://localhost:8080/health   # returns {"status":"healthy",...}
+curl http://localhost:8091/health   # returns {"status":"healthy",...}
 ```
 
 ---
@@ -331,8 +331,8 @@ springdoc.swagger-ui.path=/swagger-ui.html
 
 ```bash
 mvn spring-boot:run
-curl http://localhost:8080/v3/api-docs       # returns OpenAPI 3.0 JSON
-# Open http://localhost:8080/swagger-ui.html  in a browser
+curl http://localhost:8091/v3/api-docs       # returns OpenAPI 3.0 JSON
+# Open http://localhost:8091/swagger-ui.html  in a browser
 ```
 
 ---
