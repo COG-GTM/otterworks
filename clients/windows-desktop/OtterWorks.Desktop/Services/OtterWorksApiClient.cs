@@ -30,7 +30,9 @@ namespace OtterWorks.Desktop.Services
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _baseUrl = settings.ApiBaseUrl.TrimEnd('/');
 
-            _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            // .NET 10 routes loopback through HTTP_PROXY/ALL_PROXY; .NET Framework never did.
+            var handler = new HttpClientHandler { UseProxy = !new Uri(_baseUrl).IsLoopback };
+            _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
         }
 
         public async Task<AuthResponse> RegisterAsync(string displayName, string email, string password)
