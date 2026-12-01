@@ -7,6 +7,8 @@ namespace OtterWorks.AuditService.Services;
 
 public class DynamoDbAuditRepository : IAuditRepository
 {
+    private const string TenantAttribute = "TenantId";
+
     private readonly IAmazonDynamoDB _dynamoDb;
     private readonly AwsSettings _settings;
     private readonly ILogger<DynamoDbAuditRepository> _logger;
@@ -33,6 +35,9 @@ public class DynamoDbAuditRepository : IAuditRepository
             ["ResourceId"] = new AttributeValue { S = auditEvent.ResourceId },
             ["Timestamp"] = new AttributeValue { S = auditEvent.Timestamp.ToString("O") },
         };
+
+        if (!string.IsNullOrEmpty(_settings.TenantId))
+            item[TenantAttribute] = new AttributeValue { S = _settings.TenantId };
 
         if (auditEvent.IpAddress is not null)
             item["IpAddress"] = new AttributeValue { S = auditEvent.IpAddress };
@@ -73,6 +78,9 @@ public class DynamoDbAuditRepository : IAuditRepository
 
         var response = await _dynamoDb.GetItemAsync(request);
         if (response.Item is null || response.Item.Count == 0)
+            return null;
+
+        if (!BelongsToTenant(response.Item))
             return null;
 
         return MapToAuditEvent(response.Item);
@@ -128,18 +136,7 @@ public class DynamoDbAuditRepository : IAuditRepository
             expressionValues[":toTs"] = new AttributeValue { S = to.Value.ToString("O") };
         }
 
-        var scanRequest = new ScanRequest
-        {
-            TableName = _settings.DynamoDbTable,
-        };
-
-        if (filterExpressions.Count > 0)
-        {
-            scanRequest.FilterExpression = string.Join(" AND ", filterExpressions);
-            scanRequest.ExpressionAttributeValues = expressionValues;
-            if (expressionNames.Count > 0)
-                scanRequest.ExpressionAttributeNames = expressionNames;
-        }
+        var scanRequest = BuildScanRequest(filterExpressions, expressionValues, expressionNames);
 
         var allEvents = new List<AuditEvent>();
         ScanResponse? response = null;
@@ -170,19 +167,10 @@ public class DynamoDbAuditRepository : IAuditRepository
 
     public async Task<List<AuditEvent>> GetAllUserEventsAsync(string userId)
     {
-        var scanRequest = new ScanRequest
-        {
-            TableName = _settings.DynamoDbTable,
-            FilterExpression = "#uid = :uid",
-            ExpressionAttributeNames = new Dictionary<string, string>
-            {
-                ["#uid"] = "UserId",
-            },
-            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
-            {
-                [":uid"] = new AttributeValue { S = userId },
-            },
-        };
+        var scanRequest = BuildScanRequest(
+            new List<string> { "#uid = :uid" },
+            new Dictionary<string, AttributeValue> { [":uid"] = new AttributeValue { S = userId } },
+            new Dictionary<string, string> { ["#uid"] = "UserId" });
 
         var events = new List<AuditEvent>();
         ScanResponse? response = null;
@@ -203,15 +191,10 @@ public class DynamoDbAuditRepository : IAuditRepository
 
     public async Task<List<AuditEvent>> GetResourceHistoryAsync(string resourceId)
     {
-        var scanRequest = new ScanRequest
-        {
-            TableName = _settings.DynamoDbTable,
-            FilterExpression = "ResourceId = :rid",
-            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
-            {
-                [":rid"] = new AttributeValue { S = resourceId },
-            },
-        };
+        var scanRequest = BuildScanRequest(
+            new List<string> { "ResourceId = :rid" },
+            new Dictionary<string, AttributeValue> { [":rid"] = new AttributeValue { S = resourceId } },
+            new Dictionary<string, string>());
 
         var events = new List<AuditEvent>();
         ScanResponse? response = null;
@@ -232,20 +215,14 @@ public class DynamoDbAuditRepository : IAuditRepository
 
     public async Task<List<AuditEvent>> GetEventsByDateRangeAsync(DateTime from, DateTime to)
     {
-        var scanRequest = new ScanRequest
-        {
-            TableName = _settings.DynamoDbTable,
-            FilterExpression = "#ts >= :fromTs AND #ts <= :toTs",
-            ExpressionAttributeNames = new Dictionary<string, string>
-            {
-                ["#ts"] = "Timestamp",
-            },
-            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+        var scanRequest = BuildScanRequest(
+            new List<string> { "#ts >= :fromTs AND #ts <= :toTs" },
+            new Dictionary<string, AttributeValue>
             {
                 [":fromTs"] = new AttributeValue { S = from.ToString("O") },
                 [":toTs"] = new AttributeValue { S = to.ToString("O") },
             },
-        };
+            new Dictionary<string, string> { ["#ts"] = "Timestamp" });
 
         var events = new List<AuditEvent>();
         ScanResponse? response = null;
@@ -318,6 +295,43 @@ public class DynamoDbAuditRepository : IAuditRepository
         var deleted = idList.Count - totalFailed;
         _logger.LogInformation("Deleted {Deleted} of {Total} audit events from DynamoDB", deleted, idList.Count);
         return deleted;
+    }
+
+    private ScanRequest BuildScanRequest(
+        List<string> filterExpressions,
+        Dictionary<string, AttributeValue> expressionValues,
+        Dictionary<string, string> expressionNames)
+    {
+        if (!string.IsNullOrEmpty(_settings.TenantId))
+        {
+            filterExpressions.Insert(0, "#tenant = :tenant");
+            expressionValues[":tenant"] = new AttributeValue { S = _settings.TenantId };
+            expressionNames["#tenant"] = TenantAttribute;
+        }
+
+        var scanRequest = new ScanRequest
+        {
+            TableName = _settings.DynamoDbTable,
+        };
+
+        if (filterExpressions.Count > 0)
+        {
+            scanRequest.FilterExpression = string.Join(" AND ", filterExpressions);
+            scanRequest.ExpressionAttributeValues = expressionValues;
+            if (expressionNames.Count > 0)
+                scanRequest.ExpressionAttributeNames = expressionNames;
+        }
+
+        return scanRequest;
+    }
+
+    private bool BelongsToTenant(Dictionary<string, AttributeValue> item)
+    {
+        if (string.IsNullOrEmpty(_settings.TenantId))
+            return true;
+
+        return item.TryGetValue(TenantAttribute, out var tenant) &&
+            string.Equals(tenant.S, _settings.TenantId, StringComparison.Ordinal);
     }
 
     private static AuditEvent MapToAuditEvent(Dictionary<string, AttributeValue> item)
