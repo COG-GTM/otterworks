@@ -83,6 +83,18 @@ describe('DashboardComponent', () => {
       expect(el.querySelectorAll('.chart-card canvas').length).toBe(2);
     });
 
+    it('shows no empty state while chart data is still loading', () => {
+      httpMock = TestBed.inject(HttpTestingController);
+      fixture.detectChanges();
+      const [statsReq] = httpMock.match(summaryUrl);
+      statsReq.flush({ users: { total: 3, by_role: { admin: 3 } } });
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(el.querySelectorAll('.chart-empty').length).toBe(0);
+      httpMock.match(summaryUrl).forEach(req => req.flush({}));
+    });
+
     it('shows an empty state instead of a placeholder bar when there is no data', () => {
       const el = render({
         users: { total: 0, by_role: {} },

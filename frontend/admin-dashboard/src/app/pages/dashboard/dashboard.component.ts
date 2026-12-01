@@ -85,7 +85,7 @@ import { DashboardStats } from '../../core/models/analytics.model';
                 [options]="roleChartOptions"
                 type="bar">
               </canvas>
-              <ng-template #noUsers><p class="chart-empty">No users yet</p></ng-template>
+              <ng-template #noUsers><p *ngIf="chartsLoaded" class="chart-empty">No users yet</p></ng-template>
             </mat-card-content>
           </mat-card>
 
@@ -100,7 +100,7 @@ import { DashboardStats } from '../../core/models/analytics.model';
                 [options]="auditActionsChartOptions"
                 type="bar">
               </canvas>
-              <ng-template #noAuditEvents><p class="chart-empty">No audit events in the last 7 days</p></ng-template>
+              <ng-template #noAuditEvents><p *ngIf="chartsLoaded" class="chart-empty">No audit events in the last 7 days</p></ng-template>
             </mat-card-content>
           </mat-card>
         </div>
@@ -178,6 +178,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   stats: DashboardStats | null = null;
   loading = true;
 
+  chartsLoaded = false;
   roleChartData: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
   auditActionsChartData: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
 
@@ -223,6 +224,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
           borderRadius: 4,
         }],
       };
+
+      this.chartsLoaded = true;
     });
   }
 
