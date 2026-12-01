@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, Suspense } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   Search,
   FileText,
@@ -62,13 +62,18 @@ function SearchContent() {
   }, [searchParams]);
   const [showFilters, setShowFilters] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ["search", submittedQuery, typeFilter],
-    queryFn: () =>
-      searchApi.search({
-        query: submittedQuery,
-        type: typeFilter === "all" ? undefined : (typeFilter as "file" | "document" | "folder"),
-      }),
+    queryFn: ({ pageParam }) =>
+      searchApi.search(
+        {
+          query: submittedQuery,
+          type: typeFilter === "all" ? undefined : (typeFilter as "file" | "document" | "folder"),
+        },
+        pageParam
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: submittedQuery.length > 0,
   });
 
@@ -80,7 +85,8 @@ function SearchContent() {
     [query]
   );
 
-  const results = data?.data || [];
+  const results = data?.pages.flatMap((page) => page.data) ?? [];
+  const total = data?.pages[0]?.total ?? results.length;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -158,11 +164,23 @@ function SearchContent() {
       ) : submittedQuery ? (
         <div className="space-y-1">
           <p className="text-sm text-gray-500 mb-4">
-            {data?.total || results.length} result{results.length !== 1 ? "s" : ""} for &ldquo;{submittedQuery}&rdquo;
+            {total} result{total !== 1 ? "s" : ""} for &ldquo;{submittedQuery}&rdquo;
           </p>
           {results.map((result) => (
             <SearchResultRow key={result.id} result={result} />
           ))}
+          {hasNextPage && (
+            <div className="flex justify-center pt-4">
+              <button
+                type="button"
+                onClick={() => fetchNextPage()}
+                disabled={isFetchingNextPage}
+                className="px-4 py-2 text-sm font-medium text-otter-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition disabled:opacity-50"
+              >
+                {isFetchingNextPage ? "Loading..." : `Show more (${results.length} of ${total})`}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <EmptyState

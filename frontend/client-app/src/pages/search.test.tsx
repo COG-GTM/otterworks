@@ -1,0 +1,78 @@
+import type { ReactNode } from "react";
+import { http, HttpResponse } from "msw";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import SearchPage from "./search";
+import { billingServer } from "../test-setup";
+
+vi.mock("@/components/layout/app-shell", () => ({
+  AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
+const TOTAL = 21;
+
+function mockSearch(requests: URLSearchParams[]) {
+  billingServer.use(
+    http.get("http://localhost:3000/api/v1/search", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(params);
+      const page = Number(params.get("page") ?? 1);
+      const size = Number(params.get("size") ?? 20);
+      const start = (page - 1) * size;
+      const results = Array.from(
+        { length: Math.max(0, Math.min(size, TOTAL - start)) },
+        (_, i) => ({ id: `doc-${start + i + 1}`, type: "document", title: `Report ${start + i + 1}` })
+      );
+      return HttpResponse.json({ results, total: TOTAL, page, page_size: size, query: params.get("q") });
+    })
+  );
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/search?q=report"]}>
+        <SearchPage />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+describe("Search paging", () => {
+  it("loads matches past the first page", async () => {
+    const requests: URLSearchParams[] = [];
+    mockSearch(requests);
+    renderPage();
+
+    expect(await screen.findByText("Report 20")).toBeInTheDocument();
+    expect(screen.getByText(/21 results for/)).toBeInTheDocument();
+    expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more (20 of 21)" }));
+
+    expect(await screen.findByText("Report 21")).toBeInTheDocument();
+    expect(screen.getByText("Report 1")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Show more/ })).not.toBeInTheDocument();
+    expect(requests.map((p) => p.get("page"))).toEqual(["1", "2"]);
+  });
+
+  it("starts again from the first page when the type filter changes", async () => {
+    const requests: URLSearchParams[] = [];
+    mockSearch(requests);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show more (20 of 21)" }));
+    expect(await screen.findByText("Report 21")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Documents" }));
+
+    await waitFor(() => expect(requests.at(-1)?.get("type")).toBe("document"));
+    expect(requests.at(-1)?.get("page")).toBe("1");
+    expect(await screen.findByRole("button", { name: "Show more (20 of 21)" })).toBeInTheDocument();
+    expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
+  });
+});
