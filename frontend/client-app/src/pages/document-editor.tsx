@@ -18,6 +18,7 @@ import { CollaborativeEditor } from "@/components/editor/collaborative-editor";
 import { UserPresenceAvatars } from "@/components/editor/user-presence-avatars";
 import { PageLoader } from "@/components/ui/loading-spinner";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { documentsApi } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/utils";
 
@@ -38,6 +39,7 @@ function DocumentEditorContent() {
   const documentId = params.id as string;
   const [title, setTitle] = useState("");
   const [isTitleEditing, setIsTitleEditing] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareEmail, setShareEmail] = useState("");
   const [shareCopied, setShareCopied] = useState(false);
@@ -197,7 +199,10 @@ function DocumentEditorContent() {
               Share
             </button>
             <button
-              onClick={() => deleteMutation.mutate()}
+              type="button"
+              aria-label="Delete document"
+              onClick={() => setDeleteOpen(true)}
+              disabled={deleteMutation.isPending}
               className="flex items-center gap-1.5 px-3 py-2 text-sm text-red-600 bg-white border border-red-200 rounded-lg hover:bg-red-50 transition"
             >
               <Trash2 size={16} />
@@ -289,6 +294,17 @@ function DocumentEditorContent() {
         documentId={documentId}
         initialContent={document.content}
         onUpdate={debouncedSave}
+      />
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete document"
+        description={`Are you sure you want to delete “${document.title}”?`}
+        variant="destructive"
+        onConfirm={() => {
+          setDeleteOpen(false);
+          deleteMutation.mutate();
+        }}
+        onCancel={() => setDeleteOpen(false)}
       />
     </div>
   );
