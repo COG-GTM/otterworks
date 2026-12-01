@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, Suspense } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   Search,
   FileText,
   FolderOpen,
@@ -62,7 +63,7 @@ function SearchContent() {
   }, [searchParams]);
   const [showFilters, setShowFilters] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isError, isFetching, isPending, refetch } = useQuery({
     queryKey: ["search", submittedQuery, typeFilter],
     queryFn: () =>
       searchApi.search({
@@ -147,8 +148,28 @@ function SearchContent() {
       )}
 
       {/* Results */}
-      {submittedQuery && isLoading ? (
+      {submittedQuery && isPending ? (
         <PageLoader />
+      ) : submittedQuery && isError && data === undefined ? (
+        <div className="py-16 px-4 text-center">
+          <div role="alert">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-red-50">
+              <AlertTriangle size={28} className="text-red-600" aria-hidden="true" />
+            </div>
+            <h2 className="text-lg font-medium text-gray-900 mb-1">Search failed</h2>
+            <p className="text-sm text-gray-500 mb-4">
+              We couldn&apos;t load search results. Please try again.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="px-4 py-2 bg-otter-600 text-white rounded-lg hover:bg-otter-700 transition text-sm font-medium disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
       ) : submittedQuery && results.length === 0 ? (
         <EmptyState
           icon={Search}
