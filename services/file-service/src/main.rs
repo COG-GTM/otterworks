@@ -5,6 +5,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 mod alerts;
 mod config;
+mod content_disposition;
 mod errors;
 mod events;
 mod handlers;

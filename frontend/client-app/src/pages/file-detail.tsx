@@ -48,8 +48,8 @@ function FileDetailContent() {
   });
 
   const { data: presignedUrl, isLoading: isUrlLoading } = useQuery({
-    queryKey: ["files", fileId, "download-url"],
-    queryFn: () => filesApi.getDownloadUrl(fileId),
+    queryKey: ["files", fileId, "preview-url"],
+    queryFn: () => filesApi.getDownloadUrl(fileId, { inline: true }),
     enabled: !!file,
     staleTime: 30 * 60 * 1000,
   });
