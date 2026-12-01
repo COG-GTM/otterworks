@@ -63,13 +63,20 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
     },
   });
 
-  const deleteMutation = useMutation({
+  const { mutate: deleteDocument, isPending: isDeleting } = useMutation({
     mutationFn: () => documentsApi.delete(documentId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["documents"] });
       navigate("/documents");
     },
   });
+
+  const confirmDelete = useCallback(() => {
+    setDeleteOpen(false);
+    deleteDocument();
+  }, [deleteDocument]);
+
+  const cancelDelete = useCallback(() => setDeleteOpen(false), []);
 
   useEffect(() => {
     if (document?.content && latestContentRef.current === null) {
@@ -201,7 +208,7 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
               type="button"
               aria-label="Delete document"
               onClick={() => setDeleteOpen(true)}
-              disabled={deleteMutation.isPending}
+              disabled={isDeleting}
               className="flex items-center gap-1.5 px-3 py-2 text-sm text-red-600 bg-white border border-red-200 rounded-lg hover:bg-red-50 transition"
             >
               <Trash2 size={16} />
@@ -299,11 +306,8 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
         title="Delete document"
         description={`Are you sure you want to delete “${document.title}”?`}
         variant="destructive"
-        onConfirm={() => {
-          setDeleteOpen(false);
-          deleteMutation.mutate();
-        }}
-        onCancel={() => setDeleteOpen(false)}
+        onConfirm={confirmDelete}
+        onCancel={cancelDelete}
       />
     </div>
   );

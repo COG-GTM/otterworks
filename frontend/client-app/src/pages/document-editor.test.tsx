@@ -90,3 +90,19 @@ it("dismisses the confirmation when navigating to a different document", async (
   expect(await screen.findByRole("heading", { name: "Other draft" })).toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+it("keeps focus on Confirm when the editor data refreshes", async () => {
+  billingServer.use(http.get(url, () => HttpResponse.json(draft)));
+  const queryClient = renderEditor();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Delete document" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+  const confirm = within(dialog).getByRole("button", { name: "Confirm" });
+  confirm.focus();
+
+  queryClient.setQueryData(["documents", id], { ...draft, title: "Updated draft" });
+
+  expect(await screen.findByRole("heading", { name: "Updated draft", exact: true })).toBeVisible();
+  expect(confirm).toHaveFocus();
+});
