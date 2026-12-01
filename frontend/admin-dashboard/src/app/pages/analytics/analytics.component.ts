@@ -72,12 +72,13 @@ import { AnalyticsReport } from '../../core/models/analytics.model';
             <mat-card-title>Users by role</mat-card-title>
           </mat-card-header>
           <mat-card-content>
-            <canvas baseChart
+            <canvas *ngIf="usersByRoleChart.labels?.length; else noUsers" baseChart
               [datasets]="usersByRoleChart.datasets"
               [labels]="usersByRoleChart.labels"
               [options]="barChartOptions"
               type="bar">
             </canvas>
+            <ng-template #noUsers><p class="chart-empty">No users yet</p></ng-template>
           </mat-card-content>
         </mat-card>
 
@@ -109,6 +110,15 @@ import { AnalyticsReport } from '../../core/models/analytics.model';
     }
 
     .chart-card { padding: 16px; }
+
+    .chart-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 200px;
+      margin: 0;
+      color: #999;
+    }
     .span-2 { grid-column: span 2; }
 
     @media (max-width: 960px) {
