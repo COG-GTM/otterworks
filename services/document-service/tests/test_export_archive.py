@@ -146,3 +146,12 @@ def test_does_not_normalise_invalid_names_onto_existing_exports(archive, name):
     with pytest.raises(OSError):
         archive.read_export(name)
 
+
+@pytest.mark.asyncio
+async def test_export_endpoint_rejects_oversized_name(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(tmp_path))
+
+    resp = await client.get("/api/v1/documents/exports", params={"name": "a/" * 1024})
+
+    assert resp.status_code == 422
+
