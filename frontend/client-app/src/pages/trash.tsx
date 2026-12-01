@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Trash2,
   RotateCcw,
@@ -21,6 +21,8 @@ import { formatFileSize, formatRelativeTime } from "@/lib/utils";
 import toast from "react-hot-toast";
 import type { FileItem } from "@/types";
 
+const PAGE_SIZE = 50;
+
 export default function TrashPage() {
   return (
     <AppShell>
@@ -33,12 +35,15 @@ export default function TrashPage() {
 
 function TrashContent() {
   const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<FileItem | null>(null);
   const [showEmptyTrashConfirm, setShowEmptyTrashConfirm] = useState(false);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["files", "trash"],
-    queryFn: () => filesApi.getTrashed(),
+  const { data, isLoading, isFetching, isPlaceholderData, isError, refetch } = useQuery({
+    queryKey: ["files", "trash", page],
+    queryFn: () => filesApi.getTrashed(page, PAGE_SIZE),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
   });
 
   const restoreMutation = useMutation({
@@ -66,14 +71,18 @@ function TrashContent() {
   const items = data?.data || [];
 
   const totalTrashed = data?.total ?? items.length;
+  const lastPage = Math.max(1, Math.ceil(totalTrashed / PAGE_SIZE));
+  const pageOutOfRange = data && page > lastPage;
+  if (pageOutOfRange && !isFetching && !isPlaceholderData) {
+    setPage(lastPage);
+  }
 
   const emptyTrashMutation = useMutation({
     mutationFn: async () => {
-      const pageSize = 50;
-      let batch = await filesApi.getTrashed(1, pageSize);
+      let batch = await filesApi.getTrashed(1, PAGE_SIZE);
       while (batch.data.length > 0) {
         await Promise.all(batch.data.map((item) => filesApi.permanentDelete(item.id)));
-        batch = await filesApi.getTrashed(1, pageSize);
+        batch = await filesApi.getTrashed(1, PAGE_SIZE);
       }
     },
     onSuccess: () => {
@@ -94,10 +103,10 @@ function TrashContent() {
             Items in trash will be permanently deleted after 30 days
           </p>
         </div>
-        {items.length > 0 && (
+        {totalTrashed > 0 && (
           <button
             onClick={() => setShowEmptyTrashConfirm(true)}
-            disabled={emptyTrashMutation.isPending}
+            disabled={isPlaceholderData || emptyTrashMutation.isPending}
             className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition disabled:opacity-50"
           >
             <Trash2 size={16} />
@@ -107,7 +116,7 @@ function TrashContent() {
       </div>
 
       {/* Warning banner */}
-      {items.length > 0 && (
+      {totalTrashed > 0 && (
         <div className="flex items-center gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl">
           <AlertTriangle size={18} className="text-amber-600 flex-shrink-0" />
           <p className="text-sm text-amber-800">
@@ -116,9 +125,35 @@ function TrashContent() {
         </div>
       )}
 
+      {(lastPage > 1 || page > 1) && (
+        <nav aria-label="Trash pagination" className="flex flex-wrap items-center justify-end gap-3 text-sm">
+          {data && !pageOutOfRange && <span className="text-gray-600">Page {page} of {lastPage}</span>}
+          <button
+            type="button"
+            onClick={() => setPage(page - 1)}
+            disabled={page === 1}
+            className="px-3 py-1.5 font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            onClick={() => setPage(page + 1)}
+            disabled={isPlaceholderData || !data?.hasMore}
+            className="px-3 py-1.5 font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+          >
+            Next
+          </button>
+        </nav>
+      )}
+
       {/* Trash items */}
-      {isLoading ? (
+      {isLoading || isPlaceholderData || pageOutOfRange ? (
         <PageLoader />
+      ) : isError && !data ? (
+        <div role="alert" className="text-sm text-gray-700">
+          Could not load Trash. <button type="button" onClick={() => refetch()} className="font-medium underline">Try again</button>
+        </div>
       ) : items.length === 0 ? (
         <EmptyState
           icon={Trash2}
