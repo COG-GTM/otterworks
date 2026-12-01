@@ -102,6 +102,12 @@ pub struct UploadResponse {
     pub file: FileMetadata,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct DownloadQuery {
+    /// Render in the browser (`Content-Disposition: inline`) instead of saving.
+    pub inline: Option<bool>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct DownloadResponse {
     pub url: String,

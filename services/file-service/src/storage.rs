@@ -3,7 +3,6 @@ use bytes::Bytes;
 use std::time::Duration;
 
 use crate::config::AwsConfig;
-use crate::content_disposition;
 use crate::errors::ServiceError;
 
 /// S3 client for file blob operations.
@@ -75,12 +74,12 @@ impl S3Client {
         Ok(body.into_bytes())
     }
 
-    /// Generate a presigned download URL whose response carries an RFC 5987
-    /// `Content-Disposition` for `file_name`.
+    /// Generate a presigned download URL whose response carries
+    /// `content_disposition` (see `content_disposition::{attachment, inline}`).
     pub async fn presigned_download_url(
         &self,
         key: &str,
-        file_name: &str,
+        content_disposition: &str,
         expires_in_secs: u64,
     ) -> Result<String, ServiceError> {
         let presigning = PresigningConfig::expires_in(Duration::from_secs(expires_in_secs))
@@ -91,7 +90,7 @@ impl S3Client {
             .get_object()
             .bucket(&self.bucket)
             .key(key)
-            .response_content_disposition(content_disposition::attachment(file_name))
+            .response_content_disposition(content_disposition)
             .presigned(presigning)
             .await
             .map_err(|e| ServiceError::S3Error(format!("presign failed: {e}")))?;
@@ -133,6 +132,7 @@ impl S3Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content_disposition;
     use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
     use percent_encoding::percent_decode_str;
 
@@ -170,12 +170,13 @@ mod tests {
             "a\"b; c.txt",
             "report.pdf",
         ] {
+            let expected = content_disposition::attachment(name);
             let url = s3
-                .presigned_download_url("files/owner/file", name, 3600)
+                .presigned_download_url("files/owner/file", &expected, 3600)
                 .await
                 .unwrap();
             let value = response_content_disposition(&url);
-            assert_eq!(value, content_disposition::attachment(name), "url: {url}");
+            assert_eq!(value, expected, "url: {url}");
             assert!(value.contains("filename=\""), "{value}");
             assert!(value.contains("filename*=UTF-8''"), "{value}");
         }
