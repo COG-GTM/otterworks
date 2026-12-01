@@ -1,19 +1,20 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { NgChartsModule } from 'ng2-charts';
 import { ChartConfiguration } from 'chart.js';
-import { Subject } from 'rxjs';
-import { takeUntil } from 'rxjs/operators';
+import { EMPTY, Subject, Subscription } from 'rxjs';
+import { catchError, takeUntil } from 'rxjs/operators';
 import { AdminApiService } from '../../core/services/admin-api.service';
 import { DashboardStats } from '../../core/models/analytics.model';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, MatCardModule, MatIconModule, MatProgressSpinnerModule, NgChartsModule],
+  imports: [CommonModule, MatButtonModule, MatCardModule, MatIconModule, MatProgressSpinnerModule, NgChartsModule],
   template: `
     <div class="page-container">
       <h1 class="page-title">Dashboard</h1>
@@ -22,7 +23,13 @@ import { DashboardStats } from '../../core/models/analytics.model';
         <mat-spinner diameter="40"></mat-spinner>
       </div>
 
-      <div *ngIf="!loading && stats">
+      <div *ngIf="error" class="error-container">
+        <mat-icon>error_outline</mat-icon>
+        <p role="alert">Failed to load dashboard stats.</p>
+        <button mat-raised-button color="primary" type="button" (click)="loadDashboard()">Retry</button>
+      </div>
+
+      <div *ngIf="!loading && !error && stats">
         <div class="stats-grid">
           <mat-card class="stat-card">
             <mat-icon class="stat-icon users-icon">people</mat-icon>
@@ -109,6 +116,9 @@ import { DashboardStats } from '../../core/models/analytics.model';
     .page-container { padding: 0; }
     .page-title { font-size: 1.5rem; font-weight: 600; color: #333; margin-bottom: 24px; }
     .loading-container { display: flex; justify-content: center; padding: 60px; }
+    .error-container { display: flex; flex-direction: column; align-items: center; padding: 60px; color: #c62828; }
+    .error-container .mat-icon { font-size: 48px; width: 48px; height: 48px; margin-bottom: 16px; }
+    .error-container p { margin-bottom: 16px; }
 
     .stats-grid {
       display: grid;
@@ -166,6 +176,7 @@ import { DashboardStats } from '../../core/models/analytics.model';
 export class DashboardComponent implements OnInit, OnDestroy {
   stats: DashboardStats | null = null;
   loading = true;
+  error = false;
 
   signupChartData: ChartConfiguration<'line'>['data'] = { labels: [], datasets: [] };
   activityChartData: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
@@ -183,17 +194,51 @@ export class DashboardComponent implements OnInit, OnDestroy {
   };
 
   private destroy$ = new Subject<void>();
+  private statsRequest?: Subscription;
+  private chartsRequest?: Subscription;
 
   constructor(private api: AdminApiService) {}
 
   ngOnInit(): void {
-    this.loadStats();
+    this.loadDashboard();
 
     this.api.statsChanged$
       .pipe(takeUntil(this.destroy$))
       .subscribe(() => this.loadStats());
+  }
 
-    this.api.getAnalyticsReport().subscribe(report => {
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
+  loadDashboard(): void {
+    this.loadStats();
+    this.loadCharts();
+  }
+
+  private loadStats(): void {
+    this.statsRequest?.unsubscribe();
+    this.loading = true;
+    this.error = false;
+    this.statsRequest = this.api.getDashboardStats().pipe(takeUntil(this.destroy$)).subscribe({
+      next: stats => {
+        this.stats = stats;
+        this.loading = false;
+      },
+      error: () => {
+        this.loading = false;
+        this.error = true;
+      },
+    });
+  }
+
+  private loadCharts(): void {
+    this.chartsRequest?.unsubscribe();
+    this.chartsRequest = this.api.getAnalyticsReport().pipe(
+      catchError(() => EMPTY),
+      takeUntil(this.destroy$),
+    ).subscribe(report => {
       this.signupChartData = {
         labels: report.userSignups.map(d => d.label),
         datasets: [{
@@ -213,18 +258,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
           borderRadius: 4,
         }],
       };
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
-  }
-
-  private loadStats(): void {
-    this.api.getDashboardStats().subscribe((stats: DashboardStats) => {
-      this.stats = stats;
-      this.loading = false;
     });
   }
 }
