@@ -194,6 +194,8 @@ export class UsersComponent implements OnInit {
   roleFilter = '';
   statusFilter = '';
   private searchFilter = '';
+  private requestedPage = this.pageIndex + 1;
+  private requestedPageSize = this.pageSize;
   private readonly destroyRef = inject(DestroyRef);
   private readonly pageRequests = new Subject<UsersPageQuery>();
 
@@ -231,13 +233,17 @@ export class UsersComponent implements OnInit {
       this.total = total;
       this.pageIndex = page - 1;
       this.pageSize = perPage;
+      this.requestedPage = page;
+      this.requestedPageSize = perPage;
       this.loading = false;
     });
 
     this.loadUsers();
   }
 
-  loadUsers(page = this.pageIndex + 1, perPage = this.pageSize): void {
+  loadUsers(page = this.requestedPage, perPage = this.requestedPageSize): void {
+    this.requestedPage = page;
+    this.requestedPageSize = perPage;
     this.loading = true;
     this.pageRequests.next({
       page,

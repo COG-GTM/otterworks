@@ -14,9 +14,9 @@ describe('UsersComponent', () => {
     return http.expectOne(request => request.url === '/api/v1/admin/users' && request.method === 'GET');
   }
 
-  function showPage(page: number, total = 41, displayName = 'Alice Example', perPage = 20): void {
+  function showPage(page: number, total = 41, displayName = 'Alice Example', perPage = 20, status = 'active'): void {
     expectUsersRequest().flush({
-      users: [{ id: `user-${page}`, display_name: displayName, email: 'alice@example.com', role: 'editor', status: 'active' }],
+      users: [{ id: `user-${page}`, display_name: displayName, email: 'alice@example.com', role: 'editor', status }],
       total,
       page,
       per_page: perPage,
@@ -123,7 +123,7 @@ describe('UsersComponent', () => {
   });
 
   it('should clear the old rows and total when a filter request fails', () => {
-    const snackBar = TestBed.inject(MatSnackBar);
+    const snackBar = fixture.debugElement.injector.get(MatSnackBar);
     const open = spyOn(snackBar, 'open');
     fixture.detectChanges();
     showPage(2, 41, 'Second Page User');
@@ -153,6 +153,36 @@ describe('UsersComponent', () => {
     expect(pageTwo.cancelled).toBeTrue();
     showPage(1, 1);
     expect(fixture.nativeElement.textContent).toContain('1 – 1 of 1');
+  });
+
+  it('should refresh the pending filtered page when a user action succeeds', () => {
+    const open = spyOn(fixture.debugElement.injector.get(MatSnackBar), 'open');
+    fixture.detectChanges();
+    showPage(2, 41, 'Second Page User', 10, 'suspended');
+    component.restoreUser(component.dataSource.data[0]);
+    const restore = http.expectOne({
+      method: 'PUT',
+      url: '/api/v1/admin/users/user-2/activate',
+    });
+
+    component.roleFilter = 'editor';
+    component.statusFilter = 'active';
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
+    input.value = 'Alice';
+    input.dispatchEvent(new Event('input'));
+    const filter = expectUsersRequest();
+    expect(filter.request.params.get('page')).toBe('1');
+
+    restore.flush({ id: 'user-2', status: 'active' });
+    const refresh = expectUsersRequest();
+    expect(filter.cancelled).toBeTrue();
+    expect(refresh.request.params.get('page')).toBe('1');
+    expect(refresh.request.params.get('per_page')).toBe('10');
+    expect(refresh.request.params.get('q')).toBe('Alice');
+    expect(refresh.request.params.get('role')).toBe('editor');
+    expect(refresh.request.params.get('status')).toBe('active');
+    refresh.flush({ users: [], total: 0, page: 1, per_page: 10 });
+    expect(open).toHaveBeenCalledWith('Second Page User has been restored', 'Dismiss', { duration: 3000 });
   });
 
   it('should load the last valid page when the current page no longer exists', () => {
