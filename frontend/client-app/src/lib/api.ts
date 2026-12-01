@@ -384,8 +384,7 @@ export const documentsApi = {
 export const searchApi = {
   search: async (
     filters: SearchFilters,
-    page = 1,
-    pageSize = 20
+    { page = 1, pageSize = 20, signal }: { page?: number; pageSize?: number; signal?: AbortSignal } = {}
   ): Promise<PaginatedResponse<SearchResult>> => {
     const { query, type, dateFrom, dateTo, owner } = filters;
     const params: Record<string, string | number | undefined> = {
@@ -397,7 +396,7 @@ export const searchApi = {
       date_to: dateTo,
       owner_id: owner,
     };
-    const { data } = await apiClient.get<Record<string, unknown>>("/search", { params });
+    const { data } = await apiClient.get<Record<string, unknown>>("/search", { params, signal });
     const rawResults = (data.results ?? []) as Record<string, unknown>[];
     const total = (data.total as number) ?? rawResults.length;
     const pg = (data.page as number) ?? 1;

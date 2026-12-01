@@ -17,16 +17,20 @@ interface MockOptions {
   matches?: number;
   reportedTotal?: (page: number) => number;
   failPage?: number;
+  holdPage?: { page: number; until: Promise<void> };
 }
 
 function mockSearch(requests: URLSearchParams[], options: MockOptions = {}) {
-  const { matches = TOTAL, reportedTotal = () => matches, failPage } = options;
+  const { matches = TOTAL, reportedTotal = () => matches, failPage, holdPage } = options;
   billingServer.use(
-    http.get("http://localhost:3000/api/v1/search", ({ request }) => {
+    http.get("http://localhost:3000/api/v1/search", async ({ request }) => {
       const params = new URL(request.url).searchParams;
       requests.push(params);
       const page = Number(params.get("page") ?? 1);
       const size = Number(params.get("size") ?? 20);
+      if (page === holdPage?.page && params.get("type") === null) {
+        await holdPage.until;
+      }
       if (page === failPage) {
         return HttpResponse.json({ error: "Search failed" }, { status: 500 });
       }
@@ -109,6 +113,30 @@ describe("Search paging", () => {
     expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
     expect(requests.at(-1)?.get("type")).toBeNull();
     expect(requests.at(-1)?.get("page")).toBe("1");
+  });
+
+  it("starts again from the first page when returning while the next page is still loading", async () => {
+    const requests: URLSearchParams[] = [];
+    let releasePage2 = () => {};
+    const until = new Promise<void>((resolve) => {
+      releasePage2 = resolve;
+    });
+    mockSearch(requests, { holdPage: { page: 2, until } });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show more (20 of 21)" }));
+    await waitFor(() => expect(requests.at(-1)?.get("page")).toBe("2"));
+
+    fireEvent.click(screen.getAllByRole("button")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Documents" }));
+    await waitFor(() => expect(requests.at(-1)?.get("type")).toBe("document"));
+    fireEvent.click(await screen.findByRole("button", { name: "All types" }));
+    releasePage2();
+
+    expect(await screen.findByRole("button", { name: "Show more (20 of 21)" })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show more (20 of 21)" })).toBeInTheDocument();
   });
 
   it("stops paging on a short page even when the estimated total is higher", async () => {

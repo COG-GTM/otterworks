@@ -71,13 +71,13 @@ function SearchContent() {
     isFetchNextPageError,
   } = useInfiniteQuery({
     queryKey: ["search", submittedQuery, typeFilter],
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       searchApi.search(
         {
           query: submittedQuery,
           type: typeFilter === "all" ? undefined : (typeFilter as "file" | "document" | "folder"),
         },
-        pageParam
+        { page: pageParam, signal }
       ),
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>
