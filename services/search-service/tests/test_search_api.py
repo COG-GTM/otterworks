@@ -191,3 +191,15 @@ class TestSearchCounting:
         searches_after, metric_after = self._counts(client)
         assert searches_after == searches_before
         assert metric_after == metric_before
+
+    def test_advanced_later_pages_are_not_counted(self, client):
+        searches_before, metric_before = self._counts(client)
+
+        first = client.post("/api/v1/search/advanced", json={"q": "report", "page": 1})
+        second = client.post("/api/v1/search/advanced", json={"q": "report", "page": 2})
+
+        assert first.status_code == 200
+        assert second.status_code == 200
+        searches_after, metric_after = self._counts(client)
+        assert searches_after == searches_before + 1
+        assert metric_after == metric_before + 1

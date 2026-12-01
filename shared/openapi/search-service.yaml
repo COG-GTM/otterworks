@@ -810,7 +810,7 @@ components:
           description: Top 20 queries that returned zero results
         total_searches:
           type: integer
-          description: Total number of searches executed
+          description: Total number of searches executed (a search's later pages are not counted again)
         avg_results_per_query:
           type: number
           format: float
