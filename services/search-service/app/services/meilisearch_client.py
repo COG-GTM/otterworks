@@ -181,7 +181,8 @@ class MeiliSearchService:
             for hit in result["hits"]:
                 all_hits.append(self._parse_hit(hit, index_name))
 
-        record_search_analytics(query, total)
+        if page == 1:
+            record_search_analytics(query, total)
 
         start = (page - 1) * page_size if multi_index else 0
         page_hits = all_hits[start : start + page_size]
@@ -234,7 +235,8 @@ class MeiliSearchService:
             for hit in result["hits"]:
                 all_hits.append(self._parse_hit(hit, index_name))
 
-        record_search_analytics(search_term or "*", total)
+        if page == 1:
+            record_search_analytics(search_term or "*", total)
 
         start = (page - 1) * page_size if multi_index else 0
         page_hits = all_hits[start : start + page_size]
