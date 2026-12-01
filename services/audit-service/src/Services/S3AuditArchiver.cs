@@ -140,6 +140,16 @@ public class S3AuditArchiver : IAuditArchiver
         return sb.ToString();
     }
 
-    private static string Esc(string? value) =>
-        value?.Replace("\"", "\"\"") ?? string.Empty;
+    private static readonly char[] FormulaPrefixes = { '=', '+', '-', '@', '\t', '\r' };
+
+    // Quotes are doubled for CSV; a leading formula character is neutralised so
+    // user-supplied values cannot execute when the export is opened in a spreadsheet.
+    internal static string Esc(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return string.Empty;
+
+        var escaped = value.Replace("\"", "\"\"");
+        return Array.IndexOf(FormulaPrefixes, escaped[0]) >= 0 ? "'" + escaped : escaped;
+    }
 }
