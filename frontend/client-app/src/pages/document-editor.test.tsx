@@ -69,6 +69,7 @@ describe("Document title editing", () => {
     const { input, patches } = await startRenaming("Discarded draft");
 
     fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.getByRole("button", { name: originalTitle })).toHaveFocus();
     await act(async () => {
       screen.getByRole("button", { name: "Share" }).focus();
     });
