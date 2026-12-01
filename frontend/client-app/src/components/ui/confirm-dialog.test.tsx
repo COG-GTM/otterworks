@@ -33,9 +33,12 @@ describe("ConfirmDialog", () => {
   it("restores focus to the opener after Escape, even after a rerender", () => {
     const { rerender } = render(<DialogExample />);
     const opener = openDialog();
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    confirm.focus();
     rerender(<DialogExample />);
+    expect(confirm).toHaveFocus();
 
-    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "Escape" });
+    fireEvent.keyDown(confirm, { key: "Escape" });
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
