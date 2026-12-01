@@ -83,7 +83,11 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
   }, []);
 
   useEffect(() => {
-    if (deleteError) deleteButtonRef.current?.focus();
+    const button = deleteButtonRef.current;
+    if (!deleteError || !button) return;
+
+    const { activeElement, body } = button.ownerDocument;
+    if (!activeElement || activeElement === body) button.focus();
   }, [deleteError]);
 
   useEffect(() => {

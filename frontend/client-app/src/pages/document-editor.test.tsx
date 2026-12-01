@@ -147,3 +147,31 @@ it("returns focus to the trash button after a failed DELETE", async () => {
     expect(trash).toHaveFocus();
   });
 });
+
+it("keeps focus on another input after a failed DELETE", async () => {
+  let finishDelete!: () => void;
+  const pendingDelete = new Promise<void>((resolve) => {
+    finishDelete = resolve;
+  });
+  billingServer.use(
+    http.get(url, () => HttpResponse.json(draft)),
+    http.delete(url, async () => {
+      await pendingDelete;
+      return new HttpResponse(null, { status: 500 });
+    }),
+  );
+  renderEditor(<input aria-label="Search" />);
+
+  const trash = await screen.findByRole("button", { name: "Delete document" });
+  fireEvent.click(trash);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(trash).toBeDisabled());
+
+  const search = screen.getByRole("textbox", { name: "Search" });
+  search.focus();
+  expect(search).toHaveFocus();
+  finishDelete();
+
+  await waitFor(() => expect(trash).toBeEnabled());
+  expect(search).toHaveFocus();
+});
