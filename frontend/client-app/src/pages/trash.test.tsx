@@ -90,6 +90,36 @@ describe("Trash file paging", () => {
     expect(restoreFile).toHaveBeenCalledExactlyOnceWith("51");
   });
 
+  it("disables pagination while a restore is pending", async () => {
+    renderTrash(101);
+    let completeRestore = () => {};
+    const pendingRestore = new Promise<void>((resolve) => { completeRestore = resolve; });
+    billingServer.use(http.post(`${filesUrl}/:id/restore`, async () => {
+      await pendingRestore;
+      return new HttpResponse(null, { status: 204 });
+    }));
+    expect(await screen.findByText("Trashed file 50.txt")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Trashed file 51.txt")).toBeInTheDocument();
+    const previous = screen.getByRole("button", { name: "Previous" });
+    const next = screen.getByRole("button", { name: "Next" });
+    expect(previous).toBeEnabled();
+    expect(next).toBeEnabled();
+    try {
+      fireEvent.click(screen.getAllByRole("button", { name: "Restore" })[0]);
+      await waitFor(() => {
+        expect(previous).toBeDisabled();
+        expect(next).toBeDisabled();
+      });
+    } finally {
+      completeRestore();
+    }
+    await waitFor(() => {
+      expect(previous).toBeEnabled();
+      expect(next).toBeEnabled();
+    });
+  });
+
   it("counts and empties all trashed files from page two", async () => {
     const { deleteFile } = renderTrash(51);
     await goToSecondPage();

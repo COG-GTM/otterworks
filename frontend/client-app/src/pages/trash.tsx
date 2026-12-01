@@ -98,6 +98,8 @@ function TrashContent() {
     },
     onError: () => toast.error("Failed to empty trash"),
   });
+  const isMutatingTrash =
+    restoreMutation.isPending || permanentDeleteMutation.isPending || emptyTrashMutation.isPending;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -136,7 +138,7 @@ function TrashContent() {
           <button
             type="button"
             onClick={() => setPage(page - 1)}
-            disabled={page === 1}
+            disabled={isMutatingTrash || page === 1}
             className="px-3 py-1.5 font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50"
           >
             Previous
@@ -144,7 +146,7 @@ function TrashContent() {
           <button
             type="button"
             onClick={() => setPage(page + 1)}
-            disabled={isPlaceholderData || !data?.hasMore}
+            disabled={isMutatingTrash || isPlaceholderData || !data?.hasMore}
             className="px-3 py-1.5 font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50"
           >
             Next
