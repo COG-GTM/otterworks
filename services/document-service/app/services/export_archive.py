@@ -37,8 +37,8 @@ class ExportArchive:
 
     def _resolve(self, name: str) -> str:
         base = os.path.realpath(self.base_dir)
-        path = os.path.realpath(os.path.join(base, name))
-        if not path.startswith(base + os.sep):
+        path = os.path.join(base, name)
+        if not os.path.realpath(path).startswith(base + os.sep):
             logger.warning("export_read_outside_archive", name=name)
             raise FileNotFoundError(name)
         return path

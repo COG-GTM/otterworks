@@ -139,3 +139,10 @@ async def test_export_endpoint_requires_authentication(client, monkeypatch, tmp_
     )
 
     assert resp.status_code == 401
+
+
+@pytest.mark.parametrize("name", ["report.md/", "absent/../report.md"])
+def test_does_not_normalise_invalid_names_onto_existing_exports(archive, name):
+    with pytest.raises(OSError):
+        archive.read_export(name)
+
