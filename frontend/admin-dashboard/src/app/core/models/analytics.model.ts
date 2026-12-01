@@ -15,9 +15,9 @@ export interface ChartDataPoint {
 }
 
 export interface AnalyticsReport {
-  userSignups: ChartDataPoint[];
+  usersByRole: ChartDataPoint[];
   storageUsage: ChartDataPoint[];
-  documentActivity: ChartDataPoint[];
+  topAuditActions: ChartDataPoint[];
   activeUsers: ChartDataPoint[];
   topFileTypes: ChartDataPoint[];
   peakHours: ChartDataPoint[];

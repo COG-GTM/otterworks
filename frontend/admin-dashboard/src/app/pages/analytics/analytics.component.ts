@@ -69,12 +69,12 @@ import { AnalyticsReport } from '../../core/models/analytics.model';
 
         <mat-card class="chart-card span-2">
           <mat-card-header>
-            <mat-card-title>User Signups (Monthly)</mat-card-title>
+            <mat-card-title>Users by role</mat-card-title>
           </mat-card-header>
           <mat-card-content>
             <canvas baseChart
-              [datasets]="signupsChart.datasets"
-              [labels]="signupsChart.labels"
+              [datasets]="usersByRoleChart.datasets"
+              [labels]="usersByRoleChart.labels"
               [options]="barChartOptions"
               type="bar">
             </canvas>
@@ -123,7 +123,7 @@ export class AnalyticsComponent implements OnInit {
   activeUsersChart: ChartConfiguration<'line'>['data'] = { labels: [], datasets: [] };
   storageChart: ChartConfiguration<'line'>['data'] = { labels: [], datasets: [] };
   fileTypesChart: ChartConfiguration<'pie'>['data'] = { labels: [], datasets: [] };
-  signupsChart: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
+  usersByRoleChart: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
   peakHoursChart: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
 
   lineChartOptions: ChartConfiguration<'line'>['options'] = {
@@ -184,10 +184,10 @@ export class AnalyticsComponent implements OnInit {
       }],
     };
 
-    this.signupsChart = {
-      labels: report.userSignups.map(d => d.label),
+    this.usersByRoleChart = {
+      labels: report.usersByRole.map(d => d.label),
       datasets: [{
-        data: report.userSignups.map(d => d.value),
+        data: report.usersByRole.map(d => d.value),
         backgroundColor: '#4fc3f7',
         borderRadius: 4,
       }],

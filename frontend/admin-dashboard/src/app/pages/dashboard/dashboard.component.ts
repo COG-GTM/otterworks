@@ -76,29 +76,31 @@ import { DashboardStats } from '../../core/models/analytics.model';
         <div class="charts-row">
           <mat-card class="chart-card">
             <mat-card-header>
-              <mat-card-title>User Signups</mat-card-title>
+              <mat-card-title>Users by role</mat-card-title>
             </mat-card-header>
             <mat-card-content>
-              <canvas baseChart
-                [datasets]="signupChartData.datasets"
-                [labels]="signupChartData.labels"
-                [options]="lineChartOptions"
-                type="line">
+              <canvas *ngIf="roleChartData.labels?.length; else noUsers" baseChart
+                [datasets]="roleChartData.datasets"
+                [labels]="roleChartData.labels"
+                [options]="roleChartOptions"
+                type="bar">
               </canvas>
+              <ng-template #noUsers><p class="chart-empty">No users yet</p></ng-template>
             </mat-card-content>
           </mat-card>
 
           <mat-card class="chart-card">
             <mat-card-header>
-              <mat-card-title>Document Activity</mat-card-title>
+              <mat-card-title>Top audit actions (last 7 days)</mat-card-title>
             </mat-card-header>
             <mat-card-content>
-              <canvas baseChart
-                [datasets]="activityChartData.datasets"
-                [labels]="activityChartData.labels"
-                [options]="barChartOptions"
+              <canvas *ngIf="auditActionsChartData.labels?.length; else noAuditEvents" baseChart
+                [datasets]="auditActionsChartData.datasets"
+                [labels]="auditActionsChartData.labels"
+                [options]="auditActionsChartOptions"
                 type="bar">
               </canvas>
+              <ng-template #noAuditEvents><p class="chart-empty">No audit events in the last 7 days</p></ng-template>
             </mat-card-content>
           </mat-card>
         </div>
@@ -161,25 +163,35 @@ import { DashboardStats } from '../../core/models/analytics.model';
     }
 
     .chart-card { padding: 16px; }
+
+    .chart-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 200px;
+      margin: 0;
+      color: #999;
+    }
   `],
 })
 export class DashboardComponent implements OnInit, OnDestroy {
   stats: DashboardStats | null = null;
   loading = true;
 
-  signupChartData: ChartConfiguration<'line'>['data'] = { labels: [], datasets: [] };
-  activityChartData: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
+  roleChartData: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
+  auditActionsChartData: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
 
-  lineChartOptions: ChartConfiguration<'line'>['options'] = {
+  roleChartOptions: ChartConfiguration<'bar'>['options'] = {
     responsive: true,
     plugins: { legend: { display: false } },
-    scales: { y: { beginAtZero: true } },
+    scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
   };
 
-  barChartOptions: ChartConfiguration<'bar'>['options'] = {
+  auditActionsChartOptions: ChartConfiguration<'bar'>['options'] = {
     responsive: true,
+    indexAxis: 'y',
     plugins: { legend: { display: false } },
-    scales: { y: { beginAtZero: true } },
+    scales: { x: { beginAtZero: true, ticks: { precision: 0 } } },
   };
 
   private destroy$ = new Subject<void>();
@@ -194,21 +206,19 @@ export class DashboardComponent implements OnInit, OnDestroy {
       .subscribe(() => this.loadStats());
 
     this.api.getAnalyticsReport().subscribe(report => {
-      this.signupChartData = {
-        labels: report.userSignups.map(d => d.label),
+      this.roleChartData = {
+        labels: report.usersByRole.map(d => d.label),
         datasets: [{
-          data: report.userSignups.map(d => d.value),
-          borderColor: '#1976d2',
-          backgroundColor: 'rgba(25, 118, 210, 0.1)',
-          fill: true,
-          tension: 0.4,
+          data: report.usersByRole.map(d => d.value),
+          backgroundColor: '#1976d2',
+          borderRadius: 4,
         }],
       };
 
-      this.activityChartData = {
-        labels: report.documentActivity.map(d => d.label),
+      this.auditActionsChartData = {
+        labels: report.topAuditActions.map(d => d.label),
         datasets: [{
-          data: report.documentActivity.map(d => d.value),
+          data: report.topAuditActions.map(d => d.value),
           backgroundColor: '#4fc3f7',
           borderRadius: 4,
         }],

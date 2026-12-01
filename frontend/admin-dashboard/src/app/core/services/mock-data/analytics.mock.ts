@@ -21,19 +21,11 @@ export function formatStorageUsed(bytes: number): string {
 }
 
 export const MOCK_ANALYTICS_REPORT: AnalyticsReport = {
-  userSignups: [
-    { label: 'Jan', value: 85 },
-    { label: 'Feb', value: 102 },
-    { label: 'Mar', value: 130 },
-    { label: 'Apr', value: 95 },
-    { label: 'May', value: 148 },
-    { label: 'Jun', value: 167 },
-    { label: 'Jul', value: 142 },
-    { label: 'Aug', value: 178 },
-    { label: 'Sep', value: 156 },
-    { label: 'Oct', value: 198 },
-    { label: 'Nov', value: 210 },
-    { label: 'Dec', value: 245 },
+  usersByRole: [
+    { label: 'Viewer', value: 912 },
+    { label: 'Editor', value: 318 },
+    { label: 'Admin', value: 46 },
+    { label: 'Super admin', value: 8 },
   ],
   storageUsage: [
     { label: 'Jan', value: 1.2 },
@@ -49,14 +41,12 @@ export const MOCK_ANALYTICS_REPORT: AnalyticsReport = {
     { label: 'Nov', value: 2.3 },
     { label: 'Dec', value: 2.4 },
   ],
-  documentActivity: [
-    { label: 'Mon', value: 1245 },
-    { label: 'Tue', value: 1580 },
-    { label: 'Wed', value: 1720 },
-    { label: 'Thu', value: 1650 },
-    { label: 'Fri', value: 1380 },
-    { label: 'Sat', value: 420 },
-    { label: 'Sun', value: 310 },
+  topAuditActions: [
+    { label: 'user.updated', value: 1245 },
+    { label: 'feature_flag.updated', value: 580 },
+    { label: 'config.updated', value: 320 },
+    { label: 'user.suspended', value: 65 },
+    { label: 'announcement.created', value: 31 },
   ],
   activeUsers: [
     { label: 'Jan', value: 320 },
