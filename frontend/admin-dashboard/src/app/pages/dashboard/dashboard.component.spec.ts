@@ -83,16 +83,20 @@ describe('DashboardComponent', () => {
       expect(el.querySelectorAll('.chart-card canvas').length).toBe(2);
     });
 
-    it('shows no empty state while chart data is still loading', () => {
+    it('waits for chart data before showing the empty state', () => {
       httpMock = TestBed.inject(HttpTestingController);
       fixture.detectChanges();
-      const [statsReq] = httpMock.match(summaryUrl);
-      statsReq.flush({ users: { total: 3, by_role: { admin: 3 } } });
+      const [statsReq, chartsReq] = httpMock.match(summaryUrl);
+      statsReq.flush({ users: { total: 0 } });
       fixture.detectChanges();
 
       const el = fixture.nativeElement as HTMLElement;
+      expect(cardTitles(el)).toEqual(['Users by role', 'Top audit actions (last 7 days)']);
       expect(el.querySelectorAll('.chart-empty').length).toBe(0);
-      httpMock.match(summaryUrl).forEach(req => req.flush({}));
+
+      chartsReq.flush({ users: { by_role: {} }, audit: { top_actions: {} } });
+      fixture.detectChanges();
+      expect(el.querySelectorAll('.chart-empty').length).toBe(2);
     });
 
     it('shows an empty state instead of a placeholder bar when there is no data', () => {
