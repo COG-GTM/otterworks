@@ -55,6 +55,16 @@ async function startRenaming(draft: string) {
 }
 
 describe("Document title editing", () => {
+  it.each(["Escape", "Enter"])("keeps editing on %s during IME composition", async (key) => {
+    const { input, patches } = await startRenaming("Unfinished draft");
+
+    fireEvent.keyDown(input, { key, isComposing: true });
+
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Unfinished draft");
+    expect(patches).toEqual([]);
+  });
+
   it("discards the draft on Escape without sending a PATCH after focus moves", async () => {
     const { input, patches } = await startRenaming("Discarded draft");
 
