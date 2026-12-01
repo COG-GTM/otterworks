@@ -1,4 +1,5 @@
 using OtterWorks.AuditService.Models;
+using OtterWorks.AuditService.Security;
 using OtterWorks.AuditService.Services;
 
 namespace OtterWorks.AuditService.Controllers;
@@ -7,7 +8,8 @@ public static class AuditController
 {
     public static void MapAuditEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/api/v1/audit");
+        var group = app.MapGroup("/api/v1/audit")
+            .AddEndpointFilter(RequireCaller);
 
         group.MapPost("/events", RecordEvent)
             .WithName("RecordAuditEvent")
@@ -44,17 +46,35 @@ public static class AuditController
             .Produces<ArchiveResult>(StatusCodes.Status200OK);
     }
 
+    private static async ValueTask<object?> RequireCaller(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        if (CallerIdentity.FromHttpContext(context.HttpContext) is null)
+            return Results.Json(new { error = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
+
+        return await next(context);
+    }
+
+    private static CallerIdentity Caller(HttpContext context) =>
+        CallerIdentity.FromHttpContext(context)
+            ?? throw new InvalidOperationException("RequireCaller filter did not run.");
+
+    private static IResult AdminRequired() =>
+        Results.Json(new { error = "Admin role required." }, statusCode: StatusCodes.Status403Forbidden);
+
     private static async Task<IResult> RecordEvent(
         AuditEventRequest request,
+        HttpContext httpContext,
         IAuditService auditService)
     {
-        if (string.IsNullOrWhiteSpace(request.UserId) ||
-            string.IsNullOrWhiteSpace(request.Action) ||
+        if (string.IsNullOrWhiteSpace(request.Action) ||
             string.IsNullOrWhiteSpace(request.ResourceType) ||
             string.IsNullOrWhiteSpace(request.ResourceId))
         {
-            return Results.BadRequest(new { error = "UserId, Action, ResourceType, and ResourceId are required." });
+            return Results.BadRequest(new { error = "Action, ResourceType, and ResourceId are required." });
         }
+
+        // Events are always attributed to the authenticated caller, never to a body-supplied user.
+        request.UserId = Caller(httpContext).UserId;
 
         var response = await auditService.RecordEventAsync(request);
         return Results.Created($"/api/v1/audit/events/{response.Id}", response);
@@ -69,8 +89,13 @@ public static class AuditController
         DateTime? to,
         int? page,
         int? size,
+        HttpContext httpContext,
         IAuditService auditService)
     {
+        var caller = Caller(httpContext);
+        if (!caller.IsAdmin)
+            user_id = caller.UserId;
+
         var pageNumber = page ?? 1;
         var pageSize = Math.Clamp(size ?? 20, 1, 100);
 
@@ -80,17 +105,24 @@ public static class AuditController
 
     private static async Task<IResult> GetEvent(
         string id,
+        HttpContext httpContext,
         IAuditService auditService)
     {
         var result = await auditService.GetEventAsync(id);
-        return result is not null ? Results.Ok(result) : Results.NotFound(new { error = "Event not found." });
+        return result is not null && Caller(httpContext).CanAccessUser(result.UserId)
+            ? Results.Ok(result)
+            : Results.NotFound(new { error = "Event not found." });
     }
 
     private static async Task<IResult> GetUserActivityReport(
         string userId,
         string? period,
+        HttpContext httpContext,
         IAuditService auditService)
     {
+        if (!Caller(httpContext).CanAccessUser(userId))
+            return AdminRequired();
+
         var reportPeriod = period ?? "30d";
         var report = await auditService.GetUserActivityReportAsync(userId, reportPeriod);
         return Results.Ok(report);
@@ -98,16 +130,28 @@ public static class AuditController
 
     private static async Task<IResult> GetResourceHistory(
         string resourceId,
+        HttpContext httpContext,
         IAuditService auditService)
     {
+        var caller = Caller(httpContext);
         var history = await auditService.GetResourceHistoryAsync(resourceId);
+        if (!caller.IsAdmin)
+        {
+            history.Events = history.Events.Where(e => caller.CanAccessUser(e.UserId)).ToList();
+            history.TotalEvents = history.Events.Count;
+        }
+
         return Results.Ok(history);
     }
 
     private static async Task<IResult> GetComplianceReport(
         string? period,
+        HttpContext httpContext,
         IAuditService auditService)
     {
+        if (!Caller(httpContext).IsAdmin)
+            return AdminRequired();
+
         var reportPeriod = period ?? "30d";
         var report = await auditService.GetComplianceReportAsync(reportPeriod);
         return Results.Ok(report);
@@ -117,8 +161,12 @@ public static class AuditController
         string? format,
         DateTime? from,
         DateTime? to,
+        HttpContext httpContext,
         IAuditService auditService)
     {
+        if (!Caller(httpContext).IsAdmin)
+            return AdminRequired();
+
         var exportFormat = format ?? "json";
         var exportFrom = from ?? DateTime.UtcNow.AddDays(-30);
         var exportTo = to ?? DateTime.UtcNow;
@@ -134,8 +182,12 @@ public static class AuditController
     }
 
     private static async Task<IResult> ArchiveOldEvents(
+        HttpContext httpContext,
         IAuditService auditService)
     {
+        if (!Caller(httpContext).IsAdmin)
+            return AdminRequired();
+
         var result = await auditService.ArchiveOldEventsAsync();
         return Results.Ok(result);
     }
