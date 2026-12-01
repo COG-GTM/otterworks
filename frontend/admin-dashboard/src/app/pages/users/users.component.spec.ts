@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterTestingModule } from '@angular/router/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { UsersComponent } from './users.component';
@@ -119,6 +120,23 @@ describe('UsersComponent', () => {
     expect(nextRequest.request.params.get('role')).toBe('editor');
     expect(nextRequest.request.params.get('status')).toBe('active');
     nextRequest.flush({ users: [], total: 21, page: 2, per_page: 10 });
+  });
+
+  it('should clear the old rows and total when a filter request fails', () => {
+    const snackBar = TestBed.inject(MatSnackBar);
+    const open = spyOn(snackBar, 'open');
+    fixture.detectChanges();
+    showPage(2, 41, 'Second Page User');
+
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
+    input.value = 'Bob';
+    input.dispatchEvent(new Event('input'));
+    expectUsersRequest().flush(null, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).not.toContain('Second Page User');
+    expect(fixture.nativeElement.textContent).toContain('0 of 0');
+    expect(open).toHaveBeenCalledWith('Could not load users', 'Dismiss', { duration: 3000 });
   });
 
   it('should cancel an in-flight page request when the search changes', () => {

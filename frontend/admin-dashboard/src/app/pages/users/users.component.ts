@@ -212,6 +212,9 @@ export class UsersComponent implements OnInit {
     this.pageRequests.pipe(
       switchMap(query => this.api.getUsersPage(query).pipe(
         catchError(() => {
+          this.dataSource.data = [];
+          this.total = 0;
+          this.pageIndex = 0;
           this.loading = false;
           this.snackBar.open('Could not load users', 'Dismiss', { duration: 3000 });
           return EMPTY;
