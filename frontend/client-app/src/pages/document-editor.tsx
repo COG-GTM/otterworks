@@ -38,6 +38,7 @@ function DocumentEditorContent() {
   const documentId = params.id as string;
   const [title, setTitle] = useState("");
   const [isTitleEditing, setIsTitleEditing] = useState(false);
+  const restoreTitleFocusRef = useRef(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareEmail, setShareEmail] = useState("");
   const [shareCopied, setShareCopied] = useState(false);
@@ -48,6 +49,13 @@ function DocumentEditorContent() {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   documentIdRef.current = documentId;
+
+  const setTitleButtonRef = useCallback((button: HTMLButtonElement | null) => {
+    if (button && restoreTitleFocusRef.current) {
+      restoreTitleFocusRef.current = false;
+      button.focus();
+    }
+  }, []);
 
   const { data: document, isLoading } = useQuery({
     queryKey: ["documents", documentId],
@@ -145,8 +153,13 @@ function DocumentEditorContent() {
                 setIsTitleEditing(false);
               }}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter") {
-                  (e.target as HTMLInputElement).blur();
+                  e.currentTarget.blur();
+                } else if (e.key === "Escape") {
+                  restoreTitleFocusRef.current = true;
+                  setTitle(document.title);
+                  setIsTitleEditing(false);
                 }
               }}
               className="text-xl font-bold text-gray-900 bg-transparent border-b-2 border-otter-500 outline-none flex-1 min-w-0"
@@ -155,6 +168,7 @@ function DocumentEditorContent() {
           ) : (
             <h1 className="text-xl font-bold truncate">
               <button
+                ref={setTitleButtonRef}
                 type="button"
                 className="text-gray-900 cursor-pointer hover:text-otter-700 truncate bg-transparent border-0 p-0 text-left"
                 onClick={() => {
