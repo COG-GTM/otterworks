@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,7 +53,7 @@ func TestParseChaosHeader(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, MaxChaosLatency, spec.latency)
 
-	for _, bad := range []string{"", "latency=abc", "latency=-1", "error=200", "error=600", "drop=1", "jitter=101", "explode"} {
+	for _, bad := range []string{"", "latency=abc", "latency=-1", "error=200", "error=600", "drop=1", "jitter=101", "jitter=NaN", "explode", "latency=1" + strings.Repeat(",latency=1", 100)} {
 		_, err := parseChaosHeader(bad)
 		assert.Error(t, err, "header %q should be rejected", bad)
 	}
@@ -100,6 +101,7 @@ func TestChaos_ErrorModeLogsAndCounts(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.False(t, *called)
 	assert.Equal(t, "error=503", rec.Header().Get(ChaosInjectedHeader))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	assert.Contains(t, rec.Body.String(), "chaos fault injected")
 	assert.Equal(t, before+1, testutil.ToFloat64(chaosFaultsTotal.WithLabelValues("error", "/api/v1/files")))
 	assert.Contains(t, logs.String(), `"chaos_mode":"error"`)

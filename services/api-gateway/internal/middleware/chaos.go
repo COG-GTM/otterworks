@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"net/http"
 	"strconv"
@@ -21,9 +22,11 @@ const (
 	// ChaosInjectedHeader is set on responses that had a fault injected.
 	ChaosInjectedHeader = "X-Otter-Chaos-Injected"
 
-	// MaxChaosLatency caps latency=<ms> so a drill cannot pin a connection
-	// past the server's write timeout.
-	MaxChaosLatency = 25 * time.Second
+	// MaxChaosLatency caps latency=<ms> well inside the server's 15s read
+	// timeout so delayed requests can still read their bodies and respond.
+	MaxChaosLatency = 10 * time.Second
+	// maxChaosHeaderLen bounds the header we parse and log.
+	maxChaosHeaderLen = 256
 
 	defaultJitterStatus = http.StatusServiceUnavailable
 )
@@ -66,6 +69,9 @@ type chaosSpec struct {
 // latency=<ms>, error=<status>, drop, jitter=<pct>.
 func parseChaosHeader(value string) (chaosSpec, error) {
 	var spec chaosSpec
+	if len(value) > maxChaosHeaderLen {
+		return chaosSpec{}, fmt.Errorf("header longer than %d bytes", maxChaosHeaderLen)
+	}
 	for _, raw := range strings.Split(value, ",") {
 		token := strings.TrimSpace(raw)
 		if token == "" {
@@ -98,7 +104,7 @@ func parseChaosHeader(value string) (chaosSpec, error) {
 			spec.drop = true
 		case "jitter":
 			pct, err := strconv.ParseFloat(strings.TrimSuffix(val, "%"), 64)
-			if !hasVal || err != nil || pct < 0 || pct > 100 {
+			if !hasVal || err != nil || math.IsNaN(pct) || pct < 0 || pct > 100 {
 				return chaosSpec{}, fmt.Errorf("invalid jitter %q: want 0-100", val)
 			}
 			spec.jitterPct = pct
@@ -137,6 +143,9 @@ func Chaos(cfg ChaosConfig) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			if len(header) > maxChaosHeaderLen {
+				header = header[:maxChaosHeaderLen]
+			}
 
 			path := normalizePath(r.URL.Path)
 			event := func(mode string) *zerolog.Event {
@@ -148,7 +157,7 @@ func Chaos(cfg ChaosConfig) func(http.Handler) http.Handler {
 					Str("chaos_mode", mode)
 			}
 
-			spec, err := parseChaosHeader(header)
+			spec, err := parseChaosHeader(r.Header.Get(ChaosHeader))
 			if err != nil {
 				event("invalid").Err(err).Msg("ignoring invalid chaos header")
 				next.ServeHTTP(w, r)
@@ -198,6 +207,7 @@ func Chaos(cfg ChaosConfig) func(http.Handler) http.Handler {
 			event(mode).Int("status", status).Msg("chaos fault injected")
 			w.Header().Add(ChaosInjectedHeader, mode+"="+strconv.Itoa(status))
 			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(status)
 			json.NewEncoder(w).Encode(map[string]interface{}{
 				"error":  "chaos fault injected",
