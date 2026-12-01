@@ -238,3 +238,25 @@ async def test_document_list_rejects_refresh_token(client):
     )
 
     assert resp.status_code == 401
+
+
+
+@pytest.mark.asyncio
+async def test_export_endpoint_returns_404_for_nul_in_name(client, monkeypatch, tmp_path):
+    import uuid
+
+    import jwt
+
+    from tests.conftest import TEST_JWT_SECRET
+
+    (tmp_path / "report.md").write_text("# Report\n", encoding="utf-8")
+    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(tmp_path))
+    token = jwt.encode({"sub": str(uuid.uuid4())}, TEST_JWT_SECRET, algorithm="HS256")
+
+    resp = await client.get(
+        "/api/v1/documents/exports",
+        params={"name": "report.md\x00"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert resp.status_code == 404

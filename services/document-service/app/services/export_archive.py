@@ -36,6 +36,8 @@ class ExportArchive:
             return handle.read()
 
     def _resolve(self, name: str) -> str:
+        if "\0" in name:
+            raise FileNotFoundError(name)
         base = os.path.realpath(self.base_dir)
         path = os.path.join(base, name)
         if not os.path.realpath(path).startswith(base + os.sep):
