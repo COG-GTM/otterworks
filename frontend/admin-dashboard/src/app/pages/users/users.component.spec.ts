@@ -1,5 +1,5 @@
-import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
-import { HttpClientTestingModule } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { RouterTestingModule } from '@angular/router/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { UsersComponent } from './users.component';
@@ -7,6 +7,27 @@ import { UsersComponent } from './users.component';
 describe('UsersComponent', () => {
   let component: UsersComponent;
   let fixture: ComponentFixture<UsersComponent>;
+  let http: HttpTestingController;
+
+  function expectUsersRequest(): TestRequest {
+    return http.expectOne(request => request.url === '/api/v1/admin/users' && request.method === 'GET');
+  }
+
+  function showPage(page: number, total = 41, displayName = 'Alice Example', perPage = 20): void {
+    expectUsersRequest().flush({
+      users: [{ id: `user-${page}`, display_name: displayName, email: 'alice@example.com', role: 'editor', status: 'active' }],
+      total,
+      page,
+      per_page: perPage,
+    });
+    fixture.detectChanges();
+  }
+
+  function nextPage(): void {
+    const nextButton: HTMLButtonElement = fixture.nativeElement.querySelector('.mat-mdc-paginator-navigation-next');
+    expect(nextButton.disabled).toBeFalse();
+    nextButton.click();
+  }
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -20,7 +41,10 @@ describe('UsersComponent', () => {
 
     fixture = TestBed.createComponent(UsersComponent);
     component = fixture.componentInstance;
+    http = TestBed.inject(HttpTestingController);
   });
+
+  afterEach(() => http.verify());
 
   it('should create', () => {
     expect(component).toBeTruthy();
@@ -30,13 +54,12 @@ describe('UsersComponent', () => {
     expect(component.loading).toBeTrue();
   });
 
-  it('should load users', fakeAsync(() => {
+  it('should load users', () => {
     fixture.detectChanges();
-    tick(700);
-    fixture.detectChanges();
+    showPage(1);
     expect(component.loading).toBeFalse();
     expect(component.dataSource.data.length).toBeGreaterThan(0);
-  }));
+  });
 
   it('should have correct displayed columns', () => {
     expect(component.displayedColumns).toEqual([
@@ -44,20 +67,95 @@ describe('UsersComponent', () => {
     ]);
   });
 
-  it('should apply text filter', fakeAsync(() => {
+  it('should request page two and render its rows and the server total', () => {
     fixture.detectChanges();
-    tick(700);
-    fixture.detectChanges();
-    const event = { target: { value: 'alice' } } as unknown as Event;
-    component.applyFilter(event);
-    expect(component.dataSource.filter).toBe('alice');
-  }));
+    showPage(1);
+    expect(fixture.nativeElement.textContent).toContain('1 – 20 of 41');
+    nextPage();
 
-  it('should display page title', fakeAsync(() => {
+    const request = expectUsersRequest();
+    expect(request.request.params.get('page')).toBe('2');
+    expect(request.request.params.get('per_page')).toBe('20');
+    request.flush({
+      users: [{ id: 'user-21', display_name: 'Second Page User', email: 'page2@example.com' }],
+      total: 41,
+      page: 2,
+      per_page: 20,
+    });
     fixture.detectChanges();
-    tick(700);
+    expect(fixture.nativeElement.textContent).toContain('Second Page User');
+    expect(fixture.nativeElement.textContent).not.toContain('Alice Example');
+    expect(fixture.nativeElement.textContent).toContain('21 – 40 of 41');
+  });
+
+  it('should apply text filter by resetting to page one and sending all active filters', () => {
     fixture.detectChanges();
+    showPage(2, 41, 'Second Page User', 10);
+    expect(fixture.nativeElement.textContent).toContain('11 – 20 of 41');
+    component.roleFilter = 'editor';
+    component.statusFilter = 'active';
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
+    input.value = ' Alice ';
+    input.dispatchEvent(new Event('input'));
+
+    const request = expectUsersRequest();
+    expect(request.request.params.get('page')).toBe('1');
+    expect(request.request.params.get('per_page')).toBe('10');
+    expect(request.request.params.get('q')).toBe('Alice');
+    expect(request.request.params.get('role')).toBe('editor');
+    expect(request.request.params.get('status')).toBe('active');
+    request.flush({
+      users: [{ id: 'user-1', display_name: 'Alice Editor', email: 'alice@example.com' }],
+      total: 21,
+      page: 1,
+      per_page: 10,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('1 – 10 of 21');
+    nextPage();
+    const nextRequest = expectUsersRequest();
+    expect(nextRequest.request.params.get('page')).toBe('2');
+    expect(nextRequest.request.params.get('q')).toBe('Alice');
+    expect(nextRequest.request.params.get('role')).toBe('editor');
+    expect(nextRequest.request.params.get('status')).toBe('active');
+    nextRequest.flush({ users: [], total: 21, page: 2, per_page: 10 });
+  });
+
+  it('should cancel an in-flight page request when the search changes', () => {
+    fixture.detectChanges();
+    showPage(1);
+    nextPage();
+    const pageTwo = expectUsersRequest();
+    fixture.detectChanges();
+
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
+    input.value = 'Alice';
+    input.dispatchEvent(new Event('input'));
+
+    expect(pageTwo.cancelled).toBeTrue();
+    showPage(1, 1);
+    expect(fixture.nativeElement.textContent).toContain('1 – 1 of 1');
+  });
+
+  it('should load the last valid page when the current page no longer exists', () => {
+    fixture.detectChanges();
+    showPage(2, 21);
+    component.loadUsers();
+    const refresh = expectUsersRequest();
+    expect(refresh.request.params.get('page')).toBe('2');
+    refresh.flush({ users: [], total: 20, page: 2, per_page: 20 });
+
+    const previous = expectUsersRequest();
+    expect(previous.request.params.get('page')).toBe('1');
+    previous.flush({ users: [], total: 20, page: 1, per_page: 20 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('1 – 20 of 20');
+  });
+
+  it('should display page title', () => {
+    fixture.detectChanges();
+    showPage(1);
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.textContent).toContain('User Management');
-  }));
+  });
 });

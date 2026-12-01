@@ -1,9 +1,10 @@
-import { Component, OnInit, ViewChild } from '@angular/core';
+import { Component, DestroyRef, OnInit, ViewChild, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
-import { MatPaginatorModule, MatPaginator } from '@angular/material/paginator';
+import { MatPaginatorModule } from '@angular/material/paginator';
 import { MatSortModule, MatSort } from '@angular/material/sort';
 import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -15,7 +16,8 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { AdminApiService } from '../../core/services/admin-api.service';
+import { EMPTY, Subject, catchError, switchMap } from 'rxjs';
+import { AdminApiService, UsersPageQuery } from '../../core/services/admin-api.service';
 import { User } from '../../core/models/user.model';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 
@@ -35,7 +37,7 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
       <div class="toolbar">
         <mat-form-field appearance="outline" class="search-field">
           <mat-label>Search users</mat-label>
-          <input matInput (keyup)="applyFilter($event)" placeholder="Search by name or email" #searchInput>
+          <input matInput (input)="applyFilter($event)" placeholder="Search by name or email">
           <mat-icon matSuffix>search</mat-icon>
         </mat-form-field>
 
@@ -130,7 +132,14 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
           <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="table-row" (click)="viewUser(row)"></tr>
         </table>
 
-        <mat-paginator [pageSizeOptions]="[5, 10, 25]" showFirstLastButtons></mat-paginator>
+        <mat-paginator
+          [length]="total"
+          [pageIndex]="pageIndex"
+          [pageSize]="pageSize"
+          [pageSizeOptions]="[5, 10, 20, 25]"
+          (page)="loadUsers($event.pageIndex + 1, $event.pageSize)"
+          showFirstLastButtons>
+        </mat-paginator>
       </div>
     </div>
   `,
@@ -179,13 +188,15 @@ export class UsersComponent implements OnInit {
   displayedColumns = ['displayName', 'role', 'status', 'department', 'lastLogin', 'actions'];
   dataSource = new MatTableDataSource<User>([]);
   loading = true;
+  total = 0;
+  pageIndex = 0;
+  pageSize = 20;
   roleFilter = '';
   statusFilter = '';
   private searchFilter = '';
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly pageRequests = new Subject<UsersPageQuery>();
 
-  @ViewChild(MatPaginator) set matPaginator(paginator: MatPaginator) {
-    this.dataSource.paginator = paginator;
-  }
   @ViewChild(MatSort) set matSort(sort: MatSort) {
     this.dataSource.sort = sort;
   }
@@ -198,36 +209,51 @@ export class UsersComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    this.pageRequests.pipe(
+      switchMap(query => this.api.getUsersPage(query).pipe(
+        catchError(() => {
+          this.loading = false;
+          this.snackBar.open('Could not load users', 'Dismiss', { duration: 3000 });
+          return EMPTY;
+        }),
+      )),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ users, total, page, perPage }) => {
+      const lastPage = Math.max(1, Math.ceil(total / perPage));
+      if (page > lastPage) {
+        this.loadUsers(lastPage, perPage);
+        return;
+      }
+      this.dataSource.data = users;
+      this.total = total;
+      this.pageIndex = page - 1;
+      this.pageSize = perPage;
+      this.loading = false;
+    });
+
     this.loadUsers();
   }
 
-  loadUsers(): void {
+  loadUsers(page = this.pageIndex + 1, perPage = this.pageSize): void {
     this.loading = true;
-    this.api.getUsers().subscribe(users => {
-      this.dataSource.data = users;
-      this.loading = false;
-      this.setupFilterPredicate();
+    this.pageRequests.next({
+      page,
+      perPage,
+      q: this.searchFilter,
+      role: this.roleFilter,
+      status: this.statusFilter,
     });
   }
 
   applyFilter(event: Event): void {
-    this.searchFilter = (event.target as HTMLInputElement).value.trim().toLowerCase();
-    this.dataSource.filter = this.searchFilter || ' ';
+    const query = (event.target as HTMLInputElement).value.trim();
+    if (query === this.searchFilter) return;
+    this.searchFilter = query;
+    this.applyFilters();
   }
 
   applyFilters(): void {
-    this.dataSource.filter = this.searchFilter || ' ';
-  }
-
-  private setupFilterPredicate(): void {
-    this.dataSource.filterPredicate = (data: User) => {
-      const matchesSearch = !this.searchFilter ||
-        data.displayName.toLowerCase().includes(this.searchFilter) ||
-        data.email.toLowerCase().includes(this.searchFilter);
-      const matchesRole = !this.roleFilter || data.role === this.roleFilter;
-      const matchesStatus = !this.statusFilter || data.status === this.statusFilter;
-      return matchesSearch && matchesRole && matchesStatus;
-    };
+    this.loadUsers(1);
   }
 
   viewUser(user: User): void {
