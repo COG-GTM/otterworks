@@ -13,19 +13,35 @@ vi.mock("@/components/layout/app-shell", () => ({
 
 const TOTAL = 21;
 
-function mockSearch(requests: URLSearchParams[]) {
+interface MockOptions {
+  matches?: number;
+  reportedTotal?: (page: number) => number;
+  failPage?: number;
+}
+
+function mockSearch(requests: URLSearchParams[], options: MockOptions = {}) {
+  const { matches = TOTAL, reportedTotal = () => matches, failPage } = options;
   billingServer.use(
     http.get("http://localhost:3000/api/v1/search", ({ request }) => {
       const params = new URL(request.url).searchParams;
       requests.push(params);
       const page = Number(params.get("page") ?? 1);
       const size = Number(params.get("size") ?? 20);
+      if (page === failPage) {
+        return HttpResponse.json({ error: "Search failed" }, { status: 500 });
+      }
       const start = (page - 1) * size;
       const results = Array.from(
-        { length: Math.max(0, Math.min(size, TOTAL - start)) },
+        { length: Math.max(0, Math.min(size, matches - start)) },
         (_, i) => ({ id: `doc-${start + i + 1}`, type: "document", title: `Report ${start + i + 1}` })
       );
-      return HttpResponse.json({ results, total: TOTAL, page, page_size: size, query: params.get("q") });
+      return HttpResponse.json({
+        results,
+        total: reportedTotal(page),
+        page,
+        page_size: size,
+        query: params.get("q"),
+      });
     })
   );
 }
@@ -74,5 +90,29 @@ describe("Search paging", () => {
     expect(requests.at(-1)?.get("page")).toBe("1");
     expect(await screen.findByRole("button", { name: "Show more (20 of 21)" })).toBeInTheDocument();
     expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
+  });
+
+  it("stops paging on a short page even when the estimated total is higher", async () => {
+    const requests: URLSearchParams[] = [];
+    mockSearch(requests, { reportedTotal: (page) => (page === 1 ? 45 : 21) });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show more (20 of 45)" }));
+
+    expect(await screen.findByText("Report 21")).toBeInTheDocument();
+    expect(screen.getByText(/21 results for/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Show more/ })).not.toBeInTheDocument();
+  });
+
+  it("tells the user when the next page fails to load", async () => {
+    const requests: URLSearchParams[] = [];
+    mockSearch(requests, { failPage: 2 });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show more (20 of 21)" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load more results");
+    expect(screen.getByText("Report 20")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show more (20 of 21)" })).toBeEnabled();
   });
 });

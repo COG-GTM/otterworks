@@ -62,7 +62,14 @@ function SearchContent() {
   }, [searchParams]);
   const [showFilters, setShowFilters] = useState(false);
 
-  const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+  const {
+    data,
+    isLoading,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useInfiniteQuery({
     queryKey: ["search", submittedQuery, typeFilter],
     queryFn: ({ pageParam }) =>
       searchApi.search(
@@ -73,7 +80,8 @@ function SearchContent() {
         pageParam
       ),
     initialPageParam: 1,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore && lastPage.data.length === lastPage.pageSize ? lastPage.page + 1 : undefined,
     enabled: submittedQuery.length > 0,
   });
 
@@ -86,7 +94,8 @@ function SearchContent() {
   );
 
   const results = data?.pages.flatMap((page) => page.data) ?? [];
-  const total = data?.pages[0]?.total ?? results.length;
+  const lastPage = data?.pages[data.pages.length - 1];
+  const total = lastPage?.total ?? results.length;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -170,7 +179,12 @@ function SearchContent() {
             <SearchResultRow key={result.id} result={result} />
           ))}
           {hasNextPage && (
-            <div className="flex justify-center pt-4">
+            <div className="flex flex-col items-center gap-2 pt-4">
+              {isFetchNextPageError && (
+                <p role="alert" className="text-sm text-red-600">
+                  Couldn&rsquo;t load more results. Please try again.
+                </p>
+              )}
               <button
                 type="button"
                 onClick={() => fetchNextPage()}
