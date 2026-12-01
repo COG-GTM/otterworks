@@ -86,8 +86,17 @@ func main() {
 		MaxAge:           cfg.CORSMaxAge,
 	}))
 
+	// JWT validation
+	r.Use(middleware.JWTAuth(middleware.JWTConfig{
+		Secret:              cfg.JWTSecret,
+		PublicPath:          middleware.DefaultPublicPaths(),
+		PrefixPath:          middleware.DefaultPrefixPaths(),
+		ProtectedPrefixPath: routePrefixes(routes),
+	}))
+
 	// Opt-in fault injection for chaos drills; runs after CORS so injected
-	// errors stay readable by browsers.
+	// errors stay readable by browsers, and after JWT so only authenticated
+	// callers (or public paths) can trigger it.
 	chaosCfg := middleware.ChaosConfig{
 		Enabled: cfg.ChaosEnabled,
 		Env:     cfg.Env,
@@ -99,14 +108,6 @@ func main() {
 		logger.Warn().Str("env", cfg.Env).Msg("CHAOS_ENABLED ignored in production")
 	}
 	r.Use(middleware.Chaos(chaosCfg))
-
-	// JWT validation
-	r.Use(middleware.JWTAuth(middleware.JWTConfig{
-		Secret:              cfg.JWTSecret,
-		PublicPath:          middleware.DefaultPublicPaths(),
-		PrefixPath:          middleware.DefaultPrefixPaths(),
-		ProtectedPrefixPath: routePrefixes(routes),
-	}))
 
 	// Health check
 	r.Get("/health", health.Handler())
