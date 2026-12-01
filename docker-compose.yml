@@ -32,6 +32,8 @@ services:
       AUDIT_SERVICE_URL: http://audit-service:8090
       REPORT_SERVICE_URL: http://report-service:8091
       JWT_SECRET: ${JWT_SECRET:-otterworks-local-dev-jwt-secret-change-me-in-production}
+      CHAOS_ENABLED: ${CHAOS_ENABLED:-false}
+      ENV: ${ENV:-development}
     depends_on:
     - auth-service
     healthcheck:
