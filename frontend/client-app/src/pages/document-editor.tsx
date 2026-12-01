@@ -23,20 +23,19 @@ import { documentsApi } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/utils";
 
 export default function DocumentEditorPage() {
+  const documentId = useParams().id as string;
   return (
     <AppShell>
       <ErrorBoundary>
-        <DocumentEditorContent />
+        <DocumentEditorContent key={documentId} documentId={documentId} />
       </ErrorBoundary>
     </AppShell>
   );
 }
 
-function DocumentEditorContent() {
-  const params = useParams();
+function DocumentEditorContent({ documentId }: { documentId: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const documentId = params.id as string;
   const [title, setTitle] = useState("");
   const [isTitleEditing, setIsTitleEditing] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { type ReactNode } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { apiClient } from "@/lib/api-client";
 import { billingServer } from "@/test-setup";
@@ -16,37 +16,42 @@ vi.mock("@/components/editor/collaborative-editor", () => ({
   CollaborativeEditor: () => null,
 }));
 
-it("sends a document DELETE only after confirmation", async () => {
-  const id = "document-1";
-  const url = `http://localhost:3000/api/v1/documents/${id}`;
-  const deleteRequest = vi.fn(() => new HttpResponse(null, { status: 204 }));
-  billingServer.use(
-    http.get(url, () =>
-      HttpResponse.json({
-        id,
-        title: "Draft",
-        updatedAt: "2026-01-01T00:00:00Z",
-        wordCount: 0,
-      }),
-    ),
-    http.delete(url, deleteRequest),
-  );
-  const sendDelete = vi.spyOn(apiClient, "delete");
+const id = "document-1";
+const url = `http://localhost:3000/api/v1/documents/${id}`;
+const draft = {
+  id,
+  title: "Draft",
+  updatedAt: "2026-01-01T00:00:00Z",
+  wordCount: 0,
+};
+
+function renderEditor(children?: ReactNode) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[`/documents/${id}`]}>
+        {children}
+        <Routes>
+          <Route path="/documents/:id" element={<DocumentEditorPage />} />
+          <Route path="/documents" element={<h1>Documents</h1>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return queryClient;
+}
 
+it("sends a document DELETE only after confirmation", async () => {
+  const deleteRequest = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  billingServer.use(
+    http.get(url, () => HttpResponse.json(draft)),
+    http.delete(url, deleteRequest),
+  );
+  const sendDelete = vi.spyOn(apiClient, "delete");
   try {
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={[`/documents/${id}`]}>
-          <Routes>
-            <Route path="/documents/:id" element={<DocumentEditorPage />} />
-            <Route path="/documents" element={<h1>Documents</h1>} />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    renderEditor();
 
     const trash = await screen.findByRole("button", { name: "Delete document" });
     fireEvent.click(trash);
@@ -66,4 +71,22 @@ it("sends a document DELETE only after confirmation", async () => {
   } finally {
     sendDelete.mockRestore();
   }
+});
+
+it("dismisses the confirmation when navigating to a different document", async () => {
+  const otherId = "document-2";
+  billingServer.use(
+    http.get(url, () => HttpResponse.json(draft)),
+    http.get(`http://localhost:3000/api/v1/documents/${otherId}`, () =>
+      HttpResponse.json({ ...draft, id: otherId, title: "Other draft" }),
+    ),
+  );
+  renderEditor(<Link to={`/documents/${otherId}`}>Open other draft</Link>);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Delete document" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  fireEvent.click(screen.getByRole("link", { name: "Open other draft" }));
+
+  expect(await screen.findByRole("heading", { name: "Other draft" })).toBeVisible();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
