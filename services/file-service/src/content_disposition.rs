@@ -22,28 +22,46 @@ const ATTR_CHAR: &AsciiSet = &NON_ALPHANUMERIC
 
 const DEFAULT_NAME: &str = "download";
 
-/// Build an `attachment` disposition for `name`.
+/// Build an `attachment` (save-as) disposition for `name`.
 pub fn attachment(name: &str) -> String {
+    build("attachment", name)
+}
+
+/// Build an `inline` (render in browser) disposition for `name`.
+pub fn inline(name: &str) -> String {
+    build("inline", name)
+}
+
+fn build(disposition_type: &str, name: &str) -> String {
     let name = sanitize(name);
     format!(
-        "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+        "{disposition_type}; filename=\"{}\"; filename*=UTF-8''{}",
         ascii_fallback(&name),
         utf8_percent_encode(&name, ATTR_CHAR)
     )
 }
 
-/// Drop control characters (CR/LF header injection) and path separators.
+/// Unicode bidi controls that can visually reorder a name (e.g. disguise
+/// `.exe` as `.pdf`). Plain RTL letters are unaffected.
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// Drop control characters (CR/LF header injection), bidi controls and path
+/// separators.
 fn sanitize(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|c| !c.is_control() && !is_bidi_control(*c))
         .map(|c| if c == '/' || c == '\\' { '_' } else { c })
         .collect();
-    let trimmed = cleaned.trim();
-    if trimmed.is_empty() {
+    if cleaned.trim().is_empty() {
         DEFAULT_NAME.to_string()
     } else {
-        trimmed.to_string()
+        cleaned
     }
 }
 
@@ -177,6 +195,29 @@ mod tests {
         let (fallback, decoded) = parse(&value);
         assert_eq!(decoded, ".._evilSet-Cookie: x=1.txt");
         assert_eq!(fallback, ".._evilSet-Cookie: x=1.txt");
+    }
+
+    #[test]
+    fn bidi_overrides_are_stripped() {
+        let value = attachment("invoice\u{202E}fdp.exe");
+        assert_header_safe(&value);
+        assert_eq!(parse(&value).1, "invoicefdp.exe");
+        let isolates = "\u{2066}\u{2067}\u{2068}\u{2069}\u{200E}\u{200F}\u{061C}\u{202A}\u{202B}\u{202C}\u{202D}";
+        assert_eq!(parse(&attachment(&format!("a{isolates}b.txt"))).1, "ab.txt");
+    }
+
+    #[test]
+    fn surrounding_whitespace_is_preserved() {
+        assert_eq!(assert_roundtrip(" report .pdf "), " report .pdf ");
+    }
+
+    #[test]
+    fn inline_uses_same_filename_params() {
+        let name = "报告 🦦.pdf";
+        assert_eq!(
+            inline(name).strip_prefix("inline"),
+            attachment(name).strip_prefix("attachment")
+        );
     }
 
     #[test]
