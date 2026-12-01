@@ -63,7 +63,7 @@ function SearchContent() {
   }, [searchParams]);
   const [showFilters, setShowFilters] = useState(false);
 
-  const { data, isError, isFetching, isLoading, refetch } = useQuery({
+  const { data, isError, isFetching, isPending, refetch } = useQuery({
     queryKey: ["search", submittedQuery, typeFilter],
     queryFn: () =>
       searchApi.search({
@@ -148,7 +148,7 @@ function SearchContent() {
       )}
 
       {/* Results */}
-      {submittedQuery && isLoading ? (
+      {submittedQuery && isPending ? (
         <PageLoader />
       ) : submittedQuery && isError ? (
         <div className="py-16 px-4 text-center">

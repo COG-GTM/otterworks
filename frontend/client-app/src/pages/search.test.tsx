@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
@@ -62,5 +62,31 @@ describe("SearchPage", () => {
     expect(await screen.findByText("No results found")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("keeps showing loading when Retry is paused offline", async () => {
+    let recovered = false;
+    billingServer.use(
+      http.get(searchUrl, () =>
+        recovered
+          ? HttpResponse.json({ results: [], total: 0 })
+          : HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+
+    renderSearch();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+
+    onlineManager.setOnline(false);
+    try {
+      fireEvent.click(retry);
+      expect(await screen.findByRole("status", { name: "Loading" })).toBeInTheDocument();
+      expect(screen.queryByText("No results found")).not.toBeInTheDocument();
+      recovered = true;
+    } finally {
+      onlineManager.setOnline(true);
+    }
+
+    expect(await screen.findByText("No results found")).toBeInTheDocument();
   });
 });
