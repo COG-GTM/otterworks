@@ -219,3 +219,22 @@ async def test_export_endpoint_accepts_lowercase_bearer_scheme(client, monkeypat
     )
 
     assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_document_list_rejects_refresh_token(client):
+    import uuid
+
+    import jwt
+
+    from tests.conftest import TEST_JWT_SECRET
+
+    token = jwt.encode(
+        {"sub": str(uuid.uuid4()), "type": "refresh"}, TEST_JWT_SECRET, algorithm="HS512"
+    )
+
+    resp = await client.get(
+        "/api/v1/documents/", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert resp.status_code == 401
