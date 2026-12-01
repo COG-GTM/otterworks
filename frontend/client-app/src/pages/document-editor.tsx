@@ -146,7 +146,10 @@ function DocumentEditorContent() {
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  (e.target as HTMLInputElement).blur();
+                  e.currentTarget.blur();
+                } else if (e.key === "Escape") {
+                  setTitle(document.title);
+                  setIsTitleEditing(false);
                 }
               }}
               className="text-xl font-bold text-gray-900 bg-transparent border-b-2 border-otter-500 outline-none flex-1 min-w-0"
