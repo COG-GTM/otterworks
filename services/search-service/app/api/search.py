@@ -70,7 +70,8 @@ def search_documents() -> tuple:
             page=page,
             page_size=page_size,
         )
-        SEARCH_COUNT.inc()
+        if page == 1:
+            SEARCH_COUNT.inc()
         logger.info("search_executed", query=query, result_count=results.total)
         return jsonify(results.to_dict()), 200
     except ValueError as e:

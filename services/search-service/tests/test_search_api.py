@@ -159,3 +159,35 @@ class TestAnalyticsEndpoint:
         assert "zero_result_queries" in data
         assert "total_searches" in data
         assert "avg_results_per_query" in data
+
+
+class TestSearchCounting:
+    """A search is counted once, on its first page; loading later pages is not a new search."""
+
+    @staticmethod
+    def _counts(client) -> tuple[int, float]:
+        from prometheus_client import REGISTRY
+
+        analytics = client.get("/api/v1/search/analytics").get_json()
+        return analytics["total_searches"], REGISTRY.get_sample_value("search_service_searches_total")
+
+    def test_first_page_is_counted(self, client):
+        searches_before, metric_before = self._counts(client)
+
+        response = client.get("/api/v1/search/?q=report&page=1&size=20")
+
+        assert response.status_code == 200
+        searches_after, metric_after = self._counts(client)
+        assert searches_after == searches_before + 1
+        assert metric_after == metric_before + 1
+
+    def test_later_pages_are_not_counted(self, client):
+        searches_before, metric_before = self._counts(client)
+
+        response = client.get("/api/v1/search/?q=report&page=2&size=20")
+
+        assert response.status_code == 200
+        assert response.get_json()["page"] == 2
+        searches_after, metric_after = self._counts(client)
+        assert searches_after == searches_before
+        assert metric_after == metric_before
