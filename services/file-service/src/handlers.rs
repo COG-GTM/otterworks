@@ -403,7 +403,9 @@ pub async fn download_file(
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
 
     let file = meta.get_file(&file_id).await?;
-    let url = s3.presigned_download_url(&file.s3_key, 3600).await?;
+    let url = s3
+        .presigned_download_url(&file.s3_key, &file.name, 3600)
+        .await?;
 
     Ok(HttpResponse::Ok().json(DownloadResponse {
         url,

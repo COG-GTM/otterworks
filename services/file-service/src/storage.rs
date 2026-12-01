@@ -3,6 +3,7 @@ use bytes::Bytes;
 use std::time::Duration;
 
 use crate::config::AwsConfig;
+use crate::content_disposition;
 use crate::errors::ServiceError;
 
 /// S3 client for file blob operations.
@@ -74,10 +75,12 @@ impl S3Client {
         Ok(body.into_bytes())
     }
 
-    /// Generate a presigned download URL.
+    /// Generate a presigned download URL whose response carries an RFC 5987
+    /// `Content-Disposition` for `file_name`.
     pub async fn presigned_download_url(
         &self,
         key: &str,
+        file_name: &str,
         expires_in_secs: u64,
     ) -> Result<String, ServiceError> {
         let presigning = PresigningConfig::expires_in(Duration::from_secs(expires_in_secs))
@@ -88,6 +91,7 @@ impl S3Client {
             .get_object()
             .bucket(&self.bucket)
             .key(key)
+            .response_content_disposition(content_disposition::attachment(file_name))
             .presigned(presigning)
             .await
             .map_err(|e| ServiceError::S3Error(format!("presign failed: {e}")))?;
@@ -123,5 +127,57 @@ impl S3Client {
 
         tracing::info!(source = %source_key, dest = %dest_key, "Copied object in S3");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+    use percent_encoding::percent_decode_str;
+
+    fn offline_client() -> S3Client {
+        let conf = aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-1"))
+            .credentials_provider(Credentials::new("AKIDTEST", "secret", None, None, "test"))
+            .endpoint_url("http://localhost:4566")
+            .force_path_style(true)
+            .build();
+        S3Client {
+            client: aws_sdk_s3::Client::from_conf(conf),
+            bucket: "otterworks-files".into(),
+        }
+    }
+
+    fn response_content_disposition(url: &str) -> String {
+        let query = url.split_once('?').expect("presigned url has a query").1;
+        let raw = query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("response-content-disposition="))
+            .expect("response-content-disposition is set");
+        percent_decode_str(raw).decode_utf8().unwrap().into_owned()
+    }
+
+    #[tokio::test]
+    async fn presigned_url_sets_rfc5987_content_disposition() {
+        let s3 = offline_client();
+        for name in [
+            "🦦 quarterly-report.pdf",
+            "报告.docx",
+            "تقرير.pdf",
+            "דוח שנתי.pdf",
+            "a\"b; c.txt",
+            "report.pdf",
+        ] {
+            let url = s3
+                .presigned_download_url("files/owner/file", name, 3600)
+                .await
+                .unwrap();
+            let value = response_content_disposition(&url);
+            assert_eq!(value, content_disposition::attachment(name), "url: {url}");
+            assert!(value.contains("filename=\""), "{value}");
+            assert!(value.contains("filename*=UTF-8''"), "{value}");
+        }
     }
 }
