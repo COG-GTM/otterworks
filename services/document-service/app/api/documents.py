@@ -72,12 +72,14 @@ def _get_jwt_secret() -> str:
 def _extract_user_id(request: Request) -> UUID | None:
     """Extract user ID from the Authorization JWT."""
     auth_header = request.headers.get("Authorization")
-    if auth_header and auth_header.startswith("Bearer "):
-        token = auth_header[len("Bearer "):]
+    scheme, _, token = (auth_header or "").partition(" ")
+    if scheme.lower() == "bearer" and token:
         secret = _get_jwt_secret()
         if secret:
             try:
-                payload = jwt.decode(token, secret, algorithms=["HS256", "HS384"])
+                payload = jwt.decode(token, secret, algorithms=["HS256", "HS384", "HS512"])
+                if payload.get("type") == "refresh":
+                    raise HTTPException(status_code=401, detail="Authentication required")
                 user_id_str = payload.get("user_id") or payload.get("sub")
                 if user_id_str:
                     return UUID(str(user_id_str))
@@ -174,8 +176,11 @@ async def search_documents(
 
 
 @router.get("/exports", response_class=PlainTextResponse)
-async def read_export(name: str = Query(..., min_length=1)):
+async def read_export(
+    request: Request, name: str = Query(..., min_length=1, max_length=1024)
+):
     """Return a previously rendered export from the export archive."""
+    _require_user_id(request)
     archive = ExportArchive()
     try:
         return archive.read_export(name)

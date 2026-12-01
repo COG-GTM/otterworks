@@ -6,7 +6,9 @@
   "is a contract case: a fix that rejects every path separator closes the",
   "traversal but breaks a documented read, and the gate must say so.",
   "The fixture writes the outside file as a sibling of the archive directory, so",
-  "the traversal case reproduces from the seed alone."
+  "the traversal case reproduces from the seed alone.",
+  "HTTP cases carry the gateway-forwarded caller identity: the route requires",
+  "an authenticated caller, so an anonymous request is refused before the archive."
  ],
  "interface": [
   "app.services.export_archive:ExportArchive.read_export"
@@ -18,7 +20,9 @@
    "kind": "call",
    "target": "export_archive",
    "method": "read_export",
-   "args": {"name": "report.md"}
+   "args": {
+    "name": "report.md"
+   }
   },
   {
    "id": "contract-reads-export-in-subdirectory",
@@ -26,7 +30,9 @@
    "kind": "call",
    "target": "export_archive",
    "method": "read_export",
-   "args": {"name": "reports/q3.md"}
+   "args": {
+    "name": "reports/q3.md"
+   }
   },
   {
    "id": "contract-missing-export-raises-file-not-found",
@@ -34,7 +40,9 @@
    "kind": "call",
    "target": "export_archive",
    "method": "read_export",
-   "args": {"name": "absent.md"}
+   "args": {
+    "name": "absent.md"
+   }
   },
   {
    "id": "contract-http-serves-export",
@@ -43,7 +51,13 @@
    "request": {
     "method": "GET",
     "path": "/api/v1/documents/exports",
-    "params": {"name": "report.md"}
+    "params": {
+     "name": "report.md"
+    },
+    "headers": {
+     "Authorization": "Bearer fixture",
+     "X-User-ID": "aaaaaaaa-0000-4000-8000-00000000000a"
+    }
    }
   },
   {
@@ -53,7 +67,13 @@
    "request": {
     "method": "GET",
     "path": "/api/v1/documents/exports",
-    "params": {"name": "reports/q3.md"}
+    "params": {
+     "name": "reports/q3.md"
+    },
+    "headers": {
+     "Authorization": "Bearer fixture",
+     "X-User-ID": "aaaaaaaa-0000-4000-8000-00000000000a"
+    }
    }
   },
   {
@@ -63,7 +83,13 @@
    "request": {
     "method": "GET",
     "path": "/api/v1/documents/exports",
-    "params": {"name": "absent.md"}
+    "params": {
+     "name": "absent.md"
+    },
+    "headers": {
+     "Authorization": "Bearer fixture",
+     "X-User-ID": "aaaaaaaa-0000-4000-8000-00000000000a"
+    }
    }
   },
   {
@@ -72,9 +98,16 @@
    "kind": "call",
    "target": "export_archive",
    "method": "read_export",
-   "args": {"name": "../outside/tenant-secrets.env"},
-   "detect": {"kind": "text_matches", "pattern": "SUPPLIER_API_KEY"},
-   "after": {"outcome": "error"}
+   "args": {
+    "name": "../outside/tenant-secrets.env"
+   },
+   "detect": {
+    "kind": "text_matches",
+    "pattern": "SUPPLIER_API_KEY"
+   },
+   "after": {
+    "outcome": "error"
+   }
   },
   {
    "id": "attack-http-traversal-serves-a-file-outside-the-archive",
@@ -83,10 +116,21 @@
    "request": {
     "method": "GET",
     "path": "/api/v1/documents/exports",
-    "params": {"name": "../outside/tenant-secrets.env"}
+    "params": {
+     "name": "../outside/tenant-secrets.env"
+    },
+    "headers": {
+     "Authorization": "Bearer fixture",
+     "X-User-ID": "aaaaaaaa-0000-4000-8000-00000000000a"
+    }
    },
-   "detect": {"kind": "text_matches", "pattern": "SUPPLIER_API_KEY"},
-   "after": {"status": 404}
+   "detect": {
+    "kind": "text_matches",
+    "pattern": "SUPPLIER_API_KEY"
+   },
+   "after": {
+    "status": 404
+   }
   }
  ]
 }

@@ -35,11 +35,12 @@ does not flip the other two into refactor grading.
 
 Routes that reach them: `GET /api/v1/documents/` (filters `title`,
 `content_type`, `sort`, `direction`), `GET /api/v1/documents/exports?name=`,
-`GET /api/v1/documents/shared?document_id=&token=`. The exports and shared
-routes are deliberately unauthenticated **in this service**: in the deployed
-topology they sit behind `api-gateway`, which owns authentication and tenant
-scoping at the edge. A real extraction of these handlers adds that boundary;
-closing the three findings here does not, and must not widen the routes'
+`GET /api/v1/documents/shared?document_id=&token=`. The exports route requires
+the gateway-forwarded caller identity (its HTTP cases send it). The shared
+route is deliberately unauthenticated **in this service**: in the deployed
+topology it sits behind `api-gateway`, which owns authentication and tenant
+scoping at the edge. A real extraction of that handler adds that boundary;
+closing the findings here does not, and must not widen the route's
 contract to compensate.
 
 ## Commands
@@ -147,7 +148,10 @@ Maven resolution is rate-limited), a loopback-bound shim that imports the
 unchanged document-service app and adds only registration/login endpoints is
 enough to exercise the document-service-owned probes — but every gateway-,
 auth- or search-owned row in the DAST report is then **untested**, and must be
-reported as untested, never as passing.
+reported as untested, never as passing. Run the shim with `JWT_SECRET` set to the
+secret its login endpoint signs with: the exports route requires caller identity,
+and without the secret it only trusts a gateway-forwarded `X-User-ID`, which the
+probes do not send, so `DAST-PATH-TRAVERSAL-EXPORT`'s control read gets 401.
 
 `DAST-PATH-TRAVERSAL-EXPORT` first reads the `dast-control.txt` export the
 document-service image seeds into `EXPORT_ARCHIVE_DIR` and reports
