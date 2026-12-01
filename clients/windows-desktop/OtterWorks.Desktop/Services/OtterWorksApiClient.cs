@@ -102,7 +102,7 @@ namespace OtterWorks.Desktop.Services
                 throw new ApiException(
                     0,
                     "Could not reach the OtterWorks backend. Verify it is running and that the " +
-                    "API base URL is correct.\n\n" + ex.Message);
+                    "API base URL is correct.\n\n" + SendFailureMessage(ex));
             }
             catch (TaskCanceledException)
             {
@@ -139,6 +139,17 @@ namespace OtterWorks.Desktop.Services
                         "The OtterWorks backend returned an unexpected (non-JSON) response.");
                 }
             }
+        }
+
+        // .NET Framework reports every send failure as "An error occurred while sending the
+        // request."; modern .NET surfaces the socket error instead, so keep the 4.8 wording.
+        private static string SendFailureMessage(HttpRequestException ex)
+        {
+#if NET
+            return "An error occurred while sending the request.";
+#else
+            return ex.Message;
+#endif
         }
 
         private void ApplyAuth(HttpRequestMessage request)
