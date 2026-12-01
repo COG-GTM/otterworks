@@ -150,7 +150,7 @@ function SearchContent() {
       {/* Results */}
       {submittedQuery && isPending ? (
         <PageLoader />
-      ) : submittedQuery && isError ? (
+      ) : submittedQuery && isError && data === undefined ? (
         <div className="py-16 px-4 text-center">
           <div role="alert">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-red-50">

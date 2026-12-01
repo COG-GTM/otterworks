@@ -1,5 +1,5 @@
-import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { notifyManager, onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
@@ -24,6 +24,8 @@ function renderSearch() {
       </MemoryRouter>
     </QueryClientProvider>
   );
+
+  return queryClient;
 }
 
 describe("SearchPage", () => {
@@ -88,5 +90,33 @@ describe("SearchPage", () => {
     }
 
     expect(await screen.findByText("No results found")).toBeInTheDocument();
+  });
+
+  it("keeps cached results visible when a background refresh fails", async () => {
+    billingServer.use(
+      http.get(searchUrl, () =>
+        HttpResponse.json({
+          results: [{ id: "report", type: "file", title: "Quarterly report" }],
+          total: 1,
+        })
+      )
+    );
+
+    const queryClient = renderSearch();
+    expect(await screen.findByRole("link", { name: /Quarterly report/ })).toBeInTheDocument();
+
+    billingServer.use(
+      http.get(searchUrl, () =>
+        HttpResponse.json({ message: "Unavailable" }, { status: 503 })
+      )
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ["search"] });
+      await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+    });
+
+    expect(queryClient.getQueryState(["search", "quarterly", "all"])?.status).toBe("error");
+    expect(screen.getByRole("link", { name: /Quarterly report/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
