@@ -85,7 +85,7 @@ describe('AdminApiService', () => {
   it('should return analytics report', fakeAsync(() => {
     service.getAnalyticsReport().subscribe(report => {
       expect(report).toBeTruthy();
-      expect(report.userSignups).toBeTruthy();
+      expect(report.usersByRole).toBeTruthy();
       expect(report.activeUsers).toBeTruthy();
       expect(report.storageUsage).toBeTruthy();
     });
@@ -107,6 +107,49 @@ describe('AdminApiService', () => {
     });
     tick(700);
   }));
+
+  describe('getAnalyticsReport', () => {
+    let httpMock: HttpTestingController;
+
+    beforeEach(() => {
+      httpMock = TestBed.inject(HttpTestingController);
+    });
+
+    afterEach(() => {
+      httpMock.verify();
+    });
+
+    it('maps users by role (largest first) and top audit actions from metrics summary', () => {
+      service.getAnalyticsReport().subscribe(report => {
+        expect(report.usersByRole).toEqual([
+          { label: 'Viewer', value: 42 },
+          { label: 'Editor', value: 18 },
+          { label: 'Super admin', value: 5 },
+        ]);
+        expect(report.topAuditActions).toEqual([
+          { label: 'user.updated', value: 34 },
+          { label: 'config.updated', value: 12 },
+        ]);
+      });
+
+      httpMock.expectOne('/api/v1/admin/metrics/summary').flush({
+        users: { total: 65, by_role: { super_admin: 5, viewer: 42, editor: 18 } },
+        audit: { total_events: 120, top_actions: { 'user.updated': 34, 'config.updated': 12 } },
+      });
+    });
+
+    it('returns no data points when there are no users or recent audit events', () => {
+      service.getAnalyticsReport().subscribe(report => {
+        expect(report.usersByRole).toEqual([]);
+        expect(report.topAuditActions).toEqual([]);
+      });
+
+      httpMock.expectOne('/api/v1/admin/metrics/summary').flush({
+        users: { total: 0, by_role: {} },
+        audit: { total_events: 40, top_actions: {} },
+      });
+    });
+  });
 
   describe('Incident API methods', () => {
     let httpMock: HttpTestingController;

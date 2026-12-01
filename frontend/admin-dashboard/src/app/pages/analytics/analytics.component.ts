@@ -69,15 +69,16 @@ import { AnalyticsReport } from '../../core/models/analytics.model';
 
         <mat-card class="chart-card span-2">
           <mat-card-header>
-            <mat-card-title>User Signups (Monthly)</mat-card-title>
+            <mat-card-title>Users by role</mat-card-title>
           </mat-card-header>
           <mat-card-content>
-            <canvas baseChart
-              [datasets]="signupsChart.datasets"
-              [labels]="signupsChart.labels"
+            <canvas *ngIf="usersByRoleChart.labels?.length; else noUsers" baseChart
+              [datasets]="usersByRoleChart.datasets"
+              [labels]="usersByRoleChart.labels"
               [options]="barChartOptions"
               type="bar">
             </canvas>
+            <ng-template #noUsers><p class="chart-empty">No users yet</p></ng-template>
           </mat-card-content>
         </mat-card>
 
@@ -109,6 +110,15 @@ import { AnalyticsReport } from '../../core/models/analytics.model';
     }
 
     .chart-card { padding: 16px; }
+
+    .chart-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 200px;
+      margin: 0;
+      color: #999;
+    }
     .span-2 { grid-column: span 2; }
 
     @media (max-width: 960px) {
@@ -123,7 +133,7 @@ export class AnalyticsComponent implements OnInit {
   activeUsersChart: ChartConfiguration<'line'>['data'] = { labels: [], datasets: [] };
   storageChart: ChartConfiguration<'line'>['data'] = { labels: [], datasets: [] };
   fileTypesChart: ChartConfiguration<'pie'>['data'] = { labels: [], datasets: [] };
-  signupsChart: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
+  usersByRoleChart: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
   peakHoursChart: ChartConfiguration<'bar'>['data'] = { labels: [], datasets: [] };
 
   lineChartOptions: ChartConfiguration<'line'>['options'] = {
@@ -184,10 +194,10 @@ export class AnalyticsComponent implements OnInit {
       }],
     };
 
-    this.signupsChart = {
-      labels: report.userSignups.map(d => d.label),
+    this.usersByRoleChart = {
+      labels: report.usersByRole.map(d => d.label),
       datasets: [{
-        data: report.userSignups.map(d => d.value),
+        data: report.usersByRole.map(d => d.value),
         backgroundColor: '#4fc3f7',
         borderRadius: 4,
       }],

@@ -407,14 +407,16 @@ export class AdminApiService {
     const byTier: Record<string, number> = storage.by_tier ?? {};
     const topActions: Record<string, number> = audit.top_actions ?? {};
 
-    const rolePoints: ChartDataPoint[] = Object.entries(byRole).map(([label, value]) => ({ label, value: value as number }));
+    const rolePoints: ChartDataPoint[] = Object.entries(byRole)
+      .map(([role, value]) => ({ label: this.formatRole(role), value: value as number }))
+      .sort((a, b) => b.value - a.value);
     const tierPoints: ChartDataPoint[] = Object.entries(byTier).map(([label, value]) => ({ label, value: value as number }));
     const actionPoints: ChartDataPoint[] = Object.entries(topActions).map(([label, value]) => ({ label, value: value as number }));
 
     return {
-      userSignups: rolePoints.length ? rolePoints : [{ label: 'Users', value: users.total ?? 0 }],
+      usersByRole: rolePoints,
       storageUsage: tierPoints.length ? tierPoints : [{ label: 'Used', value: storage.total_used_bytes ?? 0 }],
-      documentActivity: actionPoints.length ? actionPoints : [{ label: 'Events', value: audit.total_events ?? 0 }],
+      topAuditActions: actionPoints,
       activeUsers: [
         { label: 'Active',    value: users.active    ?? 0 },
         { label: 'Suspended', value: users.suspended ?? 0 },
@@ -422,6 +424,11 @@ export class AdminApiService {
       topFileTypes: [],  // file-type breakdown not available from admin-service metrics
       peakHours: [],
     };
+  }
+
+  private formatRole(role: string): string {
+    const words = role.replace(/_/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
   private formatBytes(bytes: number): string {
