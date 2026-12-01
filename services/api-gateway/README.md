@@ -20,12 +20,13 @@ Send the `X-Otter-Chaos` header with one or more comma-separated modes:
 
 | Mode | Effect |
 |------|--------|
-| `latency=<ms>` | Wait `<ms>` before handling the request (max 25000). |
+| `latency=<ms>` | Wait `<ms>` before handling the request (max 10000, to stay inside the 15s read timeout). |
 | `error=<status>` | Return `<status>` (400-599) with a JSON body instead of proxying. |
 | `drop` | Close the connection without sending a response. |
 | `jitter=<pct>` | Fail `<pct>`% of requests at random: `503` by default, or the `error=` status / `drop` if one is also given. |
 
-`latency` runs first, so `latency=2000,error=504` waits 2s and then returns
+The middleware runs after JWT validation, so protected routes still need a
+valid token (public paths such as `/health` don't). `latency` runs first, so `latency=2000,error=504` waits 2s and then returns
 504. Injected responses carry an `X-Otter-Chaos-Injected` header. A header that
 can't be parsed is logged and ignored.
 
@@ -45,6 +46,7 @@ cd services/api-gateway && CHAOS_ENABLED=true JWT_SECRET=dev go run ./cmd/server
 curl -i -H 'X-Otter-Chaos: latency=1500' http://localhost:8080/health
 curl -i -H 'X-Otter-Chaos: error=503'    http://localhost:8080/health
 curl -i -H 'X-Otter-Chaos: drop'         http://localhost:8080/health   # curl: (52) Empty reply
+# Through a proxy (Vite dev server, web/admin nginx), drop shows up as a 502.
 for i in $(seq 20); do
   curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Otter-Chaos: jitter=30' http://localhost:8080/health
 done
@@ -58,4 +60,6 @@ To test the web app, add the header to its API requests (for example with a
 browser extension that modifies headers). `X-Otter-Chaos` is in the default
 CORS allowed headers. If you set `CORS_ALLOWED_HEADERS` yourself, add it there.
 
-Turn chaos off with `CHAOS_ENABLED=false`, or leave it unset, and restart.
+To turn chaos off, recreate the container with the new environment:
+`CHAOS_ENABLED=false docker compose up -d api-gateway`. A plain
+`docker compose restart` keeps the old environment.
