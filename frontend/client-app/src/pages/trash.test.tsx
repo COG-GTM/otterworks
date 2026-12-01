@@ -12,7 +12,7 @@ vi.mock("@/components/layout/app-shell", () => ({
 
 const filesUrl = "http://localhost:3000/api/v1/files";
 
-function renderTrash(count: number) {
+function renderTrash(count: number, { failEmptyRefresh = false } = {}) {
   let files = Array.from({ length: count }, (_, index) => ({
     id: `${index + 1}`,
     name: `Trashed file ${index + 1}.txt`,
@@ -21,12 +21,19 @@ function renderTrash(count: number) {
   }));
   const restoreFile = vi.fn();
   const deleteFile = vi.fn();
+  let servedEmptyFirstPage = false;
   billingServer.use(
     http.get(`${filesUrl}/trash`, ({ request }) => {
       const params = new URL(request.url).searchParams;
       const page = Number(params.get("page") ?? 1);
       const pageSize = Number(params.get("page_size") ?? 50);
       const offset = (page - 1) * pageSize;
+      if (page === 1 && files.length === 0) {
+        if (servedEmptyFirstPage && failEmptyRefresh) {
+          return HttpResponse.json({}, { status: 500 });
+        }
+        servedEmptyFirstPage = true;
+      }
       return HttpResponse.json({
         files: files.slice(offset, offset + pageSize),
         total: files.length,
@@ -91,5 +98,14 @@ describe("Trash file paging", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete all permanently" }));
     await waitFor(() => expect(deleteFile).toHaveBeenCalledTimes(51));
     expect(await screen.findByText("Trash is empty")).toBeInTheDocument();
+  });
+
+  it("does not show cached deleted files if refreshing after Empty Trash fails", async () => {
+    renderTrash(51, { failEmptyRefresh: true });
+    await goToSecondPage();
+    fireEvent.click(screen.getByRole("button", { name: "Empty Trash" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete all permanently" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load Trash");
+    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
   });
 });

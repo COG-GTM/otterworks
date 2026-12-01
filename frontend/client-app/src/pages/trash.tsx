@@ -86,7 +86,12 @@ function TrashContent() {
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["files"] });
+      queryClient.resetQueries({ queryKey: ["files", "trash"] });
+      setPage(1);
+      queryClient.invalidateQueries({
+        queryKey: ["files"],
+        predicate: (query) => query.queryKey[1] !== "trash",
+      });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
       toast.success("Trash emptied");
