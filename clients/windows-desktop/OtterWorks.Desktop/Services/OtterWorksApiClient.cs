@@ -156,7 +156,6 @@ namespace OtterWorks.Desktop.Services
                 case HttpRequestError.ConnectionError:
                 case HttpRequestError.NameResolutionError:
                 case HttpRequestError.SecureConnectionError:
-                case HttpRequestError.ProxyTunnelError:
                     return NetFrameworkSendFailureMessage;
             }
 #endif
