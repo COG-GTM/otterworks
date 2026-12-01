@@ -16,7 +16,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { EMPTY, Subject, catchError, switchMap } from 'rxjs';
+import { EMPTY, Subject, catchError, debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
 import { AdminApiService, UsersPageQuery } from '../../core/services/admin-api.service';
 import { User } from '../../core/models/user.model';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
@@ -198,6 +198,7 @@ export class UsersComponent implements OnInit {
   private requestedPageSize = this.pageSize;
   private readonly destroyRef = inject(DestroyRef);
   private readonly pageRequests = new Subject<UsersPageQuery>();
+  private readonly searchChanges = new Subject<string>();
   private loadError?: MatSnackBarRef<TextOnlySnackBar>;
 
   @ViewChild(MatSort) set matSort(sort: MatSort) {
@@ -213,6 +214,16 @@ export class UsersComponent implements OnInit {
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.loadError?.dismiss());
+    this.searchChanges.pipe(
+      debounceTime(300),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(query => {
+      if (query === this.searchFilter) return;
+      this.searchFilter = query;
+      this.applyFilters();
+    });
+
     this.pageRequests.pipe(
       switchMap(query => this.api.getUsersPage(query).pipe(
         catchError(() => {
@@ -262,10 +273,7 @@ export class UsersComponent implements OnInit {
   }
 
   applyFilter(event: Event): void {
-    const query = (event.target as HTMLInputElement).value.trim();
-    if (query === this.searchFilter) return;
-    this.searchFilter = query;
-    this.applyFilters();
+    this.searchChanges.next((event.target as HTMLInputElement).value.trim());
   }
 
   applyFilters(): void {

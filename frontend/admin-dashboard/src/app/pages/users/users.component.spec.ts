@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterTestingModule } from '@angular/router/testing';
@@ -28,6 +28,12 @@ describe('UsersComponent', () => {
     const nextButton: HTMLButtonElement = fixture.nativeElement.querySelector('.mat-mdc-paginator-navigation-next');
     expect(nextButton.disabled).toBeFalse();
     nextButton.click();
+  }
+
+  function enterSearch(value: string): void {
+    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
   }
 
   beforeEach(async () => {
@@ -89,15 +95,18 @@ describe('UsersComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('21 – 40 of 41');
   });
 
-  it('should apply text filter by resetting to page one and sending all active filters', () => {
+  it('should apply text filter by resetting to page one and sending all active filters', fakeAsync(() => {
     fixture.detectChanges();
     showPage(2, 41, 'Second Page User', 10);
     expect(fixture.nativeElement.textContent).toContain('11 – 20 of 41');
     component.roleFilter = 'editor';
     component.statusFilter = 'active';
-    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
-    input.value = ' Alice ';
-    input.dispatchEvent(new Event('input'));
+    enterSearch('Al');
+    tick(150);
+    enterSearch(' Alice ');
+    tick(299);
+    http.expectNone(request => request.url === '/api/v1/admin/users');
+    tick(1);
 
     const request = expectUsersRequest();
     expect(request.request.params.get('page')).toBe('1');
@@ -113,6 +122,9 @@ describe('UsersComponent', () => {
     });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('1 – 10 of 21');
+    enterSearch('Alice');
+    tick(300);
+    http.expectNone(request => request.url === '/api/v1/admin/users');
     nextPage();
     const nextRequest = expectUsersRequest();
     expect(nextRequest.request.params.get('page')).toBe('2');
@@ -120,17 +132,17 @@ describe('UsersComponent', () => {
     expect(nextRequest.request.params.get('role')).toBe('editor');
     expect(nextRequest.request.params.get('status')).toBe('active');
     nextRequest.flush({ users: [], total: 21, page: 2, per_page: 10 });
-  });
+    flush();
+  }));
 
-  it('should clear stale results and retry the same query when a filter request fails', () => {
+  it('should clear stale results and retry the same query when a filter request fails', fakeAsync(() => {
     const snackBar = fixture.debugElement.injector.get(MatSnackBar);
     const open = spyOn(snackBar, 'open').and.callThrough();
     fixture.detectChanges();
     showPage(2, 41, 'Second Page User');
 
-    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
-    input.value = 'Bob';
-    input.dispatchEvent(new Event('input'));
+    enterSearch('Bob');
+    tick(300);
     const failed = expectUsersRequest();
     failed.flush(null, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
@@ -145,25 +157,26 @@ describe('UsersComponent', () => {
     retry.flush({ users: [{ id: 'bob-1', display_name: 'Bob Example' }], total: 1, page: 1, per_page: 20 });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Bob Example');
-  });
+    flush();
+  }));
 
-  it('should cancel an in-flight page request when the search changes', () => {
+  it('should cancel an in-flight page request when the search changes', fakeAsync(() => {
     fixture.detectChanges();
     showPage(1);
     nextPage();
     const pageTwo = expectUsersRequest();
     fixture.detectChanges();
 
-    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
-    input.value = 'Alice';
-    input.dispatchEvent(new Event('input'));
+    enterSearch('Alice');
+    tick(300);
 
     expect(pageTwo.cancelled).toBeTrue();
     showPage(1, 1);
     expect(fixture.nativeElement.textContent).toContain('1 – 1 of 1');
-  });
+    flush();
+  }));
 
-  it('should refresh the pending filtered page when a user action succeeds', () => {
+  it('should refresh the pending filtered page when a user action succeeds', fakeAsync(() => {
     const open = spyOn(fixture.debugElement.injector.get(MatSnackBar), 'open');
     fixture.detectChanges();
     showPage(2, 41, 'Second Page User', 10, 'suspended');
@@ -175,9 +188,8 @@ describe('UsersComponent', () => {
 
     component.roleFilter = 'editor';
     component.statusFilter = 'active';
-    const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
-    input.value = 'Alice';
-    input.dispatchEvent(new Event('input'));
+    enterSearch('Alice');
+    tick(300);
     const filter = expectUsersRequest();
     expect(filter.request.params.get('page')).toBe('1');
 
@@ -191,7 +203,8 @@ describe('UsersComponent', () => {
     expect(refresh.request.params.get('status')).toBe('active');
     refresh.flush({ users: [], total: 0, page: 1, per_page: 10 });
     expect(open).toHaveBeenCalledWith('Second Page User has been restored', 'Dismiss', { duration: 3000 });
-  });
+    flush();
+  }));
 
   it('should load the last valid page when the current page no longer exists', () => {
     fixture.detectChanges();
