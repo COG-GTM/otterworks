@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import SearchPage from "./search";
 import { apiClient } from "@/lib/api-client";
 import { billingServer } from "../test-setup";
@@ -123,6 +123,10 @@ describe("Search paging", () => {
     const until = new Promise<void>((resolve) => {
       releasePage2 = resolve;
     });
+    onTestFinished(() => {
+      releasePage2();
+      get.mockRestore();
+    });
     mockSearch(requests, { holdPage: { page: 2, until } });
     renderPage();
 
@@ -144,7 +148,6 @@ describe("Search paging", () => {
 
     expect(await screen.findByRole("button", { name: "Show more (20 of 21)" })).toBeInTheDocument();
     expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
-    get.mockRestore();
   });
 
   it("stops paging on a short page even when the estimated total is higher", async () => {
