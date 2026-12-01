@@ -4,7 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
-import { MatPaginatorModule } from '@angular/material/paginator';
+import { MatPaginator, MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSortModule, MatSort } from '@angular/material/sort';
 import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -13,7 +13,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar, MatSnackBarModule, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { EMPTY, Subject, catchError, debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
@@ -27,7 +27,7 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
   imports: [
     CommonModule, FormsModule, MatTableModule, MatPaginatorModule, MatSortModule,
     MatInputModule, MatFormFieldModule, MatButtonModule, MatIconModule, MatChipsModule,
-    MatMenuModule, MatSelectModule, MatProgressSpinnerModule, MatSnackBarModule,
+    MatMenuModule, MatSelectModule, MatProgressBarModule, MatSnackBarModule,
     MatDialogModule,
   ],
   template: `
@@ -62,11 +62,10 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
         </mat-form-field>
       </div>
 
-      <div *ngIf="loading" class="loading-container">
-        <mat-spinner diameter="40"></mat-spinner>
-      </div>
-
-      <div class="table-container" *ngIf="!loading">
+      <div class="table-container" [attr.aria-busy]="loading">
+        <div class="table-loading">
+          <mat-progress-bar *ngIf="loading" mode="indeterminate" aria-label="Loading users"></mat-progress-bar>
+        </div>
         <table mat-table [dataSource]="dataSource" matSort class="users-table">
           <ng-container matColumnDef="displayName">
             <th mat-header-cell *matHeaderCellDef mat-sort-header>Name</th>
@@ -132,12 +131,12 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
           <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="table-row" (click)="viewUser(row)"></tr>
         </table>
 
-        <mat-paginator
+        <mat-paginator #paginator
           [length]="total"
           [pageIndex]="pageIndex"
           [pageSize]="pageSize"
           [pageSizeOptions]="[5, 10, 20, 25]"
-          (page)="loadUsers($event.pageIndex + 1, $event.pageSize)"
+          (page)="changePage($event, paginator)"
           showFirstLastButtons>
         </mat-paginator>
       </div>
@@ -146,7 +145,6 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
   styles: [`
     .page-container { padding: 0; }
     .page-title { font-size: 1.5rem; font-weight: 600; color: #333; margin-bottom: 24px; }
-    .loading-container { display: flex; justify-content: center; padding: 60px; }
 
     .toolbar { display: flex; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
     .search-field { flex: 1; min-width: 250px; }
@@ -160,6 +158,7 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
     }
 
     .users-table { width: 100%; }
+    .table-loading { height: 4px; }
     .table-row { cursor: pointer; }
     .table-row:hover { background: #f5f5f5; }
 
@@ -270,6 +269,14 @@ export class UsersComponent implements OnInit {
       role: this.roleFilter,
       status: this.statusFilter,
     });
+  }
+
+  changePage({ pageIndex, pageSize }: PageEvent, paginator: MatPaginator): void {
+    paginator.pageIndex = this.pageIndex;
+    paginator.pageSize = this.pageSize;
+    const page = pageIndex + 1;
+    if (this.loading && page === this.requestedPage && pageSize === this.requestedPageSize) return;
+    this.loadUsers(page, pageSize);
   }
 
   applyFilter(event: Event): void {

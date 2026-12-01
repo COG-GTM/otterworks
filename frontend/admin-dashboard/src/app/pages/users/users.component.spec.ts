@@ -77,12 +77,25 @@ describe('UsersComponent', () => {
   it('should request page two and render its rows and the server total', () => {
     fixture.detectChanges();
     showPage(1);
+    const paginator: HTMLElement = fixture.nativeElement.querySelector('mat-paginator');
+    const nextButton = paginator.querySelector<HTMLButtonElement>('.mat-mdc-paginator-navigation-next')!;
+    const sortHeader: HTMLElement = fixture.nativeElement.querySelector('.mat-sort-header');
+    sortHeader.click();
+    fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('1 – 20 of 41');
+    nextButton.focus();
     nextPage();
 
     const request = expectUsersRequest();
     expect(request.request.params.get('page')).toBe('2');
     expect(request.request.params.get('per_page')).toBe('20');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('mat-paginator')).toBe(paginator);
+    expect(document.activeElement).toBe(nextButton);
+    expect(sortHeader.getAttribute('aria-sort')).toBe('ascending');
+    expect(fixture.nativeElement.textContent).toContain('1 – 20 of 41');
+    expect(fixture.nativeElement.querySelector('mat-progress-bar')).not.toBeNull();
+
     request.flush({
       users: [{ id: 'user-21', display_name: 'Second Page User', email: 'page2@example.com' }],
       total: 41,
@@ -93,6 +106,11 @@ describe('UsersComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Second Page User');
     expect(fixture.nativeElement.textContent).not.toContain('Alice Example');
     expect(fixture.nativeElement.textContent).toContain('21 – 40 of 41');
+    expect(fixture.nativeElement.querySelector('mat-paginator')).toBe(paginator);
+    expect(fixture.nativeElement.querySelector('.mat-sort-header')).toBe(sortHeader);
+    expect(sortHeader.getAttribute('aria-sort')).toBe('ascending');
+    expect(document.activeElement).toBe(nextButton);
+    expect(fixture.nativeElement.querySelector('mat-progress-bar')).toBeNull();
   });
 
   it('should apply text filter by resetting to page one and sending all active filters', fakeAsync(() => {
