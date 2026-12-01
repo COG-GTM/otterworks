@@ -198,3 +198,24 @@ async def test_export_endpoint_rejects_refresh_token(client, monkeypatch, tmp_pa
     )
 
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_export_endpoint_accepts_lowercase_bearer_scheme(client, monkeypatch, tmp_path):
+    import uuid
+
+    import jwt
+
+    from tests.conftest import TEST_JWT_SECRET
+
+    (tmp_path / "report.md").write_text("# Report\n", encoding="utf-8")
+    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(tmp_path))
+    token = jwt.encode({"sub": str(uuid.uuid4())}, TEST_JWT_SECRET, algorithm="HS256")
+
+    resp = await client.get(
+        "/api/v1/documents/exports",
+        params={"name": "report.md"},
+        headers={"Authorization": f"bearer {token}"},
+    )
+
+    assert resp.status_code == 200
