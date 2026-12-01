@@ -148,7 +148,10 @@ Maven resolution is rate-limited), a loopback-bound shim that imports the
 unchanged document-service app and adds only registration/login endpoints is
 enough to exercise the document-service-owned probes — but every gateway-,
 auth- or search-owned row in the DAST report is then **untested**, and must be
-reported as untested, never as passing.
+reported as untested, never as passing. Run the shim with `JWT_SECRET` set to the
+secret its login endpoint signs with: the exports route requires caller identity,
+and without the secret it only trusts a gateway-forwarded `X-User-ID`, which the
+probes do not send, so `DAST-PATH-TRAVERSAL-EXPORT`'s control read gets 401.
 
 `DAST-PATH-TRAVERSAL-EXPORT` first reads the `dast-control.txt` export the
 document-service image seeds into `EXPORT_ARCHIVE_DIR` and reports
