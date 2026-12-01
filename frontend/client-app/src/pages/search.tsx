@@ -83,6 +83,7 @@ function SearchContent() {
     getNextPageParam: (lastPage) =>
       lastPage.hasMore && lastPage.data.length === lastPage.pageSize ? lastPage.page + 1 : undefined,
     enabled: submittedQuery.length > 0,
+    gcTime: 0,
   });
 
   const handleSubmit = useCallback(

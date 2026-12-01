@@ -92,6 +92,25 @@ describe("Search paging", () => {
     expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
   });
 
+  it("starts again from the first page when returning to an earlier type", async () => {
+    const requests: URLSearchParams[] = [];
+    mockSearch(requests);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show more (20 of 21)" }));
+    expect(await screen.findByText("Report 21")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Documents" }));
+    await waitFor(() => expect(requests.at(-1)?.get("type")).toBe("document"));
+    fireEvent.click(await screen.findByRole("button", { name: "All types" }));
+
+    expect(await screen.findByRole("button", { name: "Show more (20 of 21)" })).toBeInTheDocument();
+    expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
+    expect(requests.at(-1)?.get("type")).toBeNull();
+    expect(requests.at(-1)?.get("page")).toBe("1");
+  });
+
   it("stops paging on a short page even when the estimated total is higher", async () => {
     const requests: URLSearchParams[] = [];
     mockSearch(requests, { reportedTotal: (page) => (page === 1 ? 45 : 41) });
