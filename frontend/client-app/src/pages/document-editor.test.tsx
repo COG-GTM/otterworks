@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { type ReactNode } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
@@ -125,4 +125,25 @@ it.each(["Cancel", "Escape"])("returns focus to the trash button after %s", asyn
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(trash).toHaveFocus();
+});
+
+it("returns focus to the trash button after a failed DELETE", async () => {
+  const deleteRequest = vi.fn(() => new HttpResponse(null, { status: 500 }));
+  billingServer.use(
+    http.get(url, () => HttpResponse.json(draft)),
+    http.delete(url, deleteRequest),
+  );
+  renderEditor();
+
+  const trash = await screen.findByRole("button", { name: "Delete document" });
+  fireEvent.click(trash);
+  const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" });
+  confirm.focus();
+  fireEvent.click(confirm);
+
+  await waitFor(() => {
+    expect(deleteRequest).toHaveBeenCalledTimes(1);
+    expect(trash).toBeEnabled();
+    expect(trash).toHaveFocus();
+  });
 });

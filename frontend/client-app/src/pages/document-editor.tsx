@@ -64,7 +64,7 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
     },
   });
 
-  const { mutate: deleteDocument, isPending: isDeleting } = useMutation({
+  const { mutate: deleteDocument, isPending: isDeleting, error: deleteError } = useMutation({
     mutationFn: () => documentsApi.delete(documentId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["documents"] });
@@ -81,6 +81,10 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
     setDeleteOpen(false);
     deleteButtonRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (deleteError) deleteButtonRef.current?.focus();
+  }, [deleteError]);
 
   useEffect(() => {
     if (document?.content && latestContentRef.current === null) {
