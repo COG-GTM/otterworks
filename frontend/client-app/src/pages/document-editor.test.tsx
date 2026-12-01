@@ -103,6 +103,26 @@ it("keeps focus on Confirm when the editor data refreshes", async () => {
 
   queryClient.setQueryData(["documents", id], { ...draft, title: "Updated draft" });
 
-  expect(await screen.findByRole("heading", { name: "Updated draft", exact: true })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Updated draft" })).toBeVisible();
   expect(confirm).toHaveFocus();
+});
+
+it.each(["Cancel", "Escape"])("returns focus to the trash button after %s", async (dismiss) => {
+  billingServer.use(http.get(url, () => HttpResponse.json(draft)));
+  renderEditor();
+
+  const trash = await screen.findByRole("button", { name: "Delete document" });
+  trash.focus();
+  fireEvent.click(trash);
+  const cancel = within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" });
+  expect(cancel).toHaveFocus();
+
+  if (dismiss === "Escape") {
+    fireEvent.keyDown(cancel, { key: "Escape" });
+  } else {
+    fireEvent.click(cancel);
+  }
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(trash).toHaveFocus();
 });

@@ -44,6 +44,7 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
   const [shareCopied, setShareCopied] = useState(false);
   const [shareStatus, setShareStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasContent, setHasContent] = useState(false);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const latestContentRef = useRef<string | null>(null);
   const documentIdRef = useRef(documentId);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -76,7 +77,10 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
     deleteDocument();
   }, [deleteDocument]);
 
-  const cancelDelete = useCallback(() => setDeleteOpen(false), []);
+  const cancelDelete = useCallback(() => {
+    setDeleteOpen(false);
+    deleteButtonRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (document?.content && latestContentRef.current === null) {
@@ -205,6 +209,7 @@ function DocumentEditorContent({ documentId }: { documentId: string }) {
               Share
             </button>
             <button
+              ref={deleteButtonRef}
               type="button"
               aria-label="Delete document"
               onClick={() => setDeleteOpen(true)}
