@@ -122,21 +122,29 @@ describe('UsersComponent', () => {
     nextRequest.flush({ users: [], total: 21, page: 2, per_page: 10 });
   });
 
-  it('should clear the old rows and total when a filter request fails', () => {
+  it('should clear stale results and retry the same query when a filter request fails', () => {
     const snackBar = fixture.debugElement.injector.get(MatSnackBar);
-    const open = spyOn(snackBar, 'open');
+    const open = spyOn(snackBar, 'open').and.callThrough();
     fixture.detectChanges();
     showPage(2, 41, 'Second Page User');
 
     const input: HTMLInputElement = fixture.nativeElement.querySelector('input');
     input.value = 'Bob';
     input.dispatchEvent(new Event('input'));
-    expectUsersRequest().flush(null, { status: 500, statusText: 'Server Error' });
+    const failed = expectUsersRequest();
+    failed.flush(null, { status: 500, statusText: 'Server Error' });
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).not.toContain('Second Page User');
     expect(fixture.nativeElement.textContent).toContain('0 of 0');
-    expect(open).toHaveBeenCalledWith('Could not load users', 'Dismiss', { duration: 3000 });
+    expect(open).toHaveBeenCalledWith('Could not load users', 'Retry');
+
+    open.calls.mostRecent().returnValue.dismissWithAction();
+    const retry = expectUsersRequest();
+    expect(retry.request.params.toString()).toBe(failed.request.params.toString());
+    retry.flush({ users: [{ id: 'bob-1', display_name: 'Bob Example' }], total: 1, page: 1, per_page: 20 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Bob Example');
   });
 
   it('should cancel an in-flight page request when the search changes', () => {

@@ -14,7 +14,7 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatSnackBar, MatSnackBarModule, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { EMPTY, Subject, catchError, switchMap } from 'rxjs';
 import { AdminApiService, UsersPageQuery } from '../../core/services/admin-api.service';
@@ -198,6 +198,7 @@ export class UsersComponent implements OnInit {
   private requestedPageSize = this.pageSize;
   private readonly destroyRef = inject(DestroyRef);
   private readonly pageRequests = new Subject<UsersPageQuery>();
+  private loadError?: MatSnackBarRef<TextOnlySnackBar>;
 
   @ViewChild(MatSort) set matSort(sort: MatSort) {
     this.dataSource.sort = sort;
@@ -211,6 +212,7 @@ export class UsersComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.loadError?.dismiss());
     this.pageRequests.pipe(
       switchMap(query => this.api.getUsersPage(query).pipe(
         catchError(() => {
@@ -218,7 +220,10 @@ export class UsersComponent implements OnInit {
           this.total = 0;
           this.pageIndex = 0;
           this.loading = false;
-          this.snackBar.open('Could not load users', 'Dismiss', { duration: 3000 });
+          this.loadError = this.snackBar.open('Could not load users', 'Retry');
+          this.loadError.onAction().pipe(
+            takeUntilDestroyed(this.destroyRef),
+          ).subscribe(() => this.loadUsers());
           return EMPTY;
         }),
       )),
@@ -242,6 +247,8 @@ export class UsersComponent implements OnInit {
   }
 
   loadUsers(page = this.requestedPage, perPage = this.requestedPageSize): void {
+    this.loadError?.dismiss();
+    this.loadError = undefined;
     this.requestedPage = page;
     this.requestedPageSize = perPage;
     this.loading = true;
