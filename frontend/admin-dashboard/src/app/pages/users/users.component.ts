@@ -1,9 +1,10 @@
-import { Component, OnInit, ViewChild } from '@angular/core';
+import { Component, DestroyRef, OnInit, ViewChild, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MatTableModule, MatTableDataSource } from '@angular/material/table';
-import { MatPaginatorModule, MatPaginator } from '@angular/material/paginator';
+import { MatPaginator, MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSortModule, MatSort } from '@angular/material/sort';
 import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -12,10 +13,11 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelectModule } from '@angular/material/select';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSnackBar, MatSnackBarModule, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { AdminApiService } from '../../core/services/admin-api.service';
+import { EMPTY, Subject, catchError, debounceTime, distinctUntilChanged, switchMap } from 'rxjs';
+import { AdminApiService, UsersPageQuery } from '../../core/services/admin-api.service';
 import { User } from '../../core/models/user.model';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
 
@@ -25,7 +27,7 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
   imports: [
     CommonModule, FormsModule, MatTableModule, MatPaginatorModule, MatSortModule,
     MatInputModule, MatFormFieldModule, MatButtonModule, MatIconModule, MatChipsModule,
-    MatMenuModule, MatSelectModule, MatProgressSpinnerModule, MatSnackBarModule,
+    MatMenuModule, MatSelectModule, MatProgressBarModule, MatSnackBarModule,
     MatDialogModule,
   ],
   template: `
@@ -35,7 +37,7 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
       <div class="toolbar">
         <mat-form-field appearance="outline" class="search-field">
           <mat-label>Search users</mat-label>
-          <input matInput (keyup)="applyFilter($event)" placeholder="Search by name or email" #searchInput>
+          <input matInput (input)="applyFilter($event)" placeholder="Search by name or email">
           <mat-icon matSuffix>search</mat-icon>
         </mat-form-field>
 
@@ -60,11 +62,10 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
         </mat-form-field>
       </div>
 
-      <div *ngIf="loading" class="loading-container">
-        <mat-spinner diameter="40"></mat-spinner>
-      </div>
-
-      <div class="table-container" *ngIf="!loading">
+      <div class="table-container" [attr.aria-busy]="loading">
+        <div class="table-loading">
+          <mat-progress-bar *ngIf="loading" mode="indeterminate" aria-label="Loading users"></mat-progress-bar>
+        </div>
         <table mat-table [dataSource]="dataSource" matSort class="users-table">
           <ng-container matColumnDef="displayName">
             <th mat-header-cell *matHeaderCellDef mat-sort-header>Name</th>
@@ -130,14 +131,20 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
           <tr mat-row *matRowDef="let row; columns: displayedColumns;" class="table-row" (click)="viewUser(row)"></tr>
         </table>
 
-        <mat-paginator [pageSizeOptions]="[5, 10, 25]" showFirstLastButtons></mat-paginator>
+        <mat-paginator #paginator
+          [length]="total"
+          [pageIndex]="pageIndex"
+          [pageSize]="pageSize"
+          [pageSizeOptions]="[5, 10, 20, 25]"
+          (page)="changePage($event, paginator)"
+          showFirstLastButtons>
+        </mat-paginator>
       </div>
     </div>
   `,
   styles: [`
     .page-container { padding: 0; }
     .page-title { font-size: 1.5rem; font-weight: 600; color: #333; margin-bottom: 24px; }
-    .loading-container { display: flex; justify-content: center; padding: 60px; }
 
     .toolbar { display: flex; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
     .search-field { flex: 1; min-width: 250px; }
@@ -151,6 +158,7 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
     }
 
     .users-table { width: 100%; }
+    .table-loading { height: 4px; }
     .table-row { cursor: pointer; }
     .table-row:hover { background: #f5f5f5; }
 
@@ -179,13 +187,19 @@ export class UsersComponent implements OnInit {
   displayedColumns = ['displayName', 'role', 'status', 'department', 'lastLogin', 'actions'];
   dataSource = new MatTableDataSource<User>([]);
   loading = true;
+  total = 0;
+  pageIndex = 0;
+  pageSize = 20;
   roleFilter = '';
   statusFilter = '';
   private searchFilter = '';
+  private requestedPage = this.pageIndex + 1;
+  private requestedPageSize = this.pageSize;
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly pageRequests = new Subject<UsersPageQuery>();
+  private readonly searchChanges = new Subject<string>();
+  private loadError?: MatSnackBarRef<TextOnlySnackBar>;
 
-  @ViewChild(MatPaginator) set matPaginator(paginator: MatPaginator) {
-    this.dataSource.paginator = paginator;
-  }
   @ViewChild(MatSort) set matSort(sort: MatSort) {
     this.dataSource.sort = sort;
   }
@@ -198,36 +212,79 @@ export class UsersComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.loadError?.dismiss());
+    this.searchChanges.pipe(
+      debounceTime(300),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(query => {
+      if (query === this.searchFilter) return;
+      this.searchFilter = query;
+      this.applyFilters();
+    });
+
+    this.pageRequests.pipe(
+      switchMap(query => this.api.getUsersPage(query).pipe(
+        catchError(() => {
+          this.dataSource.data = [];
+          this.total = 0;
+          this.pageIndex = 0;
+          this.loading = false;
+          this.loadError = this.snackBar.open('Could not load users', 'Retry');
+          this.loadError.onAction().pipe(
+            takeUntilDestroyed(this.destroyRef),
+          ).subscribe(() => this.loadUsers());
+          return EMPTY;
+        }),
+      )),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(({ users, total, page, perPage }) => {
+      const lastPage = Math.max(1, Math.ceil(total / perPage));
+      if (page > lastPage) {
+        this.loadUsers(lastPage, perPage);
+        return;
+      }
+      this.dataSource.data = users;
+      this.total = total;
+      this.pageIndex = page - 1;
+      this.pageSize = perPage;
+      this.requestedPage = page;
+      this.requestedPageSize = perPage;
+      this.loading = false;
+    });
+
     this.loadUsers();
   }
 
-  loadUsers(): void {
+  loadUsers(page = this.requestedPage, perPage = this.requestedPageSize): void {
+    this.loadError?.dismiss();
+    this.loadError = undefined;
+    this.requestedPage = page;
+    this.requestedPageSize = perPage;
     this.loading = true;
-    this.api.getUsers().subscribe(users => {
-      this.dataSource.data = users;
-      this.loading = false;
-      this.setupFilterPredicate();
+    this.pageRequests.next({
+      page,
+      perPage,
+      q: this.searchFilter,
+      role: this.roleFilter,
+      status: this.statusFilter,
     });
   }
 
+  changePage({ pageIndex, pageSize }: PageEvent, paginator: MatPaginator): void {
+    paginator.pageIndex = this.pageIndex;
+    paginator.pageSize = this.pageSize;
+    const page = pageIndex + 1;
+    if (this.loading && page === this.requestedPage && pageSize === this.requestedPageSize) return;
+    this.loadUsers(page, pageSize);
+  }
+
   applyFilter(event: Event): void {
-    this.searchFilter = (event.target as HTMLInputElement).value.trim().toLowerCase();
-    this.dataSource.filter = this.searchFilter || ' ';
+    this.searchChanges.next((event.target as HTMLInputElement).value.trim());
   }
 
   applyFilters(): void {
-    this.dataSource.filter = this.searchFilter || ' ';
-  }
-
-  private setupFilterPredicate(): void {
-    this.dataSource.filterPredicate = (data: User) => {
-      const matchesSearch = !this.searchFilter ||
-        data.displayName.toLowerCase().includes(this.searchFilter) ||
-        data.email.toLowerCase().includes(this.searchFilter);
-      const matchesRole = !this.roleFilter || data.role === this.roleFilter;
-      const matchesStatus = !this.statusFilter || data.status === this.statusFilter;
-      return matchesSearch && matchesRole && matchesStatus;
-    };
+    this.loadUsers(1);
   }
 
   viewUser(user: User): void {

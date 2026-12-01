@@ -27,15 +27,20 @@ describe('AdminApiService', () => {
     tick(700);
   }));
 
-  it('should return users list', fakeAsync(() => {
+  it('should return users list without pagination metadata for Quotas', () => {
     service.getUsers().subscribe(users => {
       expect(users).toBeTruthy();
       expect(users.length).toBeGreaterThan(0);
       expect(users[0].displayName).toBeTruthy();
       expect(users[0].email).toBeTruthy();
     });
-    tick(700);
-  }));
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/admin/users').flush({
+      users: [{ id: 'user-1', display_name: 'Alice Example', email: 'alice@example.com' }],
+      total: 41,
+      page: 1,
+      per_page: 20,
+    });
+  });
 
   it('should return a single user by id', fakeAsync(() => {
     service.getUser('user-001').subscribe(user => {

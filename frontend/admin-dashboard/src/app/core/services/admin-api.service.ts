@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, Subject, map } from 'rxjs';
 import { User, UserActivity } from '../models/user.model';
 import { AuditEvent } from '../models/audit.model';
@@ -8,6 +8,21 @@ import { Announcement } from '../models/announcement.model';
 import { ServiceHealth } from '../models/system-health.model';
 import { DashboardStats, AnalyticsReport, ChartDataPoint } from '../models/analytics.model';
 import { Incident } from '../models/incident.model';
+
+export interface UsersPageQuery {
+  page: number;
+  perPage: number;
+  q?: string;
+  role?: string;
+  status?: string;
+}
+
+interface UsersPage {
+  users: User[];
+  total: number;
+  page: number;
+  perPage: number;
+}
 
 // Service metadata not available from the health endpoint — kept here for display purposes
 const SERVICE_META: Record<string, { version: string; port: number; language: string; details: string }> = {
@@ -50,6 +65,24 @@ export class AdminApiService {
   getUsers(): Observable<User[]> {
     return this.http.get<any>(`${this.baseUrl}/admin/users`).pipe(
       map(res => (res.users || []).map((u: any) => this.mapUser(u))),
+    );
+  }
+
+  getUsersPage({ page, perPage, q, role, status }: UsersPageQuery): Observable<UsersPage> {
+    let params = new HttpParams().set('page', page).set('per_page', perPage);
+    if (q) params = params.set('q', q);
+    if (role) params = params.set('role', role);
+    if (status) params = params.set('status', status);
+
+    return this.http.get<{ users: any[]; total: number; page: number; per_page: number }>(
+      `${this.baseUrl}/admin/users`, { params },
+    ).pipe(
+      map(res => ({
+        users: res.users.map(u => this.mapUser(u)),
+        total: res.total,
+        page: res.page,
+        perPage: res.per_page,
+      })),
     );
   }
 
