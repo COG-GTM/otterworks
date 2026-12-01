@@ -24,7 +24,7 @@ import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { ShareDialog } from "@/components/files/share-dialog";
 import { TextFilePreview, PdfFilePreview, ImageFilePreview } from "@/components/files/file-preview";
 import { filesApi, authApi } from "@/lib/api";
-import { formatFileSize, formatRelativeTime, getInitials, generateColor } from "@/lib/utils";
+import { formatFileSize, formatRelativeTime, getInitials, generateColor, triggerBrowserDownload } from "@/lib/utils";
 
 export default function FileDetailPage() {
   return (
@@ -163,13 +163,7 @@ function FileDetailContent() {
               setIsDownloading(true);
               try {
                 const downloadUrl = await filesApi.getDownloadUrl(file.id);
-                const a = document.createElement("a");
-                a.href = downloadUrl;
-                a.download = file.name;
-                a.rel = "noopener";
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
+                triggerBrowserDownload(downloadUrl, file.name);
                 toast.success(`Downloading ${file.name}`);
               } catch {
                 toast.error("Download failed. Please try again.");
