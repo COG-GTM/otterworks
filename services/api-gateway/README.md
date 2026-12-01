@@ -37,8 +37,8 @@ Each injected fault is logged at `warn` level (`"component":"chaos"`, with
 ### Running a drill locally
 
 ```bash
-# 1. Start the stack with chaos enabled
-CHAOS_ENABLED=true docker compose up -d api-gateway
+# 1. Start the stack with chaos enabled (from the repo root)
+CHAOS_ENABLED=true docker compose -f docker-compose.infra.yml -f docker-compose.yml up -d --build
 # or run the gateway on its own
 cd services/api-gateway && CHAOS_ENABLED=true JWT_SECRET=dev go run ./cmd/server
 
@@ -46,14 +46,16 @@ cd services/api-gateway && CHAOS_ENABLED=true JWT_SECRET=dev go run ./cmd/server
 curl -i -H 'X-Otter-Chaos: latency=1500' http://localhost:8080/health
 curl -i -H 'X-Otter-Chaos: error=503'    http://localhost:8080/health
 curl -i -H 'X-Otter-Chaos: drop'         http://localhost:8080/health   # curl: (52) Empty reply
-# Through a proxy (Vite dev server, web/admin nginx), drop shows up as a 502.
+# /api/v1/* requests made through a frontend proxy (Vite dev server, web/admin
+# nginx) reach the gateway, but the proxy turns drop into a 502. /health on
+# those frontends is served locally and never reaches the gateway.
 for i in $(seq 20); do
   curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Otter-Chaos: jitter=30' http://localhost:8080/health
 done
 
 # 3. Check what was injected
 curl -s http://localhost:8080/metrics | grep chaos_faults_injected_total
-docker compose logs api-gateway | grep '"component":"chaos"'
+docker compose -f docker-compose.infra.yml -f docker-compose.yml logs api-gateway | grep '"component":"chaos"'
 ```
 
 To test the web app, add the header to its API requests (for example with a
@@ -61,5 +63,5 @@ browser extension that modifies headers). `X-Otter-Chaos` is in the default
 CORS allowed headers. If you set `CORS_ALLOWED_HEADERS` yourself, add it there.
 
 To turn chaos off, recreate the container with the new environment:
-`CHAOS_ENABLED=false docker compose up -d api-gateway`. A plain
-`docker compose restart` keeps the old environment.
+`CHAOS_ENABLED=false docker compose -f docker-compose.infra.yml -f docker-compose.yml up -d api-gateway`.
+A plain `docker compose restart` keeps the old environment.
