@@ -81,7 +81,7 @@ func main() {
 		AllowedOrigins:   cfg.CORSAllowedOrigins,
 		AllowedMethods:   cfg.CORSAllowedMethods,
 		AllowedHeaders:   cfg.CORSAllowedHeaders,
-		ExposedHeaders:   []string{"Link", "X-Request-ID"},
+		ExposedHeaders:   []string{"Link", "X-Request-ID", middleware.ChaosInjectedHeader},
 		AllowCredentials: true,
 		MaxAge:           cfg.CORSMaxAge,
 	}))
@@ -93,6 +93,21 @@ func main() {
 		PrefixPath:          middleware.DefaultPrefixPaths(),
 		ProtectedPrefixPath: routePrefixes(routes),
 	}))
+
+	// Opt-in fault injection for chaos drills; runs after CORS so injected
+	// errors stay readable by browsers, and after JWT so only authenticated
+	// callers (or public paths) can trigger it.
+	chaosCfg := middleware.ChaosConfig{
+		Enabled: cfg.ChaosEnabled,
+		Env:     cfg.Env,
+		Logger:  logger,
+	}
+	if middleware.ChaosActive(chaosCfg) {
+		logger.Warn().Str("env", cfg.Env).Msg("chaos fault injection enabled via " + middleware.ChaosHeader + " header")
+	} else if cfg.ChaosEnabled {
+		logger.Warn().Str("env", cfg.Env).Msg("CHAOS_ENABLED ignored in production")
+	}
+	r.Use(middleware.Chaos(chaosCfg))
 
 	// Health check
 	r.Get("/health", health.Handler())

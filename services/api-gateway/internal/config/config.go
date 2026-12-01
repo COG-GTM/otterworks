@@ -45,6 +45,10 @@ type Config struct {
 	CBInterval      time.Duration
 	CBTimeout       time.Duration
 	CBFailureRatio  float64
+
+	// Fault injection (X-Otter-Chaos). Hard-disabled when Env is "production".
+	ChaosEnabled bool
+	Env          string
 }
 
 // Validate checks that required security-sensitive configuration is present.
@@ -78,7 +82,7 @@ func Load() *Config {
 
 		CORSAllowedOrigins: getEnvSlice("CORS_ALLOWED_ORIGINS", []string{"http://localhost:3000", "http://localhost:4200", "https://localhost", "capacitor://localhost"}),
 		CORSAllowedMethods: getEnvSlice("CORS_ALLOWED_METHODS", []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}),
-		CORSAllowedHeaders: getEnvSlice("CORS_ALLOWED_HEADERS", []string{"Accept", "Authorization", "Content-Type", "X-Request-ID"}),
+		CORSAllowedHeaders: getEnvSlice("CORS_ALLOWED_HEADERS", []string{"Accept", "Authorization", "Content-Type", "X-Request-ID", "X-Otter-Chaos"}),
 		CORSMaxAge:         getEnvInt("CORS_MAX_AGE", 300),
 
 		ShutdownTimeout: time.Duration(getEnvInt("SHUTDOWN_TIMEOUT_SECONDS", 30)) * time.Second,
@@ -87,6 +91,9 @@ func Load() *Config {
 		CBInterval:     time.Duration(getEnvInt("CB_INTERVAL_SECONDS", 60)) * time.Second,
 		CBTimeout:      time.Duration(getEnvInt("CB_TIMEOUT_SECONDS", 30)) * time.Second,
 		CBFailureRatio: getEnvFloat("CB_FAILURE_RATIO", 0.6),
+
+		ChaosEnabled: strings.EqualFold(getEnv("CHAOS_ENABLED", "false"), "true"),
+		Env:          getEnv("ENV", "development"),
 	}
 }
 
