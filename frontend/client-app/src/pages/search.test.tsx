@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import SearchPage from "./search";
+import { apiClient } from "@/lib/api-client";
 import { billingServer } from "../test-setup";
 
 vi.mock("@/components/layout/app-shell", () => ({
@@ -117,6 +118,7 @@ describe("Search paging", () => {
 
   it("starts again from the first page when returning while the next page is still loading", async () => {
     const requests: URLSearchParams[] = [];
+    const get = vi.spyOn(apiClient, "get");
     let releasePage2 = () => {};
     const until = new Promise<void>((resolve) => {
       releasePage2 = resolve;
@@ -126,17 +128,23 @@ describe("Search paging", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Show more (20 of 21)" }));
     await waitFor(() => expect(requests.at(-1)?.get("page")).toBe("2"));
+    const page2Signal = get.mock.calls.at(-1)?.[1]?.signal as AbortSignal;
 
     fireEvent.click(screen.getAllByRole("button")[0]);
     fireEvent.click(screen.getByRole("button", { name: "Documents" }));
     await waitFor(() => expect(requests.at(-1)?.get("type")).toBe("document"));
+    expect(page2Signal.aborted).toBe(true);
+
+    const requestsBeforeReturn = requests.length;
     fireEvent.click(await screen.findByRole("button", { name: "All types" }));
+    await waitFor(() => expect(requests.length).toBe(requestsBeforeReturn + 1));
+    expect(requests.at(-1)?.get("type")).toBeNull();
+    expect(requests.at(-1)?.get("page")).toBe("1");
     releasePage2();
 
     expect(await screen.findByRole("button", { name: "Show more (20 of 21)" })).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText("Report 21")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show more (20 of 21)" })).toBeInTheDocument();
+    get.mockRestore();
   });
 
   it("stops paging on a short page even when the estimated total is higher", async () => {
