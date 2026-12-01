@@ -94,14 +94,15 @@ describe("Search paging", () => {
 
   it("stops paging on a short page even when the estimated total is higher", async () => {
     const requests: URLSearchParams[] = [];
-    mockSearch(requests, { reportedTotal: (page) => (page === 1 ? 45 : 21) });
+    mockSearch(requests, { reportedTotal: (page) => (page === 1 ? 45 : 41) });
     renderPage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Show more (20 of 45)" }));
 
     expect(await screen.findByText("Report 21")).toBeInTheDocument();
-    expect(screen.getByText(/21 results for/)).toBeInTheDocument();
+    expect(screen.getByText(/41 results for/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Show more/ })).not.toBeInTheDocument();
+    expect(requests.map((p) => p.get("page"))).toEqual(["1", "2"]);
   });
 
   it("tells the user when the next page fails to load", async () => {
