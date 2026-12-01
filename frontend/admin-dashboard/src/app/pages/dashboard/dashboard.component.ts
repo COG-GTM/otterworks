@@ -6,7 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { NgChartsModule } from 'ng2-charts';
 import { ChartConfiguration } from 'chart.js';
-import { EMPTY, Subject } from 'rxjs';
+import { EMPTY, Subject, Subscription } from 'rxjs';
 import { catchError, takeUntil } from 'rxjs/operators';
 import { AdminApiService } from '../../core/services/admin-api.service';
 import { DashboardStats } from '../../core/models/analytics.model';
@@ -194,6 +194,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   };
 
   private destroy$ = new Subject<void>();
+  private statsRequest?: Subscription;
+  private chartsRequest?: Subscription;
 
   constructor(private api: AdminApiService) {}
 
@@ -216,9 +218,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   private loadStats(): void {
+    this.statsRequest?.unsubscribe();
     this.loading = true;
     this.error = false;
-    this.api.getDashboardStats().pipe(takeUntil(this.destroy$)).subscribe({
+    this.statsRequest = this.api.getDashboardStats().pipe(takeUntil(this.destroy$)).subscribe({
       next: stats => {
         this.stats = stats;
         this.loading = false;
@@ -231,7 +234,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   private loadCharts(): void {
-    this.api.getAnalyticsReport().pipe(
+    this.chartsRequest?.unsubscribe();
+    this.chartsRequest = this.api.getAnalyticsReport().pipe(
       catchError(() => EMPTY),
       takeUntil(this.destroy$),
     ).subscribe(report => {

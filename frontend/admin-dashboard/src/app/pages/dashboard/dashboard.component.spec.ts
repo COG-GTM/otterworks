@@ -98,6 +98,22 @@ describe('DashboardComponent', () => {
       .toEqual(['0', '0', '0 B', '0']);
   }));
 
+  it('should cancel the pending chart request when retrying a failed stats request', fakeAsync(() => {
+    fixture.detectChanges();
+    const [statsRequest, chartRequest] = http.match({ method: 'GET', url: summaryUrl });
+    statsRequest.flush({}, { status: 500, statusText: 'Internal Server Error' });
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    compiled.querySelector('button')!.click();
+    flushSummary(summary);
+    tick();
+    fixture.detectChanges();
+
+    expect(chartRequest.cancelled).toBeTrue();
+    expect(component.signupChartData.labels).toEqual(['admin', 'viewer']);
+  }));
+
   it('should show page title', fakeAsync(() => {
     fixture.detectChanges();
     flushSummary(summary);
