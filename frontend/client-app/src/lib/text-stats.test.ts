@@ -25,6 +25,10 @@ describe("getTextStats", () => {
   it("counts an emoji as one character", () => {
     expect(getTextStats("Hi 🦦")).toEqual({ words: 2, characters: 4 });
   });
+
+  it("counts a multi-code-point emoji as one character", () => {
+    expect(getTextStats("👩‍💻 🇮🇪").characters).toBe(3);
+  });
 });
 
 describe("formatTextStats", () => {

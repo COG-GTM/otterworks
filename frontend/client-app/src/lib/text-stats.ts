@@ -3,12 +3,18 @@ export interface TextStats {
   characters: number;
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 export function getTextStats(text: string): TextStats {
-  const trimmed = text.trim();
-  return {
-    words: trimmed ? trimmed.split(/\s+/).length : 0,
-    characters: Array.from(text.replace(/[\r\n]/g, "")).length,
-  };
+  let words = 0;
+  for (const _ of text.matchAll(/\S+/g)) words++;
+
+  let characters = 0;
+  for (const { segment } of graphemes.segment(text)) {
+    if (segment !== "\n" && segment !== "\r" && segment !== "\r\n") characters++;
+  }
+
+  return { words, characters };
 }
 
 function pluralize(count: number, singular: string): string {
