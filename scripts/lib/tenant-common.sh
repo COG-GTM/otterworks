@@ -302,7 +302,14 @@ tenant_data_policy() {
 # Args: <src> <dst> <tenant id>. No-op if <dst> exists.
 clone_table_schema() {
   local src="$1" dst="$2" id="$3" spec
-  aws dynamodb describe-table --table-name "${dst}" --region "${AWS_REGION}" >/dev/null 2>&1 && return 0
+  local status
+  status="$(aws dynamodb describe-table --table-name "${dst}" --region "${AWS_REGION}" \
+    --query 'Table.TableStatus' --output text 2>/dev/null || true)"
+  if [ "${status}" = "DELETING" ]; then
+    aws dynamodb wait table-not-exists --table-name "${dst}" --region "${AWS_REGION}" || return 1
+  elif [ -n "${status}" ]; then
+    return 0
+  fi
   spec="$(aws dynamodb describe-table --table-name "${src}" --region "${AWS_REGION}" --output json \
     | jq --arg n "${dst}" --arg id "${id}" '.Table
       | { TableName: $n, BillingMode: "PAY_PER_REQUEST",
@@ -319,13 +326,23 @@ clone_table_schema() {
 }
 
 # Delete a tenant's IAM roles and DynamoDB tables (teardown / reaper).
-# Returns non-zero if any tenant role or table could not be deleted, so the
-# caller can keep the tenant record and retry later.
+# 0 = exists, 1 = definitely absent, 2 = lookup failed (throttling, denied...).
+aws_resource_state() {
+  local e; e="$("$@" 2>&1 >/dev/null)" && return 0
+  case "${e}" in *NoSuchEntity*|*ResourceNotFoundException*) return 1 ;; esac
+  return 2
+}
+
+# Deletes the tenant's roles, tables and tenants/<id>/ objects. Returns non-zero
+# if anything could not be removed, so the caller keeps the id out of reuse and
+# retries later.
 delete_tenant_aws() {
   local id="$1" svc role pol t rc=0
   for svc in ${TENANT_AWS_SERVICES}; do
     role="$(tenant_role_name "${id}" "${svc}")"
-    aws iam get-role --role-name "${role}" >/dev/null 2>&1 || continue
+    local st=0; aws_resource_state aws iam get-role --role-name "${role}" || st=$?
+    [ "${st}" -eq 1 ] && continue
+    [ "${st}" -eq 2 ] && { warn "  could not look up IAM role ${role}"; rc=1; continue; }
     for pol in $(aws iam list-role-policies --role-name "${role}" --query 'PolicyNames[]' --output text 2>/dev/null); do
       aws iam delete-role-policy --role-name "${role}" --policy-name "${pol}" >/dev/null 2>&1 || true
     done
@@ -338,12 +355,23 @@ delete_tenant_aws() {
   for t in "${DDB_FILE_META}" "${DDB_FOLDERS}" "${DDB_VERSIONS}" "${DDB_SHARES}" "${DDB_NOTIF}" "${DDB_AUDIT}"; do
     [ -n "${t}" ] || continue
     t="$(tenant_table_name "${id}" "${t}")"
-    aws dynamodb describe-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1 || continue
-    if aws dynamodb delete-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1; then
+    local st=0; aws_resource_state aws dynamodb describe-table --table-name "${t}" --region "${AWS_REGION}" || st=$?
+    [ "${st}" -eq 1 ] && continue
+    [ "${st}" -eq 2 ] && { warn "  could not look up DynamoDB table ${t}"; rc=1; continue; }
+    # Wait until it is gone so a re-checkout of this id can't pick up a table
+    # that is still DELETING (or still holds the previous tenant's items).
+    aws dynamodb delete-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1 || true
+    if aws dynamodb wait table-not-exists --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1; then
       log "  deleted DynamoDB table ${t}"
     else
       warn "  failed to delete DynamoDB table ${t}"; rc=1
     fi
+  done
+  local b pfx; pfx="$(tenant_s3_prefix "${id}")"
+  for b in "${S3_FILE_BUCKET:-}" "${S3_AUDIT_BUCKET:-}"; do
+    [ -n "${b}" ] || continue
+    aws s3 rm "s3://${b}/${pfx}" --recursive >/dev/null 2>&1 \
+      || { warn "  failed to purge s3://${b}/${pfx}"; rc=1; }
   done
   return "${rc}"
 }

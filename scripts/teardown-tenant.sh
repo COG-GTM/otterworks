@@ -121,9 +121,10 @@ if [ "${KEEP_TRUST}" = false ]; then
   delete_tenant_aws "${ATTENDEE_ID}" || TENANT_AWS_LEFT=true
 fi
 
-# Exit 3 tells the reaper to keep the tenant record and retry next run.
+# Exit 3: tenant AWS data remains. The runner/reaper keep the id "draining" (not
+# re-checkout-able) and the reaper retries.
 if [ "${TENANT_AWS_LEFT:-false}" = true ]; then
-  err "Tenant ${ATTENDEE_ID}: some IAM roles or DynamoDB tables could not be deleted; re-run teardown."
+  err "Tenant ${ATTENDEE_ID}: some IAM roles, DynamoDB tables or S3 objects could not be deleted; re-run teardown."
   exit 3
 fi
 log "Teardown complete for tenant ${ATTENDEE_ID} (namespace ${NS})."

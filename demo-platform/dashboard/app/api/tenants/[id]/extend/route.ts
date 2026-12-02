@@ -33,6 +33,12 @@ export const POST = withSession(async (req: NextRequest, { actor, params }) => {
     );
   }
 
+  // A draining tenant is mid-teardown (or waiting for the reaper to retry it);
+  // a new expiry would only postpone that cleanup.
+  if (tenant.status === "draining") {
+    return error(409, `tenant '${id}' is being torn down and cannot be extended`);
+  }
+
   const expiresAt = await extend(id, ttlSeconds);
   await appendAudit({ tenantId: id, action: "extend", actor, detail: `ttl=${ttlStr}` });
 

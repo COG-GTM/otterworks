@@ -182,7 +182,8 @@ gc_tenant() {
   # Tenant IAM roles/tables are only found again through this record, so keep
   # it (and retry next run) if teardown could not delete them.
   if [ "${rc}" -eq 3 ]; then
-    warn "  tenant '${id}': IAM roles/DynamoDB tables remain; keeping record for retry."
+    warn "  tenant '${id}': IAM roles/DynamoDB tables/S3 objects remain; keeping record (draining) for retry."
+    ctl_update_status "${id}" draining
     return 0
   fi
   ctl_delete_tenant "${id}"                       # (g)
