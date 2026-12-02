@@ -272,7 +272,7 @@ sweep_orphan_namespaces() {
     case "${ns}" in otterworks-platform|otterworks-system|otterworks) continue ;; esac
     id="${ns#otterworks-}"
     [ -n "${id}" ] || continue
-    if ! ctl_tenant_exists "${id}"; then
+    if ctl_tenant_absent "${id}"; then
       warn "orphan namespace ${ns} (no TENANT# item) -> GC"
       gc_tenant "${id}" "orphan-namespace"
     fi
@@ -369,7 +369,7 @@ sweep_orphan_s3() {
       [ "${p}" = "None" ] && continue
       id="${p#"${S3_TENANT_ROOT}"}"; id="${id%/}"
       [ -n "${id}" ] || continue
-      if ! ctl_tenant_exists "${id}"; then
+      if ctl_tenant_absent "${id}"; then
         warn "orphan S3 prefix s3://${bucket}/${p} (no TENANT# item) -> GC"
         aws s3 rm "s3://${bucket}/${p}" --recursive >/dev/null 2>&1 || true
       fi
@@ -390,7 +390,7 @@ sweep_orphan_ddb() {
                 | jq -r --arg hk "${hk}" '.Items[]?[$hk].S // empty' \
                 | grep '#' | sed 's/#.*//' | sort -u); do
       [ -n "${id}" ] || continue
-      if ! ctl_tenant_exists "${id}"; then
+      if ctl_tenant_absent "${id}"; then
         warn "orphan DDB partition '${id}' in ${table} (no TENANT# item) -> GC"
         gc_ddb_partition "${table}" "${id}"
       fi

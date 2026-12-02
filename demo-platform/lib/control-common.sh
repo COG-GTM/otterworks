@@ -31,16 +31,22 @@ ctl_get() {
     --output json 2>/dev/null || echo '{}'
 }
 
-# Does a TENANT#<id>/META item exist? (used by the reaper orphan sweep). A
-# failed lookup answers "yes": callers delete whatever has no record, so an
-# unknown must never look like an orphan.
+# Does a TENANT#<id>/META item exist? 0 = yes, 1 = no, 2 = lookup failed.
+# Orphan sweeps delete only on 1, so a failed read never looks like an orphan;
+# `ctl_tenant_exists ... || continue` callers skip on both 1 and 2.
 ctl_tenant_exists() {
   local out
   out="$(aws dynamodb get-item \
     --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" \
     --key "$(jq -n --arg pk "TENANT#$1" '{PK:{S:$pk},SK:{S:"META"}}')" \
-    --output json 2>/dev/null)" || return 0
+    --output json 2>/dev/null)" || return 2
   [ -n "$(printf '%s' "${out}" | jq -r '.Item.PK.S // empty' 2>/dev/null)" ]
+}
+
+# True only when the control table definitely has no record for the id.
+ctl_tenant_absent() {
+  local st=0; ctl_tenant_exists "$1" || st=$?
+  [ "${st}" -eq 1 ]
 }
 
 # Every tenant id in the control table, one per line. Returns non-zero (and no
