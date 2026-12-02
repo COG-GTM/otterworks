@@ -95,5 +95,48 @@ check "honours the grace period" "${REAPED# }" ""
 run 0
 check "  and collects it once grace has passed" "${REAPED# }" "recent"
 
+# ---- gc_tenant: never tear down on an unreadable record or a fresh checkout --
+echo "gc_tenant guards"
+TMP="$(mktemp -d)"; mkdir -p "${TMP}/scripts"
+printf '#!/usr/bin/env bash\necho "$1" >> "%s/torn"\n' "${TMP}" > "${TMP}/scripts/teardown-tenant.sh"
+chmod +x "${TMP}/scripts/teardown-tenant.sh"
+REPO_ROOT="${TMP}"
+EXISTS_RC=1; LOCK_OK=0; MARK_OK=0; CALLS=""
+sanitize_id() { printf '%s' "$1" | tr '_' '-'; }
+tenant_namespace() { printf 'otterworks-%s' "$1"; }
+tenant_db_name() { printf 'otterworks_%s' "$1"; }
+ctl_tenant_exists() { return "${EXISTS_RC}"; }
+ctl_tenant_absent() { [ "${EXISTS_RC}" -eq 1 ]; }
+ctl_acquire_lock() { CALLS="${CALLS} lock:$1"; return "${LOCK_OK}"; }
+ctl_release_lock() { CALLS="${CALLS} unlock:$1"; }
+ctl_mark_draining() { CALLS="${CALLS} drain:$1"; return "${MARK_OK}"; }
+ctl_delete_tenant() { CALLS="${CALLS} delete:$1"; }
+ctl_audit() { :; }
+gc_s3() { :; }; gc_ddb() { :; }; gc_route53() { :; }
+eval "$(sed -n '/^gc_tenant()/,/^}/p' "${SCRIPT_DIR}/reaper.sh")"
+gc() { rm -f "${TMP}/torn"; CALLS=""; gc_tenant "$@" >/dev/null 2>&1; TORN="$(cat "${TMP}/torn" 2>/dev/null)"; }
+
+EXISTS_RC=2; gc t1 expired 100
+check "expiry: unreadable record is not torn down" "${TORN}" ""
+check "  and not marked" "${CALLS}" ""
+
+EXISTS_RC=0; MARK_OK=1; gc t1 expired 100
+check "expiry: renewed since the scan is not torn down" "${TORN}" ""
+
+EXISTS_RC=0; MARK_OK=0; gc t1 expired 100
+check "expiry: unchanged tenant is torn down" "${TORN}" "t1"
+
+EXISTS_RC=1; LOCK_OK=1; gc a_b orphan-database
+check "orphan: checkout holding the lock is not torn down" "${TORN}" ""
+
+EXISTS_RC=0; LOCK_OK=0; gc a_b orphan-database
+check "orphan: registered since the sweep is not torn down" "${TORN}" ""
+check "  and the lock is released" "${CALLS# }" "lock:a-b unlock:a-b"
+
+EXISTS_RC=1; LOCK_OK=0; gc a_b orphan-database
+check "orphan: still unregistered is torn down under the lock" "${TORN}" "a_b"
+check "  and the lock is released" "${CALLS# }" "lock:a-b delete:a_b unlock:a-b"
+rm -rf "${TMP}"
+
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
