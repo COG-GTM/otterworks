@@ -19,10 +19,13 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "documents",
-        sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
-    )
+    bind = op.get_bind()
+    cols = {col["name"] for col in sa.inspect(bind).get_columns("documents")}
+    if "deleted_at" not in cols:
+        op.add_column(
+            "documents",
+            sa.Column("deleted_at", sa.DateTime(timezone=True), nullable=True),
+        )
 
 
 def downgrade() -> None:
