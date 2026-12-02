@@ -196,7 +196,17 @@ TENANT_ROLE_POLICY_NAME="tenant-data"
 declare -A TENANT_ROLE_ARNS=()
 
 tenant_s3_prefix() { printf '%s%s/' "${TENANT_S3_ROOT}" "$(sanitize_id "$1")"; }
-tenant_role_name() { printf '%s%s-%s' "${TENANT_RESOURCE_PREFIX}" "$(sanitize_id "$1")" "$2"; }
+# IAM role names cap at 64 chars; long ids keep a readable stem plus a hash of
+# the full id so the name stays unique.
+tenant_role_name() {
+  local sid name; sid="$(sanitize_id "$1")"
+  name="${TENANT_RESOURCE_PREFIX}${sid}-$2"
+  if [ "${#name}" -gt 64 ]; then
+    local stem="${sid:0:16}"
+    name="${TENANT_RESOURCE_PREFIX}${stem%-}-$(printf '%s' "${sid}" | sha256sum | cut -c1-8)-$2"
+  fi
+  printf '%s' "${name}"
+}
 # <shared table> -> the tenant's copy, e.g. otterworks-file-metadata-dev ->
 # otterworks-tenant-alice-file-metadata-dev.
 tenant_table_name() { printf '%s%s-%s' "${TENANT_RESOURCE_PREFIX}" "$(sanitize_id "$1")" "${2#otterworks-}"; }
