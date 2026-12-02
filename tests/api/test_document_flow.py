@@ -175,3 +175,102 @@ def test_document_validation_and_ownership_risk_cases(api_client):
         headers=user_a.auth_headers,
     )
     assert not_found.status_code == 404
+
+
+def test_document_trash_restore_and_permanent_delete_flow(api_client):
+    owner = api_client.register_user("document-trash-owner")
+    other = api_client.register_user("document-trash-other")
+    headers = owner.auth_headers
+
+    create_response = api_client.client.post(
+        "/api/v1/documents/",
+        headers=headers,
+        json={
+            "title": f"Trash Flow Doc {api_client.run_id}",
+            "content": "initial version body",
+        },
+    )
+    assert create_response.status_code == 201, create_response.text
+    document_id = create_response.json()["id"]
+
+    update_response = api_client.client.put(
+        f"/api/v1/documents/{document_id}",
+        headers=headers,
+        json={"title": f"Trash Flow Doc {api_client.run_id}", "content": "second version body"},
+    )
+    assert update_response.status_code == 200, update_response.text
+
+    # Soft delete
+    delete_response = api_client.client.delete(
+        f"/api/v1/documents/{document_id}", headers=headers
+    )
+    assert delete_response.status_code == 204, delete_response.text
+
+    # No longer readable from live endpoint
+    assert api_client.client.get(f"/api/v1/documents/{document_id}", headers=headers).status_code == 404
+
+    # Appears in owner's trash
+    trash_response = api_client.client.get("/api/v1/documents/trash", headers=headers)
+    assert trash_response.status_code == 200, trash_response.text
+    trashed_items = trash_response.json()["items"]
+    trashed_match = [item for item in trashed_items if item["id"] == document_id]
+    assert len(trashed_match) == 1
+    assert trashed_match[0]["deleted_at"] is not None
+
+    # Cross-owner isolation: other user does not see it and cannot restore or purge it
+    other_trash = api_client.client.get("/api/v1/documents/trash", headers=other.auth_headers)
+    assert other_trash.status_code == 200
+    assert all(item["id"] != document_id for item in other_trash.json()["items"])
+    assert (
+        api_client.client.post(
+            f"/api/v1/documents/{document_id}/restore", headers=other.auth_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.client.delete(
+            f"/api/v1/documents/{document_id}",
+            headers=other.auth_headers,
+            params={"permanent": "true"},
+        ).status_code
+        == 403
+    )
+
+    # Restore from trash -> readable again with content and versions intact
+    restore_response = api_client.client.post(
+        f"/api/v1/documents/{document_id}/restore", headers=headers
+    )
+    assert restore_response.status_code == 200, restore_response.text
+    assert restore_response.json()["content"] == "second version body"
+
+    live_response = api_client.client.get(f"/api/v1/documents/{document_id}", headers=headers)
+    assert live_response.status_code == 200, live_response.text
+    assert live_response.json()["content"] == "second version body"
+
+    versions_response = api_client.client.get(
+        f"/api/v1/documents/{document_id}/versions", headers=headers
+    )
+    assert versions_response.status_code == 200, versions_response.text
+    assert sorted(v["version_number"] for v in versions_response.json()) == [1, 2]
+
+    # Soft delete again, then permanently delete
+    assert (
+        api_client.client.delete(f"/api/v1/documents/{document_id}", headers=headers).status_code
+        == 204
+    )
+    purge_response = api_client.client.delete(
+        f"/api/v1/documents/{document_id}",
+        headers=headers,
+        params={"permanent": "true"},
+    )
+    assert purge_response.status_code == 204, purge_response.text
+
+    # Gone from trash, live GET, and restore
+    trash_after = api_client.client.get("/api/v1/documents/trash", headers=headers)
+    assert trash_after.status_code == 200
+    assert all(item["id"] != document_id for item in trash_after.json()["items"])
+    assert api_client.client.get(f"/api/v1/documents/{document_id}", headers=headers).status_code == 404
+    assert (
+        api_client.client.post(f"/api/v1/documents/{document_id}/restore", headers=headers).status_code
+        == 404
+    )

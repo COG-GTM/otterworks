@@ -16,10 +16,14 @@ import { PageLoader } from "@/components/ui/loading-spinner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { filesApi } from "@/lib/api";
+import { documentsApi, filesApi } from "@/lib/api";
 import { formatFileSize, formatRelativeTime } from "@/lib/utils";
 import toast from "react-hot-toast";
-import type { FileItem } from "@/types";
+import type { Document, FileItem } from "@/types";
+
+type TrashEntry =
+  | { kind: "file"; id: string; name: string; trashedAt?: string; item: FileItem }
+  | { kind: "document"; id: string; name: string; trashedAt?: string; item: Document };
 
 export default function TrashPage() {
   return (
@@ -33,56 +37,114 @@ export default function TrashPage() {
 
 function TrashContent() {
   const queryClient = useQueryClient();
-  const [deleteTarget, setDeleteTarget] = useState<FileItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TrashEntry | null>(null);
   const [showEmptyTrashConfirm, setShowEmptyTrashConfirm] = useState(false);
 
-  const { data, isLoading } = useQuery({
+  const filesQuery = useQuery({
     queryKey: ["files", "trash"],
     queryFn: () => filesApi.getTrashed(),
   });
 
+  const documentsQuery = useQuery({
+    queryKey: ["documents", "trash"],
+    queryFn: () => documentsApi.getTrashed(),
+  });
+
+  const isLoading = filesQuery.isLoading || documentsQuery.isLoading;
+
   const restoreMutation = useMutation({
-    mutationFn: filesApi.restore,
-    onSuccess: () => {
+    mutationFn: (entry: TrashEntry) =>
+      entry.kind === "document"
+        ? documentsApi.restore(entry.id)
+        : filesApi.restore(entry.id),
+    onSuccess: (_data, entry) => {
       queryClient.invalidateQueries({ queryKey: ["files"] });
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["starred"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
-      toast.success("File restored");
+      toast.success(entry.kind === "document" ? "Document restored" : "File restored");
     },
-    onError: () => toast.error("Failed to restore file"),
+    onError: (_err, entry) =>
+      toast.error(
+        entry.kind === "document" ? "Failed to restore document" : "Failed to restore file"
+      ),
   });
 
   const permanentDeleteMutation = useMutation({
-    mutationFn: filesApi.permanentDelete,
-    onSuccess: () => {
+    mutationFn: (entry: TrashEntry) =>
+      entry.kind === "document"
+        ? documentsApi.permanentDelete(entry.id)
+        : filesApi.permanentDelete(entry.id),
+    onSuccess: (_data, entry) => {
       queryClient.invalidateQueries({ queryKey: ["files"] });
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["starred"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
-      toast.success("File permanently deleted");
+      toast.success(
+        entry.kind === "document"
+          ? "Document permanently deleted"
+          : "File permanently deleted"
+      );
     },
-    onError: () => toast.error("Failed to delete file"),
+    onError: (_err, entry) =>
+      toast.error(
+        entry.kind === "document" ? "Failed to delete document" : "Failed to delete file"
+      ),
   });
 
-  const items = data?.data || [];
+  const fileEntries: TrashEntry[] = (filesQuery.data?.data ?? []).map((item) => ({
+    kind: "file",
+    id: item.id,
+    name: item.name,
+    trashedAt: item.trashedAt ?? item.updatedAt,
+    item,
+  }));
 
-  const totalTrashed = data?.total ?? items.length;
+  const documentEntries: TrashEntry[] = (documentsQuery.data?.data ?? []).map((item) => ({
+    kind: "document",
+    id: item.id,
+    name: item.title,
+    trashedAt: item.trashedAt ?? item.updatedAt,
+    item,
+  }));
+
+  const items = [...fileEntries, ...documentEntries].sort((a, b) => {
+    const timeA = a.trashedAt ? Date.parse(a.trashedAt) : 0;
+    const timeB = b.trashedAt ? Date.parse(b.trashedAt) : 0;
+    return (Number.isNaN(timeB) ? 0 : timeB) - (Number.isNaN(timeA) ? 0 : timeA);
+  });
+
+  const totalTrashed =
+    (filesQuery.data?.total ?? fileEntries.length) +
+    (documentsQuery.data?.total ?? documentEntries.length);
 
   const emptyTrashMutation = useMutation({
     mutationFn: async () => {
       const pageSize = 50;
-      let batch = await filesApi.getTrashed(1, pageSize);
-      while (batch.data.length > 0) {
-        await Promise.all(batch.data.map((item) => filesApi.permanentDelete(item.id)));
-        batch = await filesApi.getTrashed(1, pageSize);
+      let fileBatch = await filesApi.getTrashed(1, pageSize);
+      while (fileBatch.data.length > 0) {
+        await Promise.all(fileBatch.data.map((item) => filesApi.permanentDelete(item.id)));
+        fileBatch = await filesApi.getTrashed(1, pageSize);
+      }
+      let docBatch = await documentsApi.getTrashed(1, pageSize);
+      while (docBatch.data.length > 0) {
+        await Promise.all(docBatch.data.map((doc) => documentsApi.permanentDelete(doc.id)));
+        docBatch = await documentsApi.getTrashed(1, pageSize);
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["files"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
       toast.success("Trash emptied");
     },
     onError: () => toast.error("Failed to empty trash"),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["files"] });
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["starred"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
+    },
   });
 
   return (
@@ -97,7 +159,11 @@ function TrashContent() {
         {items.length > 0 && (
           <button
             onClick={() => setShowEmptyTrashConfirm(true)}
-            disabled={emptyTrashMutation.isPending}
+            disabled={
+              emptyTrashMutation.isPending ||
+              filesQuery.isError ||
+              documentsQuery.isError
+            }
             className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition disabled:opacity-50"
           >
             <Trash2 size={16} />
@@ -127,12 +193,12 @@ function TrashContent() {
         />
       ) : (
         <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100 overflow-hidden">
-          {items.map((item) => (
+          {items.map((entry) => (
             <TrashRow
-              key={item.id}
-              item={item}
-              onRestore={() => restoreMutation.mutate(item.id)}
-              onDelete={() => setDeleteTarget(item)}
+              key={`${entry.kind}-${entry.id}`}
+              entry={entry}
+              onRestore={() => restoreMutation.mutate(entry)}
+              onDelete={() => setDeleteTarget(entry)}
               isRestoring={restoreMutation.isPending}
             />
           ))}
@@ -147,7 +213,7 @@ function TrashContent() {
         confirmLabel="Delete permanently"
         variant="destructive"
         onConfirm={() => {
-          if (deleteTarget) permanentDeleteMutation.mutate(deleteTarget.id);
+          if (deleteTarget) permanentDeleteMutation.mutate(deleteTarget);
           setDeleteTarget(null);
         }}
         onCancel={() => setDeleteTarget(null)}
@@ -170,7 +236,9 @@ function TrashContent() {
   );
 }
 
-function getTrashIcon(item: FileItem) {
+function getTrashIcon(entry: TrashEntry) {
+  if (entry.kind === "document") return FileText;
+  const { item } = entry;
   if (item.isFolder) return Folder;
   if (item.mimeType.startsWith("image/")) return Image;
   if (item.mimeType.startsWith("video/")) return Film;
@@ -180,17 +248,23 @@ function getTrashIcon(item: FileItem) {
 }
 
 function TrashRow({
-  item,
+  entry,
   onRestore,
   onDelete,
   isRestoring,
 }: Readonly<{
-  item: FileItem;
+  entry: TrashEntry;
   onRestore: () => void;
   onDelete: () => void;
   isRestoring: boolean;
 }>) {
-  const Icon = getTrashIcon(item);
+  const Icon = getTrashIcon(entry);
+  const subtitlePrefix =
+    entry.kind === "document"
+      ? `Document \u00B7 ${entry.item.wordCount} ${entry.item.wordCount === 1 ? "word" : "words"}`
+      : entry.item.isFolder
+        ? "Folder"
+        : formatFileSize(entry.item.size);
 
   return (
     <div className="flex items-center gap-4 px-5 py-4 hover:bg-gray-50 transition">
@@ -198,10 +272,10 @@ function TrashRow({
         <Icon size={20} className="text-gray-400" />
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-gray-900 truncate">{item.name}</p>
+        <p className="text-sm font-medium text-gray-900 truncate">{entry.name}</p>
         <p className="text-xs text-gray-500">
-          {item.isFolder ? "Folder" : formatFileSize(item.size)}
-          {item.trashedAt && ` \u00B7 Deleted ${formatRelativeTime(item.trashedAt)}`}
+          {subtitlePrefix}
+          {entry.trashedAt && ` \u00B7 Deleted ${formatRelativeTime(entry.trashedAt)}`}
         </p>
       </div>
       <div className="flex items-center gap-1">
