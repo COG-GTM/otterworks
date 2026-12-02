@@ -201,6 +201,8 @@ YAML
 # DynamoDB tables. On any failure the service is deployed WITHOUT an AWS role
 # (its AWS calls fail) rather than falling back to a shared one.
 ensure_tenant_aws() {
+  local missing; missing="$(missing_shared_outputs)"
+  [ -z "${missing}" ] || { err "Terraform outputs unavailable (${missing% }); cannot set up tenant AWS resources"; return 1; }
   set_tenant_aws_names "${ATTENDEE_ID}"
   local oidc_host; oidc_host="$(cluster_oidc_host)"
   [ -n "${oidc_host}" ] || { err "OIDC provider URL unavailable; cannot create tenant roles for ${NS}"; return 1; }
@@ -210,7 +212,6 @@ ensure_tenant_aws() {
               "${DDB_VERSIONS}:${T_DDB_VERSIONS}" "${DDB_SHARES}:${T_DDB_SHARES}" \
               "${DDB_NOTIF}:${T_DDB_NOTIF}" "${DDB_AUDIT}:${T_DDB_AUDIT}"; do
     src="${pair%%:*}"; dst="${pair#*:}"
-    [ -n "${src}" ] || continue
     clone_table_schema "${src}" "${dst}" "${ATTENDEE_ID}" || { err "  failed to create DynamoDB table ${dst}"; failed=1; }
   done
   local svc role trust policy arn

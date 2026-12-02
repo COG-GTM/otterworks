@@ -326,6 +326,16 @@ clone_table_schema() {
 }
 
 # Delete a tenant's IAM roles and DynamoDB tables (teardown / reaper).
+# Tenant role/table/prefix names derive from the shared Terraform outputs, so a
+# blank output would silently skip a tenant resource. Prints the blank ones.
+missing_shared_outputs() {
+  local v
+  for v in S3_FILE_BUCKET S3_AUDIT_BUCKET DDB_FILE_META DDB_FOLDERS DDB_VERSIONS \
+           DDB_SHARES DDB_NOTIF DDB_AUDIT; do
+    [ -n "${!v:-}" ] || printf '%s ' "${v}"
+  done
+}
+
 # 0 = exists, 1 = definitely absent, 2 = lookup failed (throttling, denied...).
 aws_resource_state() {
   local e; e="$("$@" 2>&1 >/dev/null)" && return 0
@@ -338,6 +348,8 @@ aws_resource_state() {
 # retries later.
 delete_tenant_aws() {
   local id="$1" svc role pol t rc=0
+  local missing; missing="$(missing_shared_outputs)"
+  [ -z "${missing}" ] || { warn "  Terraform outputs unavailable (${missing% }); cannot clean up tenant ${id}"; return 1; }
   for svc in ${TENANT_AWS_SERVICES}; do
     role="$(tenant_role_name "${id}" "${svc}")"
     local st=0; aws_resource_state aws iam get-role --role-name "${role}" || st=$?
@@ -353,7 +365,6 @@ delete_tenant_aws() {
     fi
   done
   for t in "${DDB_FILE_META}" "${DDB_FOLDERS}" "${DDB_VERSIONS}" "${DDB_SHARES}" "${DDB_NOTIF}" "${DDB_AUDIT}"; do
-    [ -n "${t}" ] || continue
     t="$(tenant_table_name "${id}" "${t}")"
     local st=0; aws_resource_state aws dynamodb describe-table --table-name "${t}" --region "${AWS_REGION}" || st=$?
     [ "${st}" -eq 1 ] && continue
@@ -368,8 +379,7 @@ delete_tenant_aws() {
     fi
   done
   local b pfx; pfx="$(tenant_s3_prefix "${id}")"
-  for b in "${S3_FILE_BUCKET:-}" "${S3_AUDIT_BUCKET:-}"; do
-    [ -n "${b}" ] || continue
+  for b in "${S3_FILE_BUCKET}" "${S3_AUDIT_BUCKET}"; do
     aws s3 rm "s3://${b}/${pfx}" --recursive >/dev/null 2>&1 \
       || { warn "  failed to purge s3://${b}/${pfx}"; rc=1; }
   done
