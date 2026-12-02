@@ -148,6 +148,18 @@ ctl_release_lock() {
     --key "$(jq -n --arg pk "LOCK#${id}" '{PK:{S:$pk},SK:{S:"LOCK"}}')" >/dev/null 2>&1 || true
 }
 
+# Take the checkout reservation lock (the item dashboard checkout creates with
+# attribute_not_exists), so no checkout of the id can start while the reaper
+# cleans up an orphan. Fails if a checkout holds it.
+ctl_acquire_lock() {
+  local id="$1" now; now="$(ctl_now)"
+  aws dynamodb put-item --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" \
+    --item "$(jq -n --arg pk "LOCK#${id}" --argjson n "${now}" --argjson t "$(( now + 900 ))" \
+      '{PK:{S:$pk},SK:{S:"LOCK"},owner:{S:"reaper"},acquired_at:{N:($n|tostring)},
+        lock_ttl:{N:($t|tostring)},ttl:{N:($t|tostring)}}')" \
+    --condition-expression "attribute_not_exists(PK)" >/dev/null 2>&1
+}
+
 # Delete both the TENANT#<id>/META and LOCK#<id>/LOCK items (idempotent).
 ctl_delete_tenant() {
   local id="$1"

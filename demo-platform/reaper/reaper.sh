@@ -172,6 +172,17 @@ gc_tenant() {
   # expiry, the mark also checks the tenant wasn't renewed or made persistent
   # since the scan; if it was, leave it alone.
   local rec="${sid}" st=0
+  if [ -z "${seen_exp}" ]; then
+    # Orphan: hold the checkout lock (on the sanitized id a checkout would use)
+    # and re-confirm there is still no record, so a checkout that started after
+    # the sweep looked is never torn down.
+    ctl_acquire_lock "${sid}" || { log "  '${id}': checkout in progress; not reaping"; return 0; }
+    if ! ctl_tenant_absent "${id}" || ! ctl_tenant_absent "${sid}"; then
+      ctl_release_lock "${sid}"
+      log "  '${id}' was registered (or lookup failed) since the sweep; not reaping"
+      return 0
+    fi
+  fi
   ctl_tenant_exists "${id}" || st=$?
   if [ "${st}" -eq 2 ]; then
     warn "  could not read the control record for '${id}'; not reaping this run"
@@ -200,9 +211,11 @@ gc_tenant() {
     # Orphans have no record; keep the retry under the sanitized id, which is
     # the id whose checkout would reuse these resources (and is refused now).
     ctl_mark_draining "${rec}"
+    [ -n "${seen_exp}" ] || ctl_release_lock "${sid}"
     return 0
   fi
   ctl_delete_tenant "${id}"                       # (g)
+  [ -n "${seen_exp}" ] || ctl_release_lock "${sid}"
   ctl_audit "${id}" reap "reaped:${reason} ns=${ns} db=${db}"
   log "  tenant '${id}' reaped."
 }
@@ -383,9 +396,14 @@ sweep_orphan_s3() {
       [ "${p}" = "None" ] && continue
       id="${p#"${S3_TENANT_ROOT}"}"; id="${id%/}"
       [ -n "${id}" ] || continue
-      if ctl_tenant_absent "${id}"; then
-        warn "orphan S3 prefix s3://${bucket}/${p} (no TENANT# item) -> GC"
-        purge_s3_prefix "${bucket}" "${p}" || warn "  failed to purge s3://${bucket}/${p}"
+      # Hold the checkout lock while purging so a new checkout can't start
+      # writing under the prefix; re-check the record once it is held.
+      if ctl_tenant_absent "${id}" && ctl_acquire_lock "${id}"; then
+        if ctl_tenant_absent "${id}"; then
+          warn "orphan S3 prefix s3://${bucket}/${p} (no TENANT# item) -> GC"
+          purge_s3_prefix "${bucket}" "${p}" || warn "  failed to purge s3://${bucket}/${p}"
+        fi
+        ctl_release_lock "${id}"
       fi
     done
   done
