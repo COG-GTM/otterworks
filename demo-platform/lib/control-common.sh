@@ -88,15 +88,22 @@ ctl_update_status() {
 
 # Mark a tenant draining with expires_at=now, so reap_expired picks it up again
 # next run (extend/persist refuse draining tenants, so nothing pushes it out).
+# With a second argument (the expires_at the reaper saw), it fails instead if
+# the tenant was renewed or made persistent since then.
 ctl_mark_draining() {
-  local id="$1"
+  local id="$1" seen="${2:-}" cond=()
+  local vals; vals="$(jq -n --argjson t "$(ctl_now)" '{":s":{S:"draining"},":t":{N:($t|tostring)}}')"
+  if [ -n "${seen}" ]; then
+    cond=(--condition-expression "expires_at = :seen AND (attribute_not_exists(persistent) OR persistent = :f)")
+    vals="$(printf '%s' "${vals}" | jq --arg e "${seen}" '. + {":seen":{N:$e},":f":{BOOL:false}}')"
+  fi
   aws dynamodb update-item \
     --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" \
     --key "$(jq -n --arg pk "TENANT#${id}" '{PK:{S:$pk},SK:{S:"META"}}')" \
     --update-expression "SET #s = :s, last_seen_at = :t, expires_at = :t" \
+    "${cond[@]}" \
     --expression-attribute-names '{"#s":"status"}' \
-    --expression-attribute-values \
-      "$(jq -n --argjson t "$(ctl_now)" '{":s":{S:"draining"},":t":{N:($t|tostring)}}')" >/dev/null
+    --expression-attribute-values "${vals}" >/dev/null
 }
 
 # Mark a tenant active and record its resolved coordinates.

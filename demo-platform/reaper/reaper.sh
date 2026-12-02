@@ -163,14 +163,22 @@ EOF
 
 # Full idempotent GC for one tenant id. `reason` ends up in the AUDIT detail.
 gc_tenant() {
-  local id="$1" reason="${2:-expired}" sid ns db
+  local id="$1" reason="${2:-expired}" seen_exp="${3:-}" sid ns db
   sid="$(sanitize_id "${id}")"
   ns="$(tenant_namespace "${id}")"
   db="$(tenant_db_name "${id}")"
   log "reaping tenant '${id}' (${reason}) -> ns=${ns} db=${db}"
-  # Draining first, so an extend racing with this teardown is refused.
+  # Draining first, so an extend racing with this teardown is refused. For an
+  # expiry, the mark also checks the tenant wasn't renewed or made persistent
+  # since the scan; if it was, leave it alone.
   local rec="${sid}"
-  if ctl_tenant_exists "${id}"; then rec="${id}"; ctl_mark_draining "${id}"; fi
+  if ctl_tenant_exists "${id}"; then
+    rec="${id}"
+    if ! ctl_mark_draining "${id}" "${seen_exp}"; then
+      log "  tenant '${id}' changed since the expiry scan (renewed/persistent?); not reaping"
+      return 0
+    fi
+  fi
 
   # (a) namespace, (b) RDS DB, (e) tenant IAM roles/tables — reuse the existing
   # teardown script (it is safe when the namespace is already gone).
@@ -252,7 +260,7 @@ reap_expired() {
     fi
     if [ "$(( exp + grace ))" -lt "${now}" ]; then
       count=$(( count + 1 ))
-      gc_tenant "${id}" "expired(expires_at=${exp}+grace=${grace}<now=${now})"
+      gc_tenant "${id}" "expired(expires_at=${exp}+grace=${grace}<now=${now})" "${exp}"
     else
       log "tenant '${id}' not yet expired (expires_at=${exp}, grace=${grace})"
     fi
