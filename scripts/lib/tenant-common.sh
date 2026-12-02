@@ -350,14 +350,15 @@ aws_resource_state() {
 # retries later.
 # Delete every version and delete marker under a prefix. The file bucket is
 # versioned, so a plain `s3 rm` would leave the tenant's data as noncurrent
-# versions.
+# versions. DeleteObjects takes at most 1000 keys, and --max-items doesn't count
+# delete markers, so each batch is capped and the prefix re-listed until empty.
 purge_s3_prefix() {
   local b="$1" p="$2" listing batch out
   while :; do
     listing="$(aws s3api list-object-versions --bucket "${b}" --prefix "${p}" \
       --max-items 1000 --output json)" || return 1
     batch="$(printf '%s' "${listing:-{\}}" \
-      | jq -c '{Objects: [(.Versions // [])[], (.DeleteMarkers // [])[] | {Key, VersionId}], Quiet: true}')" \
+      | jq -c '{Objects: ([(.Versions // [])[], (.DeleteMarkers // [])[] | {Key, VersionId}] | .[:1000]), Quiet: true}')" \
       || return 1
     [ "$(printf '%s' "${batch}" | jq '.Objects | length')" -gt 0 ] || return 0
     out="$(aws s3api delete-objects --bucket "${b}" --delete "${batch}" --output json)" || return 1
