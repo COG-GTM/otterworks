@@ -433,7 +433,8 @@ async def delete_document(
         if not existing:
             raise HTTPException(status_code=404, detail="Document not found")
         _ensure_owner(existing, user_id)
-        await service.purge(document_id)
+        if not await service.purge(document_id):
+            raise HTTPException(status_code=404, detail="Document not found")
         logger.info("document_purged", document_id=str(document_id))
         return
 

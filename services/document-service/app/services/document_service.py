@@ -5,8 +5,10 @@ import math
 from uuid import UUID
 
 import structlog
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from app.models.document import Comment, Document, DocumentVersion, Template, _utcnow
 from app.schemas.document import (
@@ -104,10 +106,12 @@ class DocumentService:
         count_q = select(func.count()).select_from(base.subquery())
         total = (await self.db.execute(count_q)).scalar_one()
 
-        query = base.order_by(
-            func.coalesce(Document.deleted_at, Document.updated_at).desc()
+        query = (
+            base.options(noload(Document.versions), noload(Document.comments))
+            .order_by(func.coalesce(Document.deleted_at, Document.updated_at).desc())
+            .offset((page - 1) * size)
+            .limit(size)
         )
-        query = query.offset((page - 1) * size).limit(size)
         result = await self.db.execute(query)
         return list(result.scalars().all()), total
 
@@ -247,10 +251,23 @@ class DocumentService:
         return document
 
     async def purge(self, document_id: UUID) -> bool:
-        document = await self.get_deleted(document_id)
-        if not document:
+        result = await self.db.execute(
+            sa_delete(Document).where(
+                Document.id == document_id, Document.is_deleted.is_(True)
+            )
+        )
+        if result.rowcount == 0:
+            await self.db.rollback()
             return False
-        await self.db.delete(document)
+        # Clean up child rows explicitly for engines (e.g. SQLite) without FK cascade
+        await self.db.execute(
+            sa_delete(DocumentVersion).where(
+                DocumentVersion.document_id == document_id
+            )
+        )
+        await self.db.execute(
+            sa_delete(Comment).where(Comment.document_id == document_id)
+        )
         await self.db.commit()
 
         await event_publisher.publish(
