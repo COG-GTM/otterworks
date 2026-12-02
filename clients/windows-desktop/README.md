@@ -1,13 +1,12 @@
 # OtterWorks Desktop (Windows)
 
-A native **Windows desktop client** for the OtterWorks platform, built with **C# on .NET
-Framework 4.8** using **WPF** and the **MVVM** pattern. It talks to the OtterWorks REST API
-through the API gateway using `HttpClient`.
+A native **Windows desktop client** for the OtterWorks platform, built with **C#**, **WPF** and
+the **MVVM** pattern. It talks to the OtterWorks REST API through the API gateway using
+`HttpClient`.
 
-> **Why .NET Framework 4.8?** This client is intentionally built on the *legacy* .NET
-> Framework (classic `.csproj` + `packages.config` + `Newtonsoft.Json`) so it can serve as a
-> realistic **framework-upgrade target** (net48 → .NET 8 / WinUI) alongside OtterWorks' other
-> upgrade candidates (e.g. the Java 8 `report-service`). It mirrors the core flow of the
+> **Targets:** the SDK-style project multi-targets **.NET Framework 4.8** (`net48`, the original
+> legacy client) and **.NET 10** (`net10.0-windows`) from the same sources, so the 4.8 build keeps
+> working while the client moves to modern .NET. It mirrors the core flow of the
 > `frontend/web-app` React client.
 
 ## Features
@@ -48,8 +47,9 @@ clients/windows-desktop/
 - **.NET Framework 4.8 runtime** (preinstalled on current Windows) and the
   **.NET Framework 4.8 Developer Pack** (targeting pack / reference assemblies), required to
   *build* the project.
-- The **.NET 10 SDK**, which builds both targets with `dotnet build` (Visual Studio 2022
-  17.14+ / Visual Studio 2026 with the **.NET desktop development** workload also works).
+- The **.NET 10 SDK**, which builds both targets with `dotnet build` (Visual Studio 2026 with
+  the **.NET desktop development** workload also works; Visual Studio 2022 does not ship the
+  .NET 10 SDK).
 
 ## Configuration
 
@@ -90,7 +90,7 @@ curl http://localhost:8080/health      # -> {"status":"healthy",...}
 
 The project is an SDK-style `.csproj` that multi-targets **`net48`** (the original .NET
 Framework 4.8 client) and **`net10.0-windows`** (.NET 10). It needs the **.NET 10 SDK** and
-the **.NET Framework 4.8 Developer Pack** (or Visual Studio 2022 17.14+ with the .NET desktop
+the **.NET Framework 4.8 Developer Pack** (or Visual Studio 2026 with the .NET desktop
 workload, which provides both).
 
 ```powershell
