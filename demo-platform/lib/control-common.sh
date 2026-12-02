@@ -73,6 +73,19 @@ ctl_update_status() {
          '{":s":{S:$s},":t":{N:($t|tostring)}}')" >/dev/null
 }
 
+# Mark a tenant draining. An orphan reaped without a record gets expires_at=now
+# so reap_expired picks it up again next run; an existing expiry is kept.
+ctl_mark_draining() {
+  local id="$1"
+  aws dynamodb update-item \
+    --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" \
+    --key "$(jq -n --arg pk "TENANT#${id}" '{PK:{S:$pk},SK:{S:"META"}}')" \
+    --update-expression "SET #s = :s, last_seen_at = :t, expires_at = if_not_exists(expires_at, :t)" \
+    --expression-attribute-names '{"#s":"status"}' \
+    --expression-attribute-values \
+      "$(jq -n --argjson t "$(ctl_now)" '{":s":{S:"draining"},":t":{N:($t|tostring)}}')" >/dev/null
+}
+
 # Mark a tenant active and record its resolved coordinates.
 ctl_set_active() {
   local id="$1" url="$2" api_url="$3" db="$4" ns="$5" expires_epoch="$6"

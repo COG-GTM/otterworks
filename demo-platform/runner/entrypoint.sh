@@ -155,6 +155,7 @@ run_teardown() {
   local rc=0
   "${REPO_DIR}/scripts/teardown-tenant.sh" "${TENANT_ID}" || rc=$?
   if [ "${rc}" -eq 3 ]; then
+    ctl_mark_draining "${TENANT_ID}"
     # Tenant roles/tables/objects remain: freeing the id would hand them to the
     # next checkout. Leave it draining; the reaper retries once it expires.
     ctl_audit "${TENANT_ID}" checkin_fail "tenant AWS resources remain; left draining"
