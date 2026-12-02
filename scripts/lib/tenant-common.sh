@@ -308,7 +308,9 @@ clone_table_schema() {
   if [ "${status}" = "DELETING" ]; then
     aws dynamodb wait table-not-exists --table-name "${dst}" --region "${AWS_REGION}" || return 1
   elif [ -n "${status}" ]; then
-    return 0
+    # Existing (possibly still CREATING from an earlier attempt): wait for ACTIVE.
+    aws dynamodb wait table-exists --table-name "${dst}" --region "${AWS_REGION}"
+    return
   fi
   spec="$(aws dynamodb describe-table --table-name "${src}" --region "${AWS_REGION}" --output json \
     | jq --arg n "${dst}" --arg id "${id}" '.Table
