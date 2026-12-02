@@ -1,6 +1,6 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo, useDeferredValue } from "react";
 import {
   ArrowLeft,
   Share2,
@@ -45,7 +45,8 @@ function DocumentEditorContent() {
   const [shareStatus, setShareStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasContent, setHasContent] = useState(false);
   const [editorText, setEditorText] = useState("");
-  const textStats = useMemo(() => formatTextStats(getTextStats(editorText)), [editorText]);
+  const deferredEditorText = useDeferredValue(editorText);
+  const textStats = useMemo(() => formatTextStats(getTextStats(deferredEditorText)), [deferredEditorText]);
   const latestContentRef = useRef<string | null>(null);
   const documentIdRef = useRef(documentId);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
