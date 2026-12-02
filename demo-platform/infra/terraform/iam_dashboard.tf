@@ -77,13 +77,13 @@ data "aws_iam_policy_document" "dashboard" {
   statement {
     sid       = "SharedBucketList"
     effect    = "Allow"
-    actions   = ["s3:ListBucket"]
+    actions   = ["s3:ListBucket", "s3:ListBucketVersions"]
     resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*"]
   }
   statement {
     sid       = "SharedBucketObjectGC"
     effect    = "Allow"
-    actions   = ["s3:DeleteObject", "s3:GetObject"]
+    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion", "s3:GetObject"]
     resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*/*"]
   }
 

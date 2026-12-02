@@ -348,6 +348,23 @@ aws_resource_state() {
 # Deletes the tenant's roles, tables and tenants/<id>/ objects. Returns non-zero
 # if anything could not be removed, so the caller keeps the id out of reuse and
 # retries later.
+# Delete every version and delete marker under a prefix. The file bucket is
+# versioned, so a plain `s3 rm` would leave the tenant's data as noncurrent
+# versions.
+purge_s3_prefix() {
+  local b="$1" p="$2" listing batch out
+  while :; do
+    listing="$(aws s3api list-object-versions --bucket "${b}" --prefix "${p}" \
+      --max-items 1000 --output json)" || return 1
+    batch="$(printf '%s' "${listing:-{\}}" \
+      | jq -c '{Objects: [(.Versions // [])[], (.DeleteMarkers // [])[] | {Key, VersionId}], Quiet: true}')" \
+      || return 1
+    [ "$(printf '%s' "${batch}" | jq '.Objects | length')" -gt 0 ] || return 0
+    out="$(aws s3api delete-objects --bucket "${b}" --delete "${batch}" --output json)" || return 1
+    [ "$(printf '%s' "${out:-{\}}" | jq '(.Errors // []) | length')" -eq 0 ] || return 1
+  done
+}
+
 delete_tenant_aws() {
   local id="$1" svc role pol t rc=0
   local missing; missing="$(missing_shared_outputs)"
@@ -382,8 +399,7 @@ delete_tenant_aws() {
   done
   local b pfx; pfx="$(tenant_s3_prefix "${id}")"
   for b in "${S3_FILE_BUCKET}" "${S3_AUDIT_BUCKET}"; do
-    aws s3 rm "s3://${b}/${pfx}" --recursive >/dev/null 2>&1 \
-      || { warn "  failed to purge s3://${b}/${pfx}"; rc=1; }
+    purge_s3_prefix "${b}" "${pfx}" || { warn "  failed to purge s3://${b}/${pfx}"; rc=1; }
   done
   return "${rc}"
 }
