@@ -252,6 +252,8 @@ tenant_trust_policy() {
 
 # Inline data policy for a tenant service role. Args: <account> <service>.
 # Uses T_S3_KEY_PREFIX / T_DDB_* (set_tenant_aws_names) and S3_*_BUCKET.
+# Each service gets the same actions as its shared Terraform role
+# (infrastructure/terraform/main.tf), scoped to the tenant's prefix and tables.
 tenant_data_policy() {
   local account="$1" svc="$2" tbl="arn:aws:dynamodb:${AWS_REGION}:${1}:table/"
   case "${svc}" in
@@ -276,8 +278,7 @@ tenant_data_policy() {
         Version: "2012-10-17",
         Statement: [
           { Sid: "TenantTables", Effect: "Allow",
-            Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem",
-                     "dynamodb:DeleteItem", "dynamodb:Query"],
+            Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query"],
             Resource: [$r, ($r + "/index/*")] }
         ]
       }' ;;
@@ -287,7 +288,7 @@ tenant_data_policy() {
         Statement: [
           { Sid: "TenantTables", Effect: "Allow",
             Action: ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query",
-                     "dynamodb:Scan", "dynamodb:BatchWriteItem"],
+                     "dynamodb:BatchWriteItem"],
             Resource: [$r, ($r + "/index/*")] },
           { Sid: "TenantArchive", Effect: "Allow", Action: "s3:PutObject",
             Resource: ($b + "/" + $pfx + "*") }
