@@ -12,6 +12,10 @@ import { createAuthMiddleware } from './middleware/auth';
 import { RedisAdapter } from './services/redis-adapter';
 import { DocumentStore } from './services/document-store';
 import { AwarenessService } from './services/awareness';
+import {
+  DocumentServiceAccessChecker,
+  isValidDocumentId,
+} from './services/document-access';
 import { PresenceHandler } from './handlers/presence';
 import { setupCollaborationHandlers } from './handlers/collaboration';
 
@@ -19,6 +23,7 @@ import { setupCollaborationHandlers } from './handlers/collaboration';
 const { setupWSConnection } = require('y-websocket/bin/utils');
 
 const config = loadConfig();
+const Y_WEBSOCKET_ROOM_PREFIX = 'document-';
 
 const logger = pino({
   level: config.logLevel,
@@ -113,6 +118,11 @@ const documentStore = new DocumentStore(redisAdapter, logger, {
 });
 
 const awareness = new AwarenessService(logger);
+const accessChecker = new DocumentServiceAccessChecker(
+  config.documentService.url,
+  logger,
+  config.documentService.timeoutMs,
+);
 const presenceHandler = new PresenceHandler(awareness, logger);
 
 // Setup collaboration handlers
@@ -123,6 +133,7 @@ const collabManager = setupCollaborationHandlers(
   presenceHandler,
   metrics,
   logger,
+  accessChecker,
   config.persistence.intervalMs,
   config.persistence.snapshotIntervalMs,
 );
@@ -141,6 +152,16 @@ httpServer.on('upgrade', (request, socket, head) => {
     return;
   }
 
+  const reject = (
+    status: string,
+    reason: string,
+    extra: Record<string, unknown> = {},
+  ) => {
+    logger.warn(extra, `y-websocket_connection_rejected: ${reason}`);
+    socket.write(`HTTP/1.1 ${status}\r\n\r\n`);
+    socket.destroy();
+  };
+
   // JWT authentication for y-websocket connections
   const url = new URL(request.url || '', `http://${request.headers.host}`);
   const token =
@@ -148,24 +169,44 @@ httpServer.on('upgrade', (request, socket, head) => {
     request.headers.authorization?.replace('Bearer ', '');
 
   if (!token) {
-    logger.warn('y-websocket_connection_rejected: no token');
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    socket.destroy();
+    reject('401 Unauthorized', 'no token');
     return;
   }
 
+  let userId: string;
   try {
-    jwt.verify(token, config.jwt.secret);
+    const decoded = jwt.verify(token, config.jwt.secret) as jwt.JwtPayload;
+    userId = String(decoded.sub || '');
   } catch {
-    logger.warn('y-websocket_connection_rejected: invalid token');
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    socket.destroy();
+    reject('401 Unauthorized', 'invalid token');
     return;
   }
 
-  wss.handleUpgrade(request, socket, head, (ws) => {
-    wss.emit('connection', ws, request);
-  });
+  // y-websocket uses the URL path as the room name; the web client uses `document-<uuid>`.
+  const docName = url.pathname.slice(1);
+  const documentId = docName.startsWith(Y_WEBSOCKET_ROOM_PREFIX)
+    ? docName.slice(Y_WEBSOCKET_ROOM_PREFIX.length)
+    : '';
+  if (!userId || !isValidDocumentId(documentId)) {
+    reject('403 Forbidden', 'invalid document', { docName });
+    return;
+  }
+
+  accessChecker
+    .canAccess(documentId, { userId, token })
+    .then((allowed) => {
+      if (!allowed) {
+        reject('403 Forbidden', 'access denied', { documentId, userId });
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    })
+    .catch((err) => {
+      logger.error({ err, documentId, userId }, 'y-websocket_access_check_failed');
+      reject('403 Forbidden', 'access check failed', { documentId, userId });
+    });
 });
 
 // Start presence cleanup with document eviction callback

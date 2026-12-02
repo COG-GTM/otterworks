@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Server as SocketIOServer } from 'socket.io';
 import { createServer } from 'http';
 import { io as clientIO, Socket as ClientSocket } from 'socket.io-client';
@@ -10,6 +11,7 @@ import { PresenceHandler } from '../handlers/presence';
 import { MetricsCollector } from '../metrics';
 import { createAuthMiddleware } from '../middleware/auth';
 import { RedisAdapter } from '../services/redis-adapter';
+import type { DocumentAccessChecker } from '../services/document-access';
 
 const JWT_SECRET = 'test-secret-key-for-unit-tests';
 let PORT: number;
@@ -17,6 +19,30 @@ let PORT: number;
 function createToken(payload: Record<string, unknown>): string {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: '1h' }); // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret
 }
+
+const DOC_IDS: Record<string, string> = {
+  cursor: randomUUID(),
+  disc: randomUUID(),
+  join: randomUUID(),
+  leave: randomUUID(),
+  notify: randomUUID(),
+  sync: randomUUID(),
+  update: randomUUID(),
+};
+
+const ALICE_PRIVATE_DOC = randomUUID();
+const OWNER_ID = 'user-owner-alice';
+
+// Mirrors document-service: shared fixture docs are readable by anyone, the private doc only by its owner.
+const accessChecker: jest.Mocked<DocumentAccessChecker> = {
+  canAccess: jest.fn(
+    async (documentId: string, caller: { userId: string; token: string }) => {
+      if (!caller.token) return false;
+      if (documentId === ALICE_PRIVATE_DOC) return caller.userId === OWNER_ID;
+      return Object.values(DOC_IDS).includes(documentId);
+    },
+  ),
+};
 
 const mockRedis = {
   get: jest.fn().mockResolvedValue(null),
@@ -79,6 +105,7 @@ describe('CollaborationManager', () => {
       presenceHandler,
       metrics,
       logger: mockLogger,
+      accessChecker,
       persistIntervalMs: 600000, // long interval so it doesn't fire during tests
       snapshotIntervalMs: 600000,
     });
@@ -101,6 +128,19 @@ describe('CollaborationManager', () => {
     jest.clearAllMocks();
   });
 
+  function joinDocument(
+    client: ClientSocket,
+    documentId: string,
+  ): Promise<{ success: boolean; error?: string }> {
+    return new Promise((resolve) => {
+      client.emit(
+        'join-document',
+        { documentId },
+        (res: { success: boolean; error?: string }) => resolve(res),
+      );
+    });
+  }
+
   function connectClient(userId: string, displayName: string): Promise<ClientSocket> {
     return new Promise((resolve, reject) => {
       const token = createToken({
@@ -115,10 +155,15 @@ describe('CollaborationManager', () => {
         transports: ['websocket'],
       });
 
-      client.on('connect', () => resolve(client));
-      client.on('connect_error', (err) => reject(err));
-
-      setTimeout(() => reject(new Error('Connection timeout')), 5000);
+      const timer = setTimeout(() => reject(new Error('Connection timeout')), 5000);
+      client.on('connect', () => {
+        clearTimeout(timer);
+        resolve(client);
+      });
+      client.on('connect_error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
     });
   }
 
@@ -163,7 +208,7 @@ describe('CollaborationManager', () => {
       const response = await new Promise<{ success: boolean }>((resolve) => {
         client.emit(
           'join-document',
-          { documentId: 'doc-join-test' },
+          { documentId: DOC_IDS.join },
           (res: { success: boolean }) => resolve(res),
         );
       });
@@ -181,10 +226,10 @@ describe('CollaborationManager', () => {
         },
       );
 
-      client.emit('join-document', { documentId: 'doc-sync-test' }, () => {});
+      client.emit('join-document', { documentId: DOC_IDS.sync }, () => {});
 
       const syncData = await syncPromise;
-      expect(syncData.documentId).toBe('doc-sync-test');
+      expect(syncData.documentId).toBe(DOC_IDS.sync);
       expect(syncData.state).toBeDefined();
 
       client.disconnect();
@@ -196,7 +241,7 @@ describe('CollaborationManager', () => {
 
       // Client 1 joins first
       await new Promise<void>((resolve) => {
-        client1.emit('join-document', { documentId: 'doc-notify-test' }, () => resolve());
+        client1.emit('join-document', { documentId: DOC_IDS.notify }, () => resolve());
       });
 
       // Listen for join notification on client 1
@@ -207,7 +252,7 @@ describe('CollaborationManager', () => {
       );
 
       // Client 2 joins
-      client2.emit('join-document', { documentId: 'doc-notify-test' }, () => {});
+      client2.emit('join-document', { documentId: DOC_IDS.notify }, () => {});
 
       const joinData = await joinPromise;
       expect(joinData.userId).toBe('user-notify-2');
@@ -226,14 +271,10 @@ describe('CollaborationManager', () => {
       // Both join the same document
       await Promise.all([
         new Promise<void>((resolve) => {
-          client1.emit('join-document', { documentId: 'doc-update-test' }, () =>
-            resolve(),
-          );
+          client1.emit('join-document', { documentId: DOC_IDS.update }, () => resolve());
         }),
         new Promise<void>((resolve) => {
-          client2.emit('join-document', { documentId: 'doc-update-test' }, () =>
-            resolve(),
-          );
+          client2.emit('join-document', { documentId: DOC_IDS.update }, () => resolve());
         }),
       ]);
 
@@ -256,12 +297,12 @@ describe('CollaborationManager', () => {
       const encodedUpdate = Buffer.from(validUpdate).toString('base64');
 
       client1.emit('document-update', {
-        documentId: 'doc-update-test',
+        documentId: DOC_IDS.update,
         update: encodedUpdate,
       });
 
       const updateData = await updatePromise;
-      expect(updateData.documentId).toBe('doc-update-test');
+      expect(updateData.documentId).toBe(DOC_IDS.update);
       expect(updateData.update).toBe(encodedUpdate);
 
       client1.disconnect();
@@ -276,14 +317,10 @@ describe('CollaborationManager', () => {
 
       await Promise.all([
         new Promise<void>((resolve) => {
-          client1.emit('join-document', { documentId: 'doc-cursor-test' }, () =>
-            resolve(),
-          );
+          client1.emit('join-document', { documentId: DOC_IDS.cursor }, () => resolve());
         }),
         new Promise<void>((resolve) => {
-          client2.emit('join-document', { documentId: 'doc-cursor-test' }, () =>
-            resolve(),
-          );
+          client2.emit('join-document', { documentId: DOC_IDS.cursor }, () => resolve());
         }),
       ]);
 
@@ -297,7 +334,7 @@ describe('CollaborationManager', () => {
       });
 
       client1.emit('cursor-update', {
-        documentId: 'doc-cursor-test',
+        documentId: DOC_IDS.cursor,
         cursor: { index: 42, length: 0 },
         selection: null,
       });
@@ -318,10 +355,10 @@ describe('CollaborationManager', () => {
 
       await Promise.all([
         new Promise<void>((resolve) => {
-          client1.emit('join-document', { documentId: 'doc-disc-test' }, () => resolve());
+          client1.emit('join-document', { documentId: DOC_IDS.disc }, () => resolve());
         }),
         new Promise<void>((resolve) => {
-          client2.emit('join-document', { documentId: 'doc-disc-test' }, () => resolve());
+          client2.emit('join-document', { documentId: DOC_IDS.disc }, () => resolve());
         }),
       ]);
 
@@ -347,14 +384,10 @@ describe('CollaborationManager', () => {
 
       await Promise.all([
         new Promise<void>((resolve) => {
-          client1.emit('join-document', { documentId: 'doc-leave-test' }, () =>
-            resolve(),
-          );
+          client1.emit('join-document', { documentId: DOC_IDS.leave }, () => resolve());
         }),
         new Promise<void>((resolve) => {
-          client2.emit('join-document', { documentId: 'doc-leave-test' }, () =>
-            resolve(),
-          );
+          client2.emit('join-document', { documentId: DOC_IDS.leave }, () => resolve());
         }),
       ]);
 
@@ -364,13 +397,114 @@ describe('CollaborationManager', () => {
         client1.on('user-left', (data) => resolve(data));
       });
 
-      client2.emit('leave-document', { documentId: 'doc-leave-test' });
+      client2.emit('leave-document', { documentId: DOC_IDS.leave });
 
       const leftData = await leftPromise;
       expect(leftData.socketId).toBeDefined();
 
       client1.disconnect();
       client2.disconnect();
+    });
+  });
+  describe('Document Authorization', () => {
+    it('should refuse to let another user join a document they cannot access', async () => {
+      const mallory = await connectClient('user-mallory', 'Mallory');
+      const syncSpy = jest.fn();
+      mallory.on('sync-document', syncSpy);
+
+      const response = await joinDocument(mallory, ALICE_PRIVATE_DOC);
+
+      expect(response).toEqual({ success: false, error: 'Access denied' });
+      expect(accessChecker.canAccess).toHaveBeenCalledWith(
+        ALICE_PRIVATE_DOC,
+        expect.objectContaining({ userId: 'user-mallory', token: expect.any(String) }),
+      );
+      await new Promise((r) => setTimeout(r, 100));
+      expect(syncSpy).not.toHaveBeenCalled();
+
+      mallory.disconnect();
+    });
+
+    it('should let the owner join their document', async () => {
+      const alice = await connectClient(OWNER_ID, 'Alice');
+      const response = await joinDocument(alice, ALICE_PRIVATE_DOC);
+      expect(response.success).toBe(true);
+      alice.disconnect();
+    });
+
+    it('should reject non-UUID document ids without calling document-service', async () => {
+      const client = await connectClient('user-bad-id', 'Eve');
+      const response = await joinDocument(client, '../../admin');
+      expect(response).toEqual({ success: false, error: 'Access denied' });
+      expect(accessChecker.canAccess).not.toHaveBeenCalled();
+      client.disconnect();
+    });
+
+    it('should refuse updates, comments and history for a document the user has not joined', async () => {
+      const alice = await connectClient(OWNER_ID, 'Alice');
+      const mallory = await connectClient('user-mallory-2', 'Mallory');
+      expect((await joinDocument(alice, ALICE_PRIVATE_DOC)).success).toBe(true);
+      expect((await joinDocument(mallory, ALICE_PRIVATE_DOC)).success).toBe(false);
+
+      const before = Buffer.from(
+        Y.encodeStateAsUpdate(manager.getDocument(ALICE_PRIVATE_DOC)!),
+      ).toString('base64');
+      const getSnapshots = jest.spyOn(documentStore, 'getSnapshots');
+      const aliceSpy = jest.fn();
+      alice.on('document-update', aliceSpy);
+      alice.on('comment-added', aliceSpy);
+      const historySpy = jest.fn();
+      mallory.on('document-history', historySpy);
+      const errors: Array<{ event: string; error: string }> = [];
+      mallory.on('document-error', (e) => errors.push(e));
+
+      const tempDoc = new Y.Doc();
+      tempDoc.getText('content').insert(0, 'pwned');
+      mallory.emit('document-update', {
+        documentId: ALICE_PRIVATE_DOC,
+        update: Buffer.from(Y.encodeStateAsUpdate(tempDoc)).toString('base64'),
+      });
+      mallory.emit('comment-add', {
+        documentId: ALICE_PRIVATE_DOC,
+        comment: { id: 'c1', threadId: 't1', content: 'hi', rangeStart: 0, rangeEnd: 1 },
+      });
+      mallory.emit('request-history', { documentId: ALICE_PRIVATE_DOC });
+      mallory.emit('request-snapshot', { documentId: ALICE_PRIVATE_DOC });
+
+      await new Promise((r) => setTimeout(r, 200));
+
+      expect(errors.map((e) => e.event).sort()).toEqual([
+        'comment-add',
+        'document-update',
+        'request-history',
+        'request-snapshot',
+      ]);
+      expect(errors.every((e) => e.error === 'Access denied')).toBe(true);
+      expect(aliceSpy).not.toHaveBeenCalled();
+      expect(historySpy).not.toHaveBeenCalled();
+      expect(getSnapshots).not.toHaveBeenCalled();
+      expect(
+        Buffer.from(
+          Y.encodeStateAsUpdate(manager.getDocument(ALICE_PRIVATE_DOC)!),
+        ).toString('base64'),
+      ).toBe(before);
+
+      getSnapshots.mockRestore();
+      alice.disconnect();
+      mallory.disconnect();
+    });
+
+    it('should return history to a user who joined the document', async () => {
+      const alice = await connectClient(OWNER_ID, 'Alice');
+      expect((await joinDocument(alice, ALICE_PRIVATE_DOC)).success).toBe(true);
+
+      const history = new Promise<{ documentId: string }>((resolve) =>
+        alice.on('document-history', resolve),
+      );
+      alice.emit('request-history', { documentId: ALICE_PRIVATE_DOC });
+
+      expect((await history).documentId).toBe(ALICE_PRIVATE_DOC);
+      alice.disconnect();
     });
   });
 });
