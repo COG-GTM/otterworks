@@ -98,33 +98,25 @@ curl http://localhost:8080/health      # -> {"status":"healthy",...}
 
 ## Build
 
-Restore packages and build in Release with MSBuild:
+The project is an SDK-style `Microsoft.NET.Sdk` project that multi-targets
+`net10.0-windows` and `net48`. It needs the **.NET 10 SDK**; the `net48` target also needs the
+**.NET Framework 4.8 targeting pack** (installed with the 4.8 Developer Pack or Visual Studio).
 
 ```powershell
-# From clients/windows-desktop
-nuget restore OtterWorks.Desktop.sln
-msbuild OtterWorks.Desktop.sln /p:Configuration=Release
+# From clients/windows-desktop — builds both targets
+dotnet build OtterWorks.Desktop.sln -c Release
 ```
-
-Or simply open `OtterWorks.Desktop.sln` in Visual Studio 2022 and build (packages restore
-automatically).
-
-> **Note on `dotnet build` / `dotnet format`:** this is a *classic* (non-SDK-style)
-> .NET Framework 4.8 WPF project, chosen deliberately as an upgrade/modernization
-> baseline. The .NET SDK's `dotnet build` cannot compile classic WPF projects — it does
-> not run the XAML markup-compiler, so `InitializeComponent` is never generated and the
-> build fails with `CS0103`. **Full MSBuild** (from Visual Studio or Build Tools 2022) is
-> the authoritative build for this project and produces a clean Release build. This is
-> exactly the kind of friction a future migration to an SDK-style / modern .NET project
-> would remove.
 
 ## Run
 
 ```powershell
-.\OtterWorks.Desktop\bin\Release\OtterWorks.Desktop.exe
+.\OtterWorks.Desktopin\Release
+et10.0-windows\OtterWorks.Desktop.exe   # .NET 10
+.\OtterWorks.Desktopin\Release
+et48\OtterWorks.Desktop.exe             # .NET Framework 4.8
 ```
 
-Or press **F5** in Visual Studio.
+Or `dotnet run --project OtterWorks.Desktop -f net10.0-windows`.
 
 ## End-to-end flow
 
