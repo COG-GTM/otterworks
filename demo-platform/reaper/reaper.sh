@@ -375,7 +375,9 @@ EOF
 sweep_orphan_s3() {
   local bucket p id
   for bucket in $(list_shared_buckets); do
-    for p in $(aws s3api list-objects-v2 --bucket "${bucket}" \
+    # Versions, not current objects: a prefix holding only noncurrent versions
+    # and delete markers is still the tenant's data.
+    for p in $(aws s3api list-object-versions --bucket "${bucket}" \
                  --prefix "${S3_TENANT_ROOT}" --delimiter "/" \
                  --query 'CommonPrefixes[].Prefix' --output text 2>/dev/null); do
       [ "${p}" = "None" ] && continue
@@ -383,7 +385,7 @@ sweep_orphan_s3() {
       [ -n "${id}" ] || continue
       if ctl_tenant_absent "${id}"; then
         warn "orphan S3 prefix s3://${bucket}/${p} (no TENANT# item) -> GC"
-        aws s3 rm "s3://${bucket}/${p}" --recursive >/dev/null 2>&1 || true
+        purge_s3_prefix "${bucket}" "${p}" || warn "  failed to purge s3://${bucket}/${p}"
       fi
     done
   done
