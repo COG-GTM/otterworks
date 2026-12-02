@@ -39,7 +39,15 @@ export const POST = withSession(async (req: NextRequest, { actor, params }) => {
     return error(409, `tenant '${id}' is being torn down and cannot be extended`);
   }
 
-  const expiresAt = await extend(id, ttlSeconds);
+  let expiresAt: number;
+  try {
+    expiresAt = await extend(id, ttlSeconds);
+  } catch (err) {
+    if (err instanceof Error && err.name === "ConditionalCheckFailedException") {
+      return error(409, `tenant '${id}' is being torn down`);
+    }
+    throw err;
+  }
   await appendAudit({ tenantId: id, action: "extend", actor, detail: `ttl=${ttlStr}` });
 
   return json({ ok: true, expiresAt });

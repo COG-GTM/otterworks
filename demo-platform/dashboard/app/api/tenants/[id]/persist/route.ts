@@ -44,7 +44,15 @@ export const POST = withSession(async (req: NextRequest, { actor, params }) => {
     ttlSeconds = seconds;
   }
 
-  const expiresAt = await setPersistent(id, body.persistent, ttlSeconds);
+  let expiresAt: number;
+  try {
+    expiresAt = await setPersistent(id, body.persistent, ttlSeconds);
+  } catch (err) {
+    if (err instanceof Error && err.name === "ConditionalCheckFailedException") {
+      return error(409, `tenant '${id}' is being torn down`);
+    }
+    throw err;
+  }
 
   await appendAudit({
     tenantId: id,

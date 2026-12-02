@@ -168,6 +168,9 @@ gc_tenant() {
   ns="$(tenant_namespace "${id}")"
   db="$(tenant_db_name "${id}")"
   log "reaping tenant '${id}' (${reason}) -> ns=${ns} db=${db}"
+  # Draining first, so an extend racing with this teardown is refused.
+  local rec="${sid}"
+  if ctl_tenant_exists "${id}"; then rec="${id}"; ctl_mark_draining "${id}"; fi
 
   # (a) namespace, (b) RDS DB, (e) tenant IAM roles/tables — reuse the existing
   # teardown script (it is safe when the namespace is already gone).
@@ -182,7 +185,9 @@ gc_tenant() {
   # it (and retry next run) if teardown could not delete them.
   if [ "${rc}" -eq 3 ]; then
     warn "  tenant '${id}': IAM roles/DynamoDB tables/S3 objects remain; keeping record (draining) for retry."
-    ctl_mark_draining "${id}"
+    # Orphans have no record; keep the retry under the sanitized id, which is
+    # the id whose checkout would reuse these resources (and is refused now).
+    ctl_mark_draining "${rec}"
     return 0
   fi
   ctl_delete_tenant "${id}"                       # (g)
