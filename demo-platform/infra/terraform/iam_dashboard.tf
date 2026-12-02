@@ -83,8 +83,16 @@ data "aws_iam_policy_document" "dashboard" {
   statement {
     sid       = "SharedBucketObjectGC"
     effect    = "Allow"
-    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion", "s3:GetObject"]
+    actions   = ["s3:DeleteObject", "s3:GetObject"]
     resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*/*"]
+  }
+  # Permanent deletes only under tenants/, so the runner can never erase the
+  # golden app's object history.
+  statement {
+    sid       = "TenantObjectVersionGC"
+    effect    = "Allow"
+    actions   = ["s3:DeleteObjectVersion"]
+    resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*/tenants/*"]
   }
 
   # Read cluster info to build a kubeconfig (k8s authz is via RBAC, see helm/).
