@@ -44,8 +44,8 @@ clients/windows-desktop/
 
 - **Windows 10/11 or Windows Server 2019/2022**
 - **.NET 10 SDK** to build (and the .NET 10 Desktop Runtime to run the `net10.0-windows` build).
-- **.NET Framework 4.8 Developer Pack** (targeting pack) for the `net48` target; the 4.8
-  runtime is preinstalled on current Windows.
+- **.NET Framework 4.8 Developer Pack** (targeting pack) for the `net48` target, and the 4.8
+  runtime to run it (preinstalled on Windows 10 1903+/11/Server 2022; install it on Server 2019).
 
 ## Configuration
 
