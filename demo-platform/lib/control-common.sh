@@ -31,9 +31,22 @@ ctl_get() {
     --output json 2>/dev/null || echo '{}'
 }
 
-# Does a TENANT#<id>/META item exist? (used by the reaper orphan sweep)
+# Does a TENANT#<id>/META item exist? 0 = yes, 1 = no, 2 = lookup failed.
+# Orphan sweeps delete only on 1, so a failed read never looks like an orphan;
+# `ctl_tenant_exists ... || continue` callers skip on both 1 and 2.
 ctl_tenant_exists() {
-  [ -n "$(ctl_get "TENANT#$1" META | jq -r '.Item.PK.S // empty' 2>/dev/null)" ]
+  local out
+  out="$(aws dynamodb get-item \
+    --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" \
+    --key "$(jq -n --arg pk "TENANT#$1" '{PK:{S:$pk},SK:{S:"META"}}')" \
+    --output json 2>/dev/null)" || return 2
+  [ -n "$(printf '%s' "${out}" | jq -r '.Item.PK.S // empty' 2>/dev/null)" ]
+}
+
+# True only when the control table definitely has no record for the id.
+ctl_tenant_absent() {
+  local st=0; ctl_tenant_exists "$1" || st=$?
+  [ "${st}" -eq 1 ]
 }
 
 # Every tenant id in the control table, one per line. Returns non-zero (and no
@@ -71,6 +84,26 @@ ctl_update_status() {
     --expression-attribute-values \
       "$(jq -n --arg s "$status" --argjson t "$(ctl_now)" \
          '{":s":{S:$s},":t":{N:($t|tostring)}}')" >/dev/null
+}
+
+# Mark a tenant draining with expires_at=now, so reap_expired picks it up again
+# next run (extend/persist refuse draining tenants, so nothing pushes it out).
+# With a second argument (the expires_at the reaper saw), it fails instead if
+# the tenant was renewed or made persistent since then.
+ctl_mark_draining() {
+  local id="$1" seen="${2:-}" cond=()
+  local vals; vals="$(jq -n --argjson t "$(ctl_now)" '{":s":{S:"draining"},":t":{N:($t|tostring)}}')"
+  if [ -n "${seen}" ]; then
+    cond=(--condition-expression "expires_at = :seen AND (attribute_not_exists(persistent) OR persistent = :f)")
+    vals="$(printf '%s' "${vals}" | jq --arg e "${seen}" '. + {":seen":{N:$e},":f":{BOOL:false}}')"
+  fi
+  aws dynamodb update-item \
+    --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" \
+    --key "$(jq -n --arg pk "TENANT#${id}" '{PK:{S:$pk},SK:{S:"META"}}')" \
+    --update-expression "SET #s = :s, last_seen_at = :t, expires_at = :t" \
+    "${cond[@]}" \
+    --expression-attribute-names '{"#s":"status"}' \
+    --expression-attribute-values "${vals}" >/dev/null
 }
 
 # Mark a tenant active and record its resolved coordinates.
@@ -113,6 +146,18 @@ ctl_release_lock() {
   local id="$1"
   aws dynamodb delete-item --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" \
     --key "$(jq -n --arg pk "LOCK#${id}" '{PK:{S:$pk},SK:{S:"LOCK"}}')" >/dev/null 2>&1 || true
+}
+
+# Take the checkout reservation lock (the item dashboard checkout creates with
+# attribute_not_exists), so no checkout of the id can start while the reaper
+# cleans up an orphan. Fails if a checkout holds it.
+ctl_acquire_lock() {
+  local id="$1" now; now="$(ctl_now)"
+  aws dynamodb put-item --table-name "${CONTROL_TABLE}" --region "${AWS_REGION}" \
+    --item "$(jq -n --arg pk "LOCK#${id}" --argjson n "${now}" --argjson t "$(( now + 900 ))" \
+      '{PK:{S:$pk},SK:{S:"LOCK"},owner:{S:"reaper"},acquired_at:{N:($n|tostring)},
+        lock_ttl:{N:($t|tostring)},ttl:{N:($t|tostring)}}')" \
+    --condition-expression "attribute_not_exists(PK)" >/dev/null 2>&1
 }
 
 # Delete both the TENANT#<id>/META and LOCK#<id>/LOCK items (idempotent).

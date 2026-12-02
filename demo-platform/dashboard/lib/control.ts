@@ -254,9 +254,9 @@ export async function setPersistent(
       TableName: table(),
       Key: { PK: pkTenant(id), SK: SK_META },
       UpdateExpression: "SET #p = :p, expires_at = :e, last_seen_at = :now",
-      ConditionExpression: "attribute_exists(PK)",
-      ExpressionAttributeNames: { "#p": "persistent" },
-      ExpressionAttributeValues: { ":p": persistent, ":e": expiresAt, ":now": now },
+      ConditionExpression: "attribute_exists(PK) AND #s <> :draining",
+      ExpressionAttributeNames: { "#p": "persistent", "#s": "status" },
+      ExpressionAttributeValues: { ":p": persistent, ":e": expiresAt, ":now": now, ":draining": "draining" },
     }),
   );
   return expiresAt;
@@ -269,10 +269,14 @@ export async function extend(id: string, ttlSeconds: number): Promise<number> {
       TableName: table(),
       Key: { PK: pkTenant(id), SK: SK_META },
       UpdateExpression: "SET expires_at = :e, last_seen_at = :now",
-      ConditionExpression: "attribute_exists(PK)",
+      // A draining tenant is being torn down; a new expiry would postpone the
+      // reaper's retry. Checked in the write, not just the route, to close the race.
+      ConditionExpression: "attribute_exists(PK) AND #s <> :draining",
+      ExpressionAttributeNames: { "#s": "status" },
       ExpressionAttributeValues: {
         ":e": expiresAt,
         ":now": Math.floor(Date.now() / 1000),
+        ":draining": "draining",
       },
     }),
   );

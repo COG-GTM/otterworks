@@ -124,7 +124,9 @@ Deploying tenant `<ID>` (namespace `otterworks-<ID>`) creates, **per tenant**:
   concerns and must **not** be duplicated per tenant.
 - The RDS **instance** (isolated only logically, via the per-tenant database), and the
   physical **S3 buckets** / **DynamoDB tables** (Tier-A logical prefixing/partitioning only —
-  see below). IAM/IRSA service roles are shared across `otterworks-*` via a wildcard trust.
+  see below). The shared IAM/IRSA service roles trust only the golden namespace; each tenant gets its
+  own per-service roles (exact IRSA trust), limited to `tenants/<ID>/` in the shared buckets
+  and its own `otterworks-tenant-<ID>-*` DynamoDB tables.
 - SNS/SQS eventing is **disabled** for tenants to avoid cross-tenant queue consumers.
 
 ### Isolation tiers
@@ -132,9 +134,8 @@ Deploying tenant `<ID>` (namespace `otterworks-<ID>`) creates, **per tenant**:
 - **Tier A (default)** — logical isolation using the app's existing config knobs: per-tenant
   RDS database, Redis/MeiliSearch instances, and S3 key / DynamoDB owner prefixes on the
   shared buckets/tables. Cheap and instant; good enough for almost every demo.
-- **Tier B** — physical isolation (on-demand per-tenant RDS schema + DynamoDB tables +
-  scoped IRSA). Implement per `deploy-tenant.sh --tier B` where feasible; otherwise the
-  limitation is documented in the plan doc.
+- **Tier B** — per-tenant RDS schema. Per-tenant DynamoDB tables and scoped IRSA roles
+  are no longer optional: every tenant gets them (see above).
 
 ### Ingress / URL model
 
@@ -178,7 +179,7 @@ section of the runbook.
 - Tenants are TTL-labeled (`deploy-tenant.sh <ID> --ttl 8h`). The platform reaper
   (`demo-platform/reaper/reaper.sh`, scheduled from the ops dashboard) does the **full**
   teardown of an expired tenant: namespace, the `otterworks_<ID>` database, its S3 prefix
-  and DynamoDB partitions, IRSA trust and DNS records. `scripts/teardown-tenant.sh <ID>`
+  and DynamoDB partitions, tenant IAM roles/tables and DNS records. `scripts/teardown-tenant.sh <ID>`
   does the same thing on demand for a single tenant.
 - Idle cost control: tenants that take no ingress traffic for an hour are scaled to zero
   automatically (`demo-platform/reaper/idle-suspend.sh`); the dashboard wakes them on

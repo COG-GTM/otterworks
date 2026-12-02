@@ -57,6 +57,7 @@ export interface PodInfo {
 export type AuditAction =
   | "checkout"
   | "checkin"
+  | "checkin_fail"
   | "extend"
   | "deploy_ok"
   | "deploy_fail"

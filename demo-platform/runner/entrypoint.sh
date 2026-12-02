@@ -152,8 +152,16 @@ run_teardown() {
   [ -n "${TENANT_ID:-}" ] || die "OP=teardown requires TENANT_ID"
   ctl_update_status "${TENANT_ID}" draining
   # teardown-tenant.sh reads DB_PASSWORD from the env to drop the per-tenant DB.
-  "${REPO_DIR}/scripts/teardown-tenant.sh" "${TENANT_ID}" \
-    || err "teardown-tenant.sh reported issues (continuing to free the id)"
+  local rc=0
+  "${REPO_DIR}/scripts/teardown-tenant.sh" "${TENANT_ID}" || rc=$?
+  if [ "${rc}" -eq 3 ]; then
+    ctl_mark_draining "${TENANT_ID}"
+    # Tenant roles/tables/objects remain: freeing the id would hand them to the
+    # next checkout. Leave it draining; the reaper retries once it expires.
+    ctl_audit "${TENANT_ID}" checkin_fail "tenant AWS resources remain; left draining"
+    die "teardown left tenant AWS resources for ${TENANT_ID}; id stays draining"
+  fi
+  [ "${rc}" -eq 0 ] || err "teardown-tenant.sh reported issues (continuing to free the id)"
   ctl_update_status "${TENANT_ID}" free
   # Release the reservation lock so the id is immediately re-checkout-able
   # (otherwise a new checkout waits for the lock's ~15min DynamoDB TTL).

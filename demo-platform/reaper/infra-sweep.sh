@@ -280,7 +280,8 @@ sweep_route53() {
     esac
     id="${label#cname-}"; id="${id#txt-}"; id="${id#api-}"; id="${id#t-}"
     [ -n "${id}" ] || continue
-    if ! ctl_tenant_exists "${id}"; then
+    local st=0; ctl_tenant_exists "${id}" || st=$?
+    if [ "${st}" -eq 1 ]; then
       sweep_warn "orphan Route53 record ${name} (no TENANT# item for '${id}')"
       if [ "${DRY_RUN}" = "false" ]; then
         batch="$(aws route53 list-resource-record-sets --hosted-zone-id "${DNS_ZONE_ID}" \

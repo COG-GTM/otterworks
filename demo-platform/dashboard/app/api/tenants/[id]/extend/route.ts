@@ -33,7 +33,21 @@ export const POST = withSession(async (req: NextRequest, { actor, params }) => {
     );
   }
 
-  const expiresAt = await extend(id, ttlSeconds);
+  // A draining tenant is mid-teardown (or waiting for the reaper to retry it);
+  // a new expiry would only postpone that cleanup.
+  if (tenant.status === "draining") {
+    return error(409, `tenant '${id}' is being torn down and cannot be extended`);
+  }
+
+  let expiresAt: number;
+  try {
+    expiresAt = await extend(id, ttlSeconds);
+  } catch (err) {
+    if (err instanceof Error && err.name === "ConditionalCheckFailedException") {
+      return error(409, `tenant '${id}' is being torn down`);
+    }
+    throw err;
+  }
   await appendAudit({ tenantId: id, action: "extend", actor, detail: `ttl=${ttlStr}` });
 
   return json({ ok: true, expiresAt });

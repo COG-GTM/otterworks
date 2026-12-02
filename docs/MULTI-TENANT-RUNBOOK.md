@@ -15,7 +15,7 @@ cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 |---|---|
 | `scripts/tenant-platform-baseline.sh` | **Run once.** Installs the SHARED ingress-nginx (one NLB) and the namespace TTL reaper CronJob. |
 | `scripts/deploy-tenant.sh <ID> [--tier A\|B] [--image-tag TAG] [--ttl 8h] [--host-suffix DOMAIN]` | Deploy/redeploy one tenant. |
-| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-trust]` | Delete one tenant (namespace + per-tenant DB + IRSA trust). |
+| `scripts/teardown-tenant.sh <ID> [--keep-db]` | Delete one tenant (namespace + per-tenant DB + tenant IAM roles, DynamoDB tables and `tenants/<ID>/` objects). |
 | `scripts/inject-bug.sh <ID> <list\|reset\|scenario>` | Inject/clear a per-tenant bug (chaos flag / config / image). |
 | `scripts/tenant-scale.sh <ID> <up\|down>` | Scale a tenant's compute to zero (or back) between sessions. |
 | `scripts/bug-catalog.yaml` | The demo-scenario → variant registry. |
@@ -68,19 +68,21 @@ through the one shared ingress/NLB.
 | Search | **per-tenant in-cluster MeiliSearch** |
 | Relational data | **per-tenant RDS database** `otterworks_<ID>` on the shared instance (auth-service Flyway + document-service `create_all` self-provision the schema on boot) |
 | Object storage | shared `otterworks-files-dev` bucket (objects keyed by UUID); listing is driven by the per-tenant DB / DynamoDB, so no cross-tenant listing |
-| DynamoDB / S3 access | shared per-service **IRSA roles**; `deploy-tenant.sh` extends each role's trust policy to the tenant namespace's service accounts (dev-reuse model; the Terraform `modules/irsa` change makes this the reproducible default) |
+| DynamoDB / S3 access | per-tenant **IRSA roles** `otterworks-tenant-<ID>-<svc>` created by `deploy-tenant.sh` (exact trust on `otterworks-<ID>:<svc>`), limited to `tenants/<ID>/` and the tenant's own `otterworks-tenant-<ID>-*` tables. Needs `demo-platform/infra/terraform` applied (permissions boundary + runner permissions). |
 
 **Tier A (default, implemented):** shared physical stores, isolated logically as
-above. Blast radius: the shared S3 bucket and DynamoDB dev tables are physically
-shared (mitigated because listings come from the per-tenant DB and objects use
-UUID keys). Redis, MeiliSearch and the relational DB are fully per-tenant.
+above. AWS data is isolated by IAM, not just by key choice: the shared
+per-service IRSA roles trust only the golden namespace, and every tenant gets
+its own `otterworks-tenant-<ID>-<svc>` roles (exact `StringEquals` trust on
+`otterworks-<ID>:<svc>`, `otterworks-tenant-boundary` permissions boundary).
+Those roles can only touch `tenants/<ID>/` in the shared S3 buckets and the
+tenant's own `otterworks-tenant-<ID>-*` DynamoDB tables (cloned from the shared
+schemas at deploy, deleted at teardown). Redis, MeiliSearch and the relational
+DB are fully per-tenant.
 
-**Tier B (data-isolated):** additionally provision per-tenant DynamoDB tables and
-scoped IRSA. **Not enabled by default** because the shared file-service IAM
-policy is pinned to the `*-dev` table ARNs; enabling Tier B requires broadening
-that policy resource to `otterworks-*` (or minting per-tenant roles) — see
-"Known limitations". The per-tenant RDS database already gives Tier-B-grade
-isolation for all Postgres-backed services today.
+**Tier B (data-isolated):** the per-tenant DynamoDB tables and scoped IRSA above
+are now the default for every tenant; the per-tenant RDS database already gives
+the same isolation for all Postgres-backed services.
 
 ## Bug injection (per tenant, never touches others)
 
@@ -108,7 +110,7 @@ mid-demo is the same lever scoped to the one namespace (seconds).
 ## Teardown
 
 ```bash
-./scripts/teardown-tenant.sh a01     # drops ns + per-tenant DB + IRSA trust subs
+./scripts/teardown-tenant.sh a01     # drops ns + per-tenant DB + tenant roles/tables/objects
 ```
 
 ## Verified live (2026-07-13, cluster `otterworks-dev`)
@@ -139,9 +141,10 @@ autoscaler) rather than per-tenant node groups.
 
 ## Known limitations / honest gaps
 
-- **Tier B DynamoDB** is documented but not enabled by default (IAM policy is
-  ARN-pinned to the dev tables — see above). Postgres isolation via per-tenant DB
-  is fully implemented.
+- **Tenant DynamoDB/S3 data starts empty**: per-tenant tables are created from
+  the shared tables' schema (no rows copied) and S3 data lives under
+  `tenants/<ID>/`. Data a tenant wrote to the shared tables/keys before scoped
+  roles is not migrated.
 - **Shared SNS/SQS eventing is left unwired for tenants** (`T_WIRE_EVENTING=false`)
   to avoid competing-consumer cross-talk on the shared queue. notification/search
   event pipelines are therefore inert per tenant; the request/response paths work.

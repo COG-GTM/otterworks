@@ -10,6 +10,7 @@ use crate::errors::ServiceError;
 pub struct S3Client {
     pub client: aws_sdk_s3::Client,
     pub bucket: String,
+    pub key_prefix: String,
 }
 
 impl S3Client {
@@ -30,7 +31,17 @@ impl S3Client {
         Self {
             client,
             bucket: config.s3_bucket.clone(),
+            key_prefix: config.s3_key_prefix.clone(),
         }
+    }
+
+    /// Object key for a file's content, under the configured key prefix.
+    pub fn file_key(
+        &self,
+        owner_id: impl std::fmt::Display,
+        file_id: impl std::fmt::Display,
+    ) -> String {
+        format!("{}files/{}/{}", self.key_prefix, owner_id, file_id)
     }
 
     /// Upload file content to S3.

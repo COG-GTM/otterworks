@@ -210,10 +210,10 @@ connections track concurrent queries rather than tenant count, capped globally a
 without complaint, so the isolation model itself scales; the constraint is
 connections, not databases.
 
-**IAM trust-policy churn.** Editing shared role trust policies on every
-deploy/teardown races and throttles under concurrent tenant operations. The
-`otterworks-*` wildcard trust rule already covers every tenant namespace, so
-per-tenant trust edits are unnecessary and are skipped.
+**IAM per tenant.** Shared role trust policies are never edited per tenant
+(they trust only the golden namespace). Each tenant gets its own
+`otterworks-tenant-<id>-<svc>` roles, so concurrent deploys touch disjoint
+roles; IAM's default role quota (1000 per account) allows roughly 300 tenants.
 
 **Control-plane state.** Tenant state lives in a DynamoDB table that is
 independent of the cluster, so a cluster rebuild does not lose the tenant
@@ -227,14 +227,14 @@ exist in order to spot what should not.
 | Compute | EKS cluster, Karpenter node pools | namespace `otterworks-<id>`, `ResourceQuota`, `LimitRange`, `NetworkPolicy` |
 | Ingress | ingress-nginx + **one** NLB, wildcard TLS cert, external-dns | `Ingress` for `t-<id>` / `api-t-<id>` |
 | Database | one RDS instance, PgBouncer | database `otterworks_<id>` |
-| Object/NoSQL | S3 buckets, DynamoDB tables | key prefix `tenants/<id>/`, hash-key partition `<id>#…` |
+| Object/NoSQL | S3 buckets | key prefix `tenants/<id>/`, DynamoDB tables `otterworks-tenant-<id>-*`, IAM roles `otterworks-tenant-<id>-<svc>` |
 | Search/cache | — | in-cluster Redis + MeiliSearch (asleep when the tenant is) |
 | Control plane | DynamoDB control table, ops dashboard, reaper | `TENANT#<id>` item, branch mapping, TTL |
 
-The rule that keeps this honest: **a tenant may never cause an AWS resource to
-be created.** Everything a tenant needs either already exists (shared) or lives
-inside Kubernetes and dies with the namespace. That is what makes teardown
-total, and orphans impossible by construction rather than by cleanup.
+The exception to "everything is shared or in Kubernetes" is the tenant's IAM
+roles and DynamoDB tables, which AWS needs per tenant to enforce isolation.
+Teardown deletes them (and `tenants/<id>/`); if it can't, the id stays
+`draining` and the reaper retries.
 
 ## 6. Guardrails
 

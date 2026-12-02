@@ -132,9 +132,11 @@ function Row({ tenant, onChanged }: { tenant: Tenant; onChanged: () => void }) {
               <button className="btn-xs" disabled={busy !== null} onClick={() => act("checkin")}>
                 {busy === "checkin" ? "…" : "Check-in"}
               </button>
-              <button className="btn-xs" disabled={busy !== null} onClick={() => act("extend")}>
-                {busy === "extend" ? "…" : "Extend"}
-              </button>
+              {tenant.status !== "draining" && (
+                <button className="btn-xs" disabled={busy !== null} onClick={() => act("extend")}>
+                  {busy === "extend" ? "…" : "Extend"}
+                </button>
+              )}
               <button className="btn-xs" disabled={busy !== null} onClick={() => act("inject")}>
                 {busy === "inject" ? "…" : "Inject"}
               </button>

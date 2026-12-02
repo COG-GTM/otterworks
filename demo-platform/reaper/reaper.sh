@@ -19,9 +19,10 @@
 #                                                   (reuses drop_tenant_db)
 #        (c) tenant S3 object prefix in shared buckets
 #        (d) tenant DynamoDB items in shared app tables
-#        (e) legacy exact-match IRSA trust       -> via scripts/teardown-tenant.sh
-#                                                   (PRESERVES the shared
-#                                                    StringLike otterworks-* rule)
+#        (e) tenant IAM roles + DynamoDB tables,
+#            tenant IAM roles/DDB tables/objects -> via scripts/teardown-tenant.sh
+#                                                   (never touches the golden
+#                                                    namespace's trust)
 #        (f) tenant Route53 records (best effort; external-dns also GCs these)
 #        (g) delete TENANT#<id> + LOCK#<id> control items and append an AUDIT reap
 #   3. if sweep_orphans: independently list live namespaces / DBs / S3 prefixes /
@@ -84,6 +85,9 @@ gc_s3() {
   local sid="$1" bucket prefix
   for bucket in $(list_shared_buckets); do
     for prefix in "${S3_TENANT_ROOT}${sid}/" "${sid}/"; do
+      # The legacy bare "<sid>/" prefix must never be the shared tenant root
+      # (tenant id "tenants" would otherwise wipe every tenant's objects).
+      [ "${prefix}" = "${S3_TENANT_ROOT}" ] && continue
       aws s3 rm "s3://${bucket}/${prefix}" --recursive >/dev/null 2>&1 || true
     done
   done
@@ -159,22 +163,59 @@ EOF
 
 # Full idempotent GC for one tenant id. `reason` ends up in the AUDIT detail.
 gc_tenant() {
-  local id="$1" reason="${2:-expired}" sid ns db
+  local id="$1" reason="${2:-expired}" seen_exp="${3:-}" sid ns db
   sid="$(sanitize_id "${id}")"
   ns="$(tenant_namespace "${id}")"
   db="$(tenant_db_name "${id}")"
   log "reaping tenant '${id}' (${reason}) -> ns=${ns} db=${db}"
+  # Draining first, so an extend racing with this teardown is refused. For an
+  # expiry, the mark also checks the tenant wasn't renewed or made persistent
+  # since the scan; if it was, leave it alone.
+  local rec="${sid}" st=0
+  if [ -z "${seen_exp}" ]; then
+    # Orphan: hold the checkout lock (on the sanitized id a checkout would use)
+    # and re-confirm there is still no record, so a checkout that started after
+    # the sweep looked is never torn down.
+    ctl_acquire_lock "${sid}" || { log "  '${id}': checkout in progress; not reaping"; return 0; }
+    if ! ctl_tenant_absent "${id}" || ! ctl_tenant_absent "${sid}"; then
+      ctl_release_lock "${sid}"
+      log "  '${id}' was registered (or lookup failed) since the sweep; not reaping"
+      return 0
+    fi
+  fi
+  ctl_tenant_exists "${id}" || st=$?
+  if [ "${st}" -eq 2 ]; then
+    warn "  could not read the control record for '${id}'; not reaping this run"
+    return 0
+  elif [ "${st}" -eq 0 ]; then
+    rec="${id}"
+    if ! ctl_mark_draining "${id}" "${seen_exp}"; then
+      log "  tenant '${id}' changed since the expiry scan (renewed/persistent?); not reaping"
+      return 0
+    fi
+  fi
 
-  # (a) namespace, (b) RDS DB, (e) legacy IRSA trust — reuse the existing
-  # teardown script (it is safe when the namespace is already gone and preserves
-  # the shared otterworks-* StringLike trust).
-  "${REPO_ROOT}/scripts/teardown-tenant.sh" "${id}" \
-    || warn "  teardown-tenant.sh reported issues for ${id} (continuing GC)"
+  # (a) namespace, (b) RDS DB, (e) tenant IAM roles/tables — reuse the existing
+  # teardown script (it is safe when the namespace is already gone).
+  local rc=0
+  "${REPO_ROOT}/scripts/teardown-tenant.sh" "${id}" || rc=$?
+  [ "${rc}" -eq 0 ] || warn "  teardown-tenant.sh reported issues for ${id} (continuing GC)"
 
   gc_s3 "${sid}"          # (c)
   gc_ddb "${sid}"         # (d)
   gc_route53 "${sid}"     # (f)
+  # Tenant IAM roles/tables are only found again through this record, so keep
+  # it (and retry next run) if teardown could not delete them.
+  if [ "${rc}" -eq 3 ]; then
+    warn "  tenant '${id}': IAM roles/DynamoDB tables/S3 objects remain; keeping record (draining) for retry."
+    # Orphans have no record; keep the retry under the sanitized id, which is
+    # the id whose checkout would reuse these resources (and is refused now).
+    ctl_mark_draining "${rec}"
+    [ -n "${seen_exp}" ] || ctl_release_lock "${sid}"
+    return 0
+  fi
   ctl_delete_tenant "${id}"                       # (g)
+  [ -n "${seen_exp}" ] || ctl_release_lock "${sid}"
   ctl_audit "${id}" reap "reaped:${reason} ns=${ns} db=${db}"
   log "  tenant '${id}' reaped."
 }
@@ -189,7 +230,8 @@ list_shared_buckets() {
 }
 list_shared_ddb_tables() {
   aws dynamodb list-tables --region "${AWS_REGION}" --output json 2>/dev/null \
-    | jq -r --arg p "${SHARED_DDB_PREFIX}" '.TableNames[]? | select(startswith($p))'
+    | jq -r --arg p "${SHARED_DDB_PREFIX}" --arg t "${TENANT_RESOURCE_PREFIX}" \
+        '.TableNames[]? | select(startswith($p) and (startswith($t) | not))'
 }
 ddb_hash_key() {
   aws dynamodb describe-table --table-name "$1" --region "${AWS_REGION}" --output json 2>/dev/null \
@@ -235,7 +277,7 @@ reap_expired() {
     fi
     if [ "$(( exp + grace ))" -lt "${now}" ]; then
       count=$(( count + 1 ))
-      gc_tenant "${id}" "expired(expires_at=${exp}+grace=${grace}<now=${now})"
+      gc_tenant "${id}" "expired(expires_at=${exp}+grace=${grace}<now=${now})" "${exp}"
     else
       log "tenant '${id}' not yet expired (expires_at=${exp}, grace=${grace})"
     fi
@@ -255,7 +297,7 @@ sweep_orphan_namespaces() {
     case "${ns}" in otterworks-platform|otterworks-system|otterworks) continue ;; esac
     id="${ns#otterworks-}"
     [ -n "${id}" ] || continue
-    if ! ctl_tenant_exists "${id}"; then
+    if ctl_tenant_absent "${id}"; then
       warn "orphan namespace ${ns} (no TENANT# item) -> GC"
       gc_tenant "${id}" "orphan-namespace"
     fi
@@ -346,15 +388,22 @@ EOF
 sweep_orphan_s3() {
   local bucket p id
   for bucket in $(list_shared_buckets); do
-    for p in $(aws s3api list-objects-v2 --bucket "${bucket}" \
+    # Versions, not current objects: a prefix holding only noncurrent versions
+    # and delete markers is still the tenant's data.
+    for p in $(aws s3api list-object-versions --bucket "${bucket}" \
                  --prefix "${S3_TENANT_ROOT}" --delimiter "/" \
                  --query 'CommonPrefixes[].Prefix' --output text 2>/dev/null); do
       [ "${p}" = "None" ] && continue
       id="${p#"${S3_TENANT_ROOT}"}"; id="${id%/}"
       [ -n "${id}" ] || continue
-      if ! ctl_tenant_exists "${id}"; then
-        warn "orphan S3 prefix s3://${bucket}/${p} (no TENANT# item) -> GC"
-        aws s3 rm "s3://${bucket}/${p}" --recursive >/dev/null 2>&1 || true
+      # Hold the checkout lock while purging so a new checkout can't start
+      # writing under the prefix; re-check the record once it is held.
+      if ctl_tenant_absent "${id}" && ctl_acquire_lock "${id}"; then
+        if ctl_tenant_absent "${id}"; then
+          warn "orphan S3 prefix s3://${bucket}/${p} (no TENANT# item) -> GC"
+          purge_s3_prefix "${bucket}" "${p}" || warn "  failed to purge s3://${bucket}/${p}"
+        fi
+        ctl_release_lock "${id}"
       fi
     done
   done
@@ -373,7 +422,7 @@ sweep_orphan_ddb() {
                 | jq -r --arg hk "${hk}" '.Items[]?[$hk].S // empty' \
                 | grep '#' | sed 's/#.*//' | sort -u); do
       [ -n "${id}" ] || continue
-      if ! ctl_tenant_exists "${id}"; then
+      if ctl_tenant_absent "${id}"; then
         warn "orphan DDB partition '${id}' in ${table} (no TENANT# item) -> GC"
         gc_ddb_partition "${table}" "${id}"
       fi

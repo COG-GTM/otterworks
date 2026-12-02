@@ -21,6 +21,8 @@ spec:
         # container start: without this the ConfigMap changes and the running pod
         # keeps the old environment until someone restarts it by hand.
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        # The IRSA role ARN lives on the ServiceAccount, also only read at pod start.
+        checksum/serviceaccount: {{ include (print $.Template.BasePath "/serviceaccount.yaml") . | sha256sum }}
       labels:
         app.kubernetes.io/name: {{ .Chart.Name }}
         app.kubernetes.io/instance: {{ .Release.Name }}
