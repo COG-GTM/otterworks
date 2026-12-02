@@ -171,8 +171,12 @@ gc_tenant() {
   # Draining first, so an extend racing with this teardown is refused. For an
   # expiry, the mark also checks the tenant wasn't renewed or made persistent
   # since the scan; if it was, leave it alone.
-  local rec="${sid}"
-  if ctl_tenant_exists "${id}"; then
+  local rec="${sid}" st=0
+  ctl_tenant_exists "${id}" || st=$?
+  if [ "${st}" -eq 2 ]; then
+    warn "  could not read the control record for '${id}'; not reaping this run"
+    return 0
+  elif [ "${st}" -eq 0 ]; then
     rec="${id}"
     if ! ctl_mark_draining "${id}" "${seen_exp}"; then
       log "  tenant '${id}' changed since the expiry scan (renewed/persistent?); not reaping"
