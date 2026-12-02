@@ -8,7 +8,7 @@ import structlog
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.document import Comment, Document, DocumentVersion, Template
+from app.models.document import Comment, Document, DocumentVersion, Template, _utcnow
 from app.schemas.document import (
     CommentCreate,
     DocumentCreate,
@@ -81,6 +81,35 @@ class DocumentService:
             )
         )
         return result.scalar_one_or_none()
+
+    async def get_deleted(self, document_id: UUID) -> Document | None:
+        result = await self.db.execute(
+            select(Document).where(
+                Document.id == document_id, Document.is_deleted.is_(True)
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def list_trashed(
+        self,
+        owner_id: UUID,
+        page: int = 1,
+        size: int = 20,
+    ) -> tuple[list[Document], int]:
+        base = select(Document).where(
+            Document.owner_id == owner_id,
+            Document.is_deleted.is_(True),
+            Document.is_template.is_(False),
+        )
+        count_q = select(func.count()).select_from(base.subquery())
+        total = (await self.db.execute(count_q)).scalar_one()
+
+        query = base.order_by(
+            func.coalesce(Document.deleted_at, Document.updated_at).desc()
+        )
+        query = query.offset((page - 1) * size).limit(size)
+        result = await self.db.execute(query)
+        return list(result.scalars().all()), total
 
     async def list_documents(
         self,
@@ -194,10 +223,38 @@ class DocumentService:
         if not document:
             return False
         document.is_deleted = True
+        document.deleted_at = _utcnow()
         await self.db.commit()
 
         await event_publisher.publish(
             "document_deleted", {"id": document_id, "type": "document"}
+        )
+        return True
+
+    async def restore(self, document_id: UUID) -> Document | None:
+        document = await self.get_deleted(document_id)
+        if not document:
+            return None
+        document.is_deleted = False
+        document.deleted_at = None
+        await self.db.commit()
+        await self.db.refresh(document)
+
+        await event_publisher.publish(
+            "document_restored",
+            _document_index_payload(document),
+        )
+        return document
+
+    async def purge(self, document_id: UUID) -> bool:
+        document = await self.get_deleted(document_id)
+        if not document:
+            return False
+        await self.db.delete(document)
+        await self.db.commit()
+
+        await event_publisher.publish(
+            "document_purged", {"id": document_id, "type": "document"}
         )
         return True
 
