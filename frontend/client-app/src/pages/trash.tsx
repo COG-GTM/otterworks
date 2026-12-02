@@ -60,6 +60,7 @@ function TrashContent() {
     onSuccess: (_data, entry) => {
       queryClient.invalidateQueries({ queryKey: ["files"] });
       queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["starred"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
       toast.success(entry.kind === "document" ? "Document restored" : "File restored");
@@ -78,6 +79,7 @@ function TrashContent() {
     onSuccess: (_data, entry) => {
       queryClient.invalidateQueries({ queryKey: ["files"] });
       queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["starred"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
       toast.success(
@@ -133,13 +135,16 @@ function TrashContent() {
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["files"] });
-      queryClient.invalidateQueries({ queryKey: ["documents"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
       toast.success("Trash emptied");
     },
     onError: () => toast.error("Failed to empty trash"),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["files"] });
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["starred"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
+    },
   });
 
   return (
@@ -154,7 +159,11 @@ function TrashContent() {
         {items.length > 0 && (
           <button
             onClick={() => setShowEmptyTrashConfirm(true)}
-            disabled={emptyTrashMutation.isPending}
+            disabled={
+              emptyTrashMutation.isPending ||
+              filesQuery.isError ||
+              documentsQuery.isError
+            }
             className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition disabled:opacity-50"
           >
             <Trash2 size={16} />
