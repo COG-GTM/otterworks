@@ -200,7 +200,8 @@ list_shared_buckets() {
 }
 list_shared_ddb_tables() {
   aws dynamodb list-tables --region "${AWS_REGION}" --output json 2>/dev/null \
-    | jq -r --arg p "${SHARED_DDB_PREFIX}" '.TableNames[]? | select(startswith($p))'
+    | jq -r --arg p "${SHARED_DDB_PREFIX}" --arg t "${TENANT_RESOURCE_PREFIX}" \
+        '.TableNames[]? | select(startswith($p) and (startswith($t) | not))'
 }
 ddb_hash_key() {
   aws dynamodb describe-table --table-name "$1" --region "${AWS_REGION}" --output json 2>/dev/null \
