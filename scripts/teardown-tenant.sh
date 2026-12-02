@@ -12,7 +12,7 @@
 #      trust is Terraform-managed; applying it drops subs older deploys added.
 #
 # Usage:
-#   ./scripts/teardown-tenant.sh <ATTENDEE_ID> [--keep-db] [--keep-trust]
+#   ./scripts/teardown-tenant.sh <ATTENDEE_ID> [--keep-db]
 #
 # Required env: AWS creds (exported). DB_PASSWORD needed only to drop the DB.
 # ------------------------------------------------------------------------------
@@ -25,16 +25,14 @@ source "${SCRIPT_DIR}/lib/tenant-common.sh"
 
 ATTENDEE_ID=""
 KEEP_DB=false
-KEEP_TRUST=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep-db)    KEEP_DB=true; shift ;;
-    --keep-trust) KEEP_TRUST=true; shift ;;
     -*)           err "Unknown flag: $1"; exit 1 ;;
     *)            if [ -z "${ATTENDEE_ID}" ]; then ATTENDEE_ID="$1"; else err "Unexpected arg: $1"; exit 1; fi; shift ;;
   esac
 done
-[ -n "${ATTENDEE_ID}" ] || { err "Usage: $0 <ATTENDEE_ID> [--keep-db] [--keep-trust]"; exit 1; }
+[ -n "${ATTENDEE_ID}" ] || { err "Usage: $0 <ATTENDEE_ID> [--keep-db]"; exit 1; }
 
 require_bins aws kubectl jq
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
@@ -76,11 +74,9 @@ elif [ "${KEEP_DB}" = false ]; then
 fi
 
 # --- Step 3: delete the tenant's own IAM roles, DynamoDB tables and S3 objects ---
-if [ "${KEEP_TRUST}" = false ]; then
-  log "Deleting tenant IAM roles and DynamoDB tables..."
-  [ -n "${DDB_FILE_META:-}" ] || load_infra_outputs
-  delete_tenant_aws "${ATTENDEE_ID}" || TENANT_AWS_LEFT=true
-fi
+log "Deleting tenant IAM roles, DynamoDB tables and S3 objects..."
+[ -n "${DDB_FILE_META:-}" ] || load_infra_outputs
+delete_tenant_aws "${ATTENDEE_ID}" || TENANT_AWS_LEFT=true
 
 # Exit 3: tenant AWS data remains. The runner/reaper keep the id "draining" (not
 # re-checkout-able) and the reaper retries.
