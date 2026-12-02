@@ -134,9 +134,8 @@ Deploying tenant `<ID>` (namespace `otterworks-<ID>`) creates, **per tenant**:
 - **Tier A (default)** — logical isolation using the app's existing config knobs: per-tenant
   RDS database, Redis/MeiliSearch instances, and S3 key / DynamoDB owner prefixes on the
   shared buckets/tables. Cheap and instant; good enough for almost every demo.
-- **Tier B** — physical isolation (on-demand per-tenant RDS schema + DynamoDB tables +
-  scoped IRSA). Implement per `deploy-tenant.sh --tier B` where feasible; otherwise the
-  limitation is documented in the plan doc.
+- **Tier B** — per-tenant RDS schema. Per-tenant DynamoDB tables and scoped IRSA roles
+  are no longer optional: every tenant gets them (see above).
 
 ### Ingress / URL model
 
@@ -180,7 +179,7 @@ section of the runbook.
 - Tenants are TTL-labeled (`deploy-tenant.sh <ID> --ttl 8h`). The platform reaper
   (`demo-platform/reaper/reaper.sh`, scheduled from the ops dashboard) does the **full**
   teardown of an expired tenant: namespace, the `otterworks_<ID>` database, its S3 prefix
-  and DynamoDB partitions, IRSA trust and DNS records. `scripts/teardown-tenant.sh <ID>`
+  and DynamoDB partitions, tenant IAM roles/tables and DNS records. `scripts/teardown-tenant.sh <ID>`
   does the same thing on demand for a single tenant.
 - Idle cost control: tenants that take no ingress traffic for an hour are scaled to zero
   automatically (`demo-platform/reaper/idle-suspend.sh`); the dashboard wakes them on

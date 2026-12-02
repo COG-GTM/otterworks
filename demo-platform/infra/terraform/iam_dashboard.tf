@@ -201,19 +201,12 @@ data "aws_iam_policy_document" "dashboard" {
     }
   }
 
-  # Teardown strips legacy per-tenant subs from the shared per-service roles'
-  # trust policies (older deploys added them).
-  statement {
-    sid       = "TenantIrsaTrust"
-    effect    = "Allow"
-    actions   = ["iam:GetRole", "iam:UpdateAssumeRolePolicy"]
-    resources = ["arn:aws:iam::${local.account_id}:role/otterworks-*"]
-  }
-
   # deploy-tenant.sh gives each tenant its own per-service roles
   # (otterworks-tenant-<id>-<svc>). They can only be created, and given inline
   # policies, with the tenant permissions boundary attached, so the runner
-  # cannot mint a tenant role that reaches shared data.
+  # cannot mint a tenant role that reaches shared data. The runner gets no
+  # trust-policy access to the shared per-service roles: only Terraform edits
+  # those, so no deploy script (or tenant branch) can re-add tenant trust.
   statement {
     sid       = "TenantRoleCreate"
     effect    = "Allow"
@@ -229,7 +222,7 @@ data "aws_iam_policy_document" "dashboard" {
     sid    = "TenantRoleManage"
     effect = "Allow"
     actions = [
-      "iam:GetRole", "iam:TagRole", "iam:ListRolePolicies",
+      "iam:GetRole", "iam:TagRole", "iam:ListRolePolicies", "iam:UpdateAssumeRolePolicy",
       "iam:DeleteRolePolicy", "iam:DeleteRole",
     ]
     resources = ["arn:aws:iam::${local.account_id}:role/otterworks-tenant-*"]

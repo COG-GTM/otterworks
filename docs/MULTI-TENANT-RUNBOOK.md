@@ -15,7 +15,7 @@ cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 |---|---|
 | `scripts/tenant-platform-baseline.sh` | **Run once.** Installs the SHARED ingress-nginx (one NLB) and the namespace TTL reaper CronJob. |
 | `scripts/deploy-tenant.sh <ID> [--tier A\|B] [--image-tag TAG] [--ttl 8h] [--host-suffix DOMAIN]` | Deploy/redeploy one tenant. |
-| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-trust]` | Delete one tenant (namespace + per-tenant DB + IRSA trust). |
+| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-trust]` | Delete one tenant (namespace + per-tenant DB + tenant IAM roles, DynamoDB tables and `tenants/<ID>/` objects). |
 | `scripts/inject-bug.sh <ID> <list\|reset\|scenario>` | Inject/clear a per-tenant bug (chaos flag / config / image). |
 | `scripts/tenant-scale.sh <ID> <up\|down>` | Scale a tenant's compute to zero (or back) between sessions. |
 | `scripts/bug-catalog.yaml` | The demo-scenario → variant registry. |
@@ -68,7 +68,7 @@ through the one shared ingress/NLB.
 | Search | **per-tenant in-cluster MeiliSearch** |
 | Relational data | **per-tenant RDS database** `otterworks_<ID>` on the shared instance (auth-service Flyway + document-service `create_all` self-provision the schema on boot) |
 | Object storage | shared `otterworks-files-dev` bucket (objects keyed by UUID); listing is driven by the per-tenant DB / DynamoDB, so no cross-tenant listing |
-| DynamoDB / S3 access | shared per-service **IRSA roles**; `deploy-tenant.sh` extends each role's trust policy to the tenant namespace's service accounts (dev-reuse model; the Terraform `modules/irsa` change makes this the reproducible default) |
+| DynamoDB / S3 access | per-tenant **IRSA roles** `otterworks-tenant-<ID>-<svc>` created by `deploy-tenant.sh` (exact trust on `otterworks-<ID>:<svc>`), limited to `tenants/<ID>/` and the tenant's own `otterworks-tenant-<ID>-*` tables. Needs `demo-platform/infra/terraform` applied (permissions boundary + runner permissions). |
 
 **Tier A (default, implemented):** shared physical stores, isolated logically as
 above. AWS data is isolated by IAM, not just by key choice: the shared
@@ -110,7 +110,7 @@ mid-demo is the same lever scoped to the one namespace (seconds).
 ## Teardown
 
 ```bash
-./scripts/teardown-tenant.sh a01     # drops ns + per-tenant DB + IRSA trust subs
+./scripts/teardown-tenant.sh a01     # drops ns + per-tenant DB + tenant roles/tables/objects
 ```
 
 ## Verified live (2026-07-13, cluster `otterworks-dev`)

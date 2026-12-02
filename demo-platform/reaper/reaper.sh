@@ -20,7 +20,7 @@
 #        (c) tenant S3 object prefix in shared buckets
 #        (d) tenant DynamoDB items in shared app tables
 #        (e) tenant IAM roles + DynamoDB tables,
-#            legacy exact-match IRSA trust       -> via scripts/teardown-tenant.sh
+#            tenant IAM roles/DDB tables/objects -> via scripts/teardown-tenant.sh
 #                                                   (never touches the golden
 #                                                    namespace's trust)
 #        (f) tenant Route53 records (best effort; external-dns also GCs these)
@@ -169,9 +169,8 @@ gc_tenant() {
   db="$(tenant_db_name "${id}")"
   log "reaping tenant '${id}' (${reason}) -> ns=${ns} db=${db}"
 
-  # (a) namespace, (b) RDS DB, (e) legacy IRSA trust — reuse the existing
-  # teardown script (it is safe when the namespace is already gone and preserves
-  # the shared otterworks-* StringLike trust).
+  # (a) namespace, (b) RDS DB, (e) tenant IAM roles/tables — reuse the existing
+  # teardown script (it is safe when the namespace is already gone).
   local rc=0
   "${REPO_ROOT}/scripts/teardown-tenant.sh" "${id}" || rc=$?
   [ "${rc}" -eq 0 ] || warn "  teardown-tenant.sh reported issues for ${id} (continuing GC)"
