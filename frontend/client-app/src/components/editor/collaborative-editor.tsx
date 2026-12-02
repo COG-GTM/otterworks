@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { Capacitor } from "@capacitor/core";
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEditor, EditorContent, type EditorEvents } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
@@ -30,6 +30,7 @@ interface CollaborativeEditorProps {
   documentId: string;
   initialContent?: string;
   onUpdate?: (content: string) => void;
+  onTextChange?: (text: string) => void;
 }
 
 // Web builds use a secure WebSocket (wss) whenever the page itself is served
@@ -49,7 +50,12 @@ const COLLAB_WS_URL =
     ? `${NATIVE_WS_SCHEME}://${NATIVE_WS_HOST}:8085`
     : `${WEB_WS_SCHEME}://localhost:8085`);
 
-export function CollaborativeEditor({ documentId, initialContent, onUpdate }: CollaborativeEditorProps) {
+export function CollaborativeEditor({
+  documentId,
+  initialContent,
+  onUpdate,
+  onTextChange,
+}: CollaborativeEditorProps) {
   const { user } = useAuthStore();
   const [ydoc] = useState(() => new Y.Doc());
   const [provider, setProvider] = useState<WebsocketProvider | null>(null);
@@ -126,6 +132,20 @@ export function CollaborativeEditor({ documentId, initialContent, onUpdate }: Co
     },
     [provider]
   );
+
+  // Report plain text on every document change, including remote collab edits and injected saved content
+  useEffect(() => {
+    if (!editor || !onTextChange) return;
+    const reportText = () => onTextChange(editor.getText({ blockSeparator: "\n" }));
+    const onTransaction = ({ transaction }: EditorEvents["transaction"]) => {
+      if (transaction.docChanged) reportText();
+    };
+    reportText();
+    editor.on("transaction", onTransaction);
+    return () => {
+      editor.off("transaction", onTransaction);
+    };
+  }, [editor, onTextChange]);
 
   // Load saved content from the API when the editor is ready and the Yjs doc is empty
   useEffect(() => {
