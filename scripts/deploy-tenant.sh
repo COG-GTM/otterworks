@@ -203,15 +203,15 @@ YAML
 ensure_tenant_aws() {
   set_tenant_aws_names "${ATTENDEE_ID}"
   local oidc_host; oidc_host="$(cluster_oidc_host)"
-  [ -n "${oidc_host}" ] || { warn "OIDC provider URL unavailable; tenant pods in ${NS} get no AWS role"; return 0; }
+  [ -n "${oidc_host}" ] || { err "OIDC provider URL unavailable; cannot create tenant roles for ${NS}"; return 1; }
   local boundary="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${TENANT_ROLE_BOUNDARY_NAME}"
-  local pair src dst
+  local pair src dst failed=0
   for pair in "${DDB_FILE_META}:${T_DDB_FILE_META}" "${DDB_FOLDERS}:${T_DDB_FOLDERS}" \
               "${DDB_VERSIONS}:${T_DDB_VERSIONS}" "${DDB_SHARES}:${T_DDB_SHARES}" \
               "${DDB_NOTIF}:${T_DDB_NOTIF}" "${DDB_AUDIT}:${T_DDB_AUDIT}"; do
     src="${pair%%:*}"; dst="${pair#*:}"
     [ -n "${src}" ] || continue
-    clone_table_schema "${src}" "${dst}" "${ATTENDEE_ID}" || warn "  failed to create DynamoDB table ${dst}"
+    clone_table_schema "${src}" "${dst}" "${ATTENDEE_ID}" || { err "  failed to create DynamoDB table ${dst}"; failed=1; }
   done
   local svc role trust policy arn
   for svc in ${TENANT_AWS_SERVICES}; do
@@ -220,24 +220,27 @@ ensure_tenant_aws() {
     policy="$(tenant_data_policy "${AWS_ACCOUNT_ID}" "${svc}")"
     if aws iam get-role --role-name "${role}" >/dev/null 2>&1; then
       aws iam update-assume-role-policy --role-name "${role}" --policy-document "${trust}" >/dev/null \
-        || { warn "  failed to update trust for ${role}"; continue; }
+        || { err "  failed to update trust for ${role}"; failed=1; continue; }
     else
       aws iam create-role --role-name "${role}" --assume-role-policy-document "${trust}" \
         --permissions-boundary "${boundary}" \
         --tags "Key=otterworks:tenant,Value=${ATTENDEE_ID}" >/dev/null \
-        || { warn "  failed to create ${role}; ${svc} gets no AWS role"; continue; }
+        || { err "  failed to create ${role}"; failed=1; continue; }
     fi
     aws iam put-role-policy --role-name "${role}" --policy-name "${TENANT_ROLE_POLICY_NAME}" \
       --policy-document "${policy}" >/dev/null \
-      || { warn "  failed to set policy on ${role}; ${svc} gets no AWS role"; continue; }
+      || { err "  failed to set policy on ${role}"; failed=1; continue; }
     arn="arn:aws:iam::${AWS_ACCOUNT_ID}:role/${role}"
     # shellcheck disable=SC2034  # read by build_helm_args (lib/tenant-common.sh)
     TENANT_ROLE_ARNS[${svc}]="${arn}"
     log "  ${svc}: ${role} (trusts ${NS}:${svc} only)"
   done
+  return "${failed}"
 }
 log "Creating tenant-scoped IAM roles and DynamoDB tables..."
-ensure_tenant_aws
+# Never deploy a tenant whose AWS identity or tables are incomplete: it would
+# be marked active with broken storage. Fail and let the operator retry.
+ensure_tenant_aws || { err "tenant IAM roles/DynamoDB tables could not be set up for ${ATTENDEE_ID}"; exit 1; }
 
 # ---------- Per-tenant RDS database (Postgres data isolation) ----------
 create_tenant_database() {
