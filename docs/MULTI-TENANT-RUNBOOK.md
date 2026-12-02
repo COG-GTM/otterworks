@@ -15,7 +15,7 @@ cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 |---|---|
 | `scripts/tenant-platform-baseline.sh` | **Run once.** Installs the SHARED ingress-nginx (one NLB) and the namespace TTL reaper CronJob. |
 | `scripts/deploy-tenant.sh <ID> [--tier A\|B] [--image-tag TAG] [--ttl 8h] [--host-suffix DOMAIN]` | Deploy/redeploy one tenant. |
-| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-trust]` | Delete one tenant (namespace + per-tenant DB + tenant IAM roles, DynamoDB tables and `tenants/<ID>/` objects). |
+| `scripts/teardown-tenant.sh <ID> [--keep-db]` | Delete one tenant (namespace + per-tenant DB + tenant IAM roles, DynamoDB tables and `tenants/<ID>/` objects). |
 | `scripts/inject-bug.sh <ID> <list\|reset\|scenario>` | Inject/clear a per-tenant bug (chaos flag / config / image). |
 | `scripts/tenant-scale.sh <ID> <up\|down>` | Scale a tenant's compute to zero (or back) between sessions. |
 | `scripts/bug-catalog.yaml` | The demo-scenario → variant registry. |
