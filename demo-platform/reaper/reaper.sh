@@ -172,12 +172,19 @@ gc_tenant() {
   # (a) namespace, (b) RDS DB, (e) legacy IRSA trust — reuse the existing
   # teardown script (it is safe when the namespace is already gone and preserves
   # the shared otterworks-* StringLike trust).
-  "${REPO_ROOT}/scripts/teardown-tenant.sh" "${id}" \
-    || warn "  teardown-tenant.sh reported issues for ${id} (continuing GC)"
+  local rc=0
+  "${REPO_ROOT}/scripts/teardown-tenant.sh" "${id}" || rc=$?
+  [ "${rc}" -eq 0 ] || warn "  teardown-tenant.sh reported issues for ${id} (continuing GC)"
 
   gc_s3 "${sid}"          # (c)
   gc_ddb "${sid}"         # (d)
   gc_route53 "${sid}"     # (f)
+  # Tenant IAM roles/tables are only found again through this record, so keep
+  # it (and retry next run) if teardown could not delete them.
+  if [ "${rc}" -eq 3 ]; then
+    warn "  tenant '${id}': IAM roles/DynamoDB tables remain; keeping record for retry."
+    return 0
+  fi
   ctl_delete_tenant "${id}"                       # (g)
   ctl_audit "${id}" reap "reaped:${reason} ns=${ns} db=${db}"
   log "  tenant '${id}' reaped."

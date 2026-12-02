@@ -318,8 +318,10 @@ clone_table_schema() {
 }
 
 # Delete a tenant's IAM roles and DynamoDB tables (teardown / reaper).
+# Returns non-zero if any tenant role or table could not be deleted, so the
+# caller can keep the tenant record and retry later.
 delete_tenant_aws() {
-  local id="$1" svc role pol t
+  local id="$1" svc role pol t rc=0
   for svc in ${TENANT_AWS_SERVICES}; do
     role="$(tenant_role_name "${id}" "${svc}")"
     aws iam get-role --role-name "${role}" >/dev/null 2>&1 || continue
@@ -329,7 +331,7 @@ delete_tenant_aws() {
     if aws iam delete-role --role-name "${role}" >/dev/null 2>&1; then
       log "  deleted IAM role ${role}"
     else
-      warn "  failed to delete IAM role ${role}"
+      warn "  failed to delete IAM role ${role}"; rc=1
     fi
   done
   for t in "${DDB_FILE_META}" "${DDB_FOLDERS}" "${DDB_VERSIONS}" "${DDB_SHARES}" "${DDB_NOTIF}" "${DDB_AUDIT}"; do
@@ -339,9 +341,10 @@ delete_tenant_aws() {
     if aws dynamodb delete-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1; then
       log "  deleted DynamoDB table ${t}"
     else
-      warn "  failed to delete DynamoDB table ${t}"
+      warn "  failed to delete DynamoDB table ${t}"; rc=1
     fi
   done
+  return "${rc}"
 }
 
 # Turn a per-tenant DB name (otterworks_a01) into an RFC-1123 fragment usable in

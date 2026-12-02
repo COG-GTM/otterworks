@@ -118,7 +118,12 @@ if [ "${KEEP_TRUST}" = false ]; then
   remove_irsa_trust
   log "Deleting tenant IAM roles and DynamoDB tables..."
   [ -n "${DDB_FILE_META:-}" ] || load_infra_outputs
-  delete_tenant_aws "${ATTENDEE_ID}"
+  delete_tenant_aws "${ATTENDEE_ID}" || TENANT_AWS_LEFT=true
 fi
 
+# Exit 3 tells the reaper to keep the tenant record and retry next run.
+if [ "${TENANT_AWS_LEFT:-false}" = true ]; then
+  err "Tenant ${ATTENDEE_ID}: some IAM roles or DynamoDB tables could not be deleted; re-run teardown."
+  exit 3
+fi
 log "Teardown complete for tenant ${ATTENDEE_ID} (namespace ${NS})."
