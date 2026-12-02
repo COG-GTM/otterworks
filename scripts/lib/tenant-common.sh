@@ -196,14 +196,15 @@ TENANT_ROLE_POLICY_NAME="tenant-data"
 declare -A TENANT_ROLE_ARNS=()
 
 tenant_s3_prefix() { printf '%s%s/' "${TENANT_S3_ROOT}" "$(sanitize_id "$1")"; }
-# IAM role names cap at 64 chars; long ids keep a readable stem plus a hash of
-# the full id so the name stays unique.
+# IAM role names cap at 64 chars; long ids use a short stem plus a 64-bit hash
+# of the full id. The "." separator never appears in a sanitized id, so a short
+# id can never produce the same name as a long one (which would let one tenant
+# rewrite the other's role).
 tenant_role_name() {
   local sid name; sid="$(sanitize_id "$1")"
   name="${TENANT_RESOURCE_PREFIX}${sid}-$2"
   if [ "${#name}" -gt 64 ]; then
-    local stem="${sid:0:16}"
-    name="${TENANT_RESOURCE_PREFIX}${stem%-}-$(printf '%s' "${sid}" | sha256sum | cut -c1-8)-$2"
+    name="${TENANT_RESOURCE_PREFIX}${sid:0:8}.$(printf '%s' "${sid}" | sha256sum | cut -c1-16)-$2"
   fi
   printf '%s' "${name}"
 }
