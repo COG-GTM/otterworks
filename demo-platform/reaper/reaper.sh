@@ -19,9 +19,10 @@
 #                                                   (reuses drop_tenant_db)
 #        (c) tenant S3 object prefix in shared buckets
 #        (d) tenant DynamoDB items in shared app tables
-#        (e) legacy exact-match IRSA trust       -> via scripts/teardown-tenant.sh
-#                                                   (PRESERVES the shared
-#                                                    StringLike otterworks-* rule)
+#        (e) tenant IAM roles + DynamoDB tables,
+#            legacy exact-match IRSA trust       -> via scripts/teardown-tenant.sh
+#                                                   (never touches the golden
+#                                                    namespace's trust)
 #        (f) tenant Route53 records (best effort; external-dns also GCs these)
 #        (g) delete TENANT#<id> + LOCK#<id> control items and append an AUDIT reap
 #   3. if sweep_orphans: independently list live namespaces / DBs / S3 prefixes /

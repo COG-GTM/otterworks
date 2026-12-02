@@ -13,7 +13,9 @@
 #       * per-tenant in-cluster Redis      -> isolates chaos flags / sessions / collab
 #       * per-tenant in-cluster MeiliSearch-> isolates search indexes
 #       * per-tenant RDS database          -> isolates all Postgres-backed services
-#       * shared S3 bucket / DynamoDB tables (dev) reused via shared IRSA roles
+#       * per-tenant IAM role per AWS-using service (exact IRSA trust), scoped
+#         to the tenant's own S3 prefix and its own DynamoDB tables; the shared
+#         per-service roles trust only the golden namespace
 #   - frontends go on the SHARED ingress (ClusterIP), not one ELB per tenant
 # ------------------------------------------------------------------------------
 
@@ -177,6 +179,154 @@ resolve_db_endpoint() {
 
 irsa_arn() { echo "${IRSA_JSON:-{}}" | jq -r --arg s "$1" '.[$s] // empty' 2>/dev/null; }
 
+# ---------- Per-tenant AWS isolation ----------
+# The shared per-service IRSA roles (infrastructure/terraform) can read and
+# write the whole shared bucket/tables, and trust ONLY the golden namespace.
+# Tenant pods run branch code, so each tenant gets its own role per AWS-using
+# service: trust is an exact StringEquals on otterworks-<id>:<svc>, objects are
+# limited to tenants/<id>/ in the shared buckets, and DynamoDB is limited to the
+# tenant's own tables (cloned from the shared schemas). Every tenant role
+# carries the TENANT_ROLE_BOUNDARY permissions boundary, so even a bad inline
+# policy cannot reach the shared tables or another account resource.
+TENANT_AWS_SERVICES="file-service notification-service audit-service"
+TENANT_RESOURCE_PREFIX="otterworks-tenant-"
+TENANT_S3_ROOT="tenants/"
+TENANT_ROLE_BOUNDARY_NAME="otterworks-tenant-boundary"
+TENANT_ROLE_POLICY_NAME="tenant-data"
+declare -A TENANT_ROLE_ARNS=()
+
+tenant_s3_prefix() { printf '%s%s/' "${TENANT_S3_ROOT}" "$(sanitize_id "$1")"; }
+tenant_role_name() { printf '%s%s-%s' "${TENANT_RESOURCE_PREFIX}" "$(sanitize_id "$1")" "$2"; }
+# <shared table> -> the tenant's copy, e.g. otterworks-file-metadata-dev ->
+# otterworks-tenant-alice-file-metadata-dev.
+tenant_table_name() { printf '%s%s-%s' "${TENANT_RESOURCE_PREFIX}" "$(sanitize_id "$1")" "${2#otterworks-}"; }
+
+# Sets T_DDB_* (tenant table names) and T_S3_KEY_PREFIX. Needs load_infra_outputs.
+set_tenant_aws_names() {
+  local id="$1"
+  T_S3_KEY_PREFIX="$(tenant_s3_prefix "${id}")"
+  T_DDB_FILE_META="$(tenant_table_name "${id}" "${DDB_FILE_META}")"
+  T_DDB_FOLDERS="$(tenant_table_name "${id}" "${DDB_FOLDERS}")"
+  T_DDB_VERSIONS="$(tenant_table_name "${id}" "${DDB_VERSIONS}")"
+  T_DDB_SHARES="$(tenant_table_name "${id}" "${DDB_SHARES}")"
+  T_DDB_NOTIF="$(tenant_table_name "${id}" "${DDB_NOTIF}")"
+  T_DDB_AUDIT="$(tenant_table_name "${id}" "${DDB_AUDIT}")"
+}
+
+# Prints the cluster OIDC issuer host (no scheme), or nothing.
+cluster_oidc_host() {
+  local url; url="$(terraform -chdir="${REPO_ROOT}/platform/terraform" output -raw oidc_provider_url 2>/dev/null || echo "")"
+  if [ -z "${url}" ]; then
+    url="$(aws eks describe-cluster --name "${EKS_CLUSTER}" --region "${AWS_REGION}" \
+      --query 'cluster.identity.oidc.issuer' --output text 2>/dev/null || echo "")"
+  fi
+  [ "${url}" = "None" ] && url=""
+  printf '%s' "${url#https://}"
+}
+
+# Trust policy: only <namespace>:<service> on this cluster's OIDC provider.
+tenant_trust_policy() {
+  local account="$1" oidc_host="$2" ns="$3" svc="$4"
+  jq -n --arg p "arn:aws:iam::${account}:oidc-provider/${oidc_host}" --arg h "${oidc_host}" \
+    --arg sub "system:serviceaccount:${ns}:${svc}" '{
+    Version: "2012-10-17",
+    Statement: [{
+      Effect: "Allow",
+      Principal: { Federated: $p },
+      Action: "sts:AssumeRoleWithWebIdentity",
+      Condition: { StringEquals: { ($h + ":sub"): $sub, ($h + ":aud"): "sts.amazonaws.com" } }
+    }]
+  }'
+}
+
+# Inline data policy for a tenant service role. Args: <account> <service>.
+# Uses T_S3_KEY_PREFIX / T_DDB_* (set_tenant_aws_names) and S3_*_BUCKET.
+tenant_data_policy() {
+  local account="$1" svc="$2" tbl="arn:aws:dynamodb:${AWS_REGION}:${1}:table/"
+  case "${svc}" in
+    file-service)
+      jq -n --arg b "arn:aws:s3:::${S3_FILE_BUCKET}" --arg pfx "${T_S3_KEY_PREFIX}" --arg t "${tbl}" \
+        --argjson tables "$(printf '%s\n' "${T_DDB_FILE_META}" "${T_DDB_FOLDERS}" "${T_DDB_VERSIONS}" "${T_DDB_SHARES}" | jq -R . | jq -s .)" '{
+        Version: "2012-10-17",
+        Statement: [
+          { Sid: "TenantObjects", Effect: "Allow",
+            Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+            Resource: ($b + "/" + $pfx + "*") },
+          { Sid: "TenantList", Effect: "Allow", Action: "s3:ListBucket", Resource: $b,
+            Condition: { StringLike: { "s3:prefix": [($pfx + "*")] } } },
+          { Sid: "TenantTables", Effect: "Allow",
+            Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem",
+                     "dynamodb:DeleteItem", "dynamodb:Query", "dynamodb:Scan"],
+            Resource: [ $tables[] | ($t + .), ($t + . + "/index/*") ] }
+        ]
+      }' ;;
+    notification-service)
+      jq -n --arg r "${tbl}${T_DDB_NOTIF}" '{
+        Version: "2012-10-17",
+        Statement: [
+          { Sid: "TenantTables", Effect: "Allow",
+            Action: ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem",
+                     "dynamodb:DeleteItem", "dynamodb:Query"],
+            Resource: [$r, ($r + "/index/*")] }
+        ]
+      }' ;;
+    audit-service)
+      jq -n --arg r "${tbl}${T_DDB_AUDIT}" --arg b "arn:aws:s3:::${S3_AUDIT_BUCKET}" --arg pfx "${T_S3_KEY_PREFIX}" '{
+        Version: "2012-10-17",
+        Statement: [
+          { Sid: "TenantTables", Effect: "Allow",
+            Action: ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query",
+                     "dynamodb:Scan", "dynamodb:BatchWriteItem"],
+            Resource: [$r, ($r + "/index/*")] },
+          { Sid: "TenantArchive", Effect: "Allow", Action: "s3:PutObject",
+            Resource: ($b + "/" + $pfx + "*") }
+        ]
+      }' ;;
+    *) return 1 ;;
+  esac
+}
+
+# Create <dst> with the key schema and indexes of the shared table <src>.
+# Args: <src> <dst> <tenant id>. No-op if <dst> exists.
+clone_table_schema() {
+  local src="$1" dst="$2" id="$3" spec
+  aws dynamodb describe-table --table-name "${dst}" --region "${AWS_REGION}" >/dev/null 2>&1 && return 0
+  spec="$(aws dynamodb describe-table --table-name "${src}" --region "${AWS_REGION}" --output json \
+    | jq --arg n "${dst}" --arg id "${id}" '.Table
+      | { TableName: $n, BillingMode: "PAY_PER_REQUEST",
+          AttributeDefinitions, KeySchema,
+          Tags: [{ Key: "otterworks:tenant", Value: $id }] }
+        + (if ((.GlobalSecondaryIndexes // []) | length) > 0
+           then { GlobalSecondaryIndexes: [.GlobalSecondaryIndexes[] | { IndexName, KeySchema, Projection }] }
+           else {} end)
+        + (if ((.LocalSecondaryIndexes // []) | length) > 0
+           then { LocalSecondaryIndexes: [.LocalSecondaryIndexes[] | { IndexName, KeySchema, Projection }] }
+           else {} end)')" || return 1
+  aws dynamodb create-table --region "${AWS_REGION}" --cli-input-json "${spec}" >/dev/null || return 1
+  aws dynamodb wait table-exists --table-name "${dst}" --region "${AWS_REGION}"
+}
+
+# Delete a tenant's IAM roles and DynamoDB tables (teardown / reaper).
+delete_tenant_aws() {
+  local id="$1" svc role pol t
+  for svc in ${TENANT_AWS_SERVICES}; do
+    role="$(tenant_role_name "${id}" "${svc}")"
+    aws iam get-role --role-name "${role}" >/dev/null 2>&1 || continue
+    for pol in $(aws iam list-role-policies --role-name "${role}" --query 'PolicyNames[]' --output text 2>/dev/null); do
+      aws iam delete-role-policy --role-name "${role}" --policy-name "${pol}" >/dev/null 2>&1 || true
+    done
+    aws iam delete-role --role-name "${role}" >/dev/null 2>&1 \
+      && log "  deleted IAM role ${role}" || warn "  failed to delete IAM role ${role}"
+  done
+  for t in "${DDB_FILE_META}" "${DDB_FOLDERS}" "${DDB_VERSIONS}" "${DDB_SHARES}" "${DDB_NOTIF}" "${DDB_AUDIT}"; do
+    [ -n "${t}" ] || continue
+    t="$(tenant_table_name "${id}" "${t}")"
+    aws dynamodb describe-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1 || continue
+    aws dynamodb delete-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1 \
+      && log "  deleted DynamoDB table ${t}" || warn "  failed to delete DynamoDB table ${t}"
+  done
+}
+
 # Turn a per-tenant DB name (otterworks_a01) into an RFC-1123 fragment usable in
 # Kubernetes resource names (otterworks-a01) so per-tenant Jobs/Secrets are named
 # uniquely and concurrent teardowns don't collide on a shared resource name.
@@ -259,7 +409,8 @@ urlencode()  { jq -rn --arg s "$1" '$s|@uri'; }
 
 # Build per-service Helm --set flags (EXTRA_ARGS) + secret pairs (SECRET_KV) for
 # a tenant. Requires these tenant-scoped globals to be set by the caller:
-#   T_REDIS_HOST, T_MEILI_URL, T_DB_NAME, T_WIRE_EVENTING (true/false)
+#   T_REDIS_HOST, T_MEILI_URL, T_DB_NAME, T_WIRE_EVENTING (true/false),
+#   T_S3_KEY_PREFIX / T_DDB_* (set_tenant_aws_names), TENANT_ROLE_ARNS
 build_helm_args() {
   local service=$1
   EXTRA_ARGS=()
@@ -273,7 +424,9 @@ build_helm_args() {
   # only ever through the ONE shared ingress. See docs/MULTI-TENANT-DEMO-PLAN.md §3.
   EXTRA_ARGS+=(--set service.type=ClusterIP)
 
-  local role; role="$(irsa_arn "$service")"
+  # Tenant pods never get the shared roles: only the tenant's own scoped role
+  # (deploy-tenant.sh ensure_tenant_aws), or no AWS role at all.
+  local role="${TENANT_ROLE_ARNS[$service]:-}"
   if [ -n "$role" ]; then EXTRA_ARGS+=(--set "serviceAccount.roleArn=${role}"); fi
   if [[ " ${JVM_SERVICES} " == *" ${service} "* ]]; then
     EXTRA_ARGS+=(--set resources.requests.memory=512Mi --set resources.limits.memory=1024Mi --set resources.limits.cpu=1000m)
@@ -319,10 +472,11 @@ build_helm_args() {
     file-service)
       EXTRA_ARGS+=(--set-string "config.AWS_REGION=${AWS_REGION}")
       EXTRA_ARGS+=(--set-string "config.S3_BUCKET=${S3_FILE_BUCKET}")
-      EXTRA_ARGS+=(--set-string "config.DYNAMODB_TABLE=${DDB_FILE_META}")
-      EXTRA_ARGS+=(--set-string "config.DYNAMODB_FOLDERS_TABLE=${DDB_FOLDERS}")
-      EXTRA_ARGS+=(--set-string "config.DYNAMODB_VERSIONS_TABLE=${DDB_VERSIONS}")
-      EXTRA_ARGS+=(--set-string "config.DYNAMODB_SHARES_TABLE=${DDB_SHARES}")
+      EXTRA_ARGS+=(--set-string "config.S3_KEY_PREFIX=${T_S3_KEY_PREFIX}")
+      EXTRA_ARGS+=(--set-string "config.DYNAMODB_TABLE=${T_DDB_FILE_META}")
+      EXTRA_ARGS+=(--set-string "config.DYNAMODB_FOLDERS_TABLE=${T_DDB_FOLDERS}")
+      EXTRA_ARGS+=(--set-string "config.DYNAMODB_VERSIONS_TABLE=${T_DDB_VERSIONS}")
+      EXTRA_ARGS+=(--set-string "config.DYNAMODB_SHARES_TABLE=${T_DDB_SHARES}")
       EXTRA_ARGS+=(--set-string "config.REDIS_HOST=${T_REDIS_HOST}" --set-string "config.REDIS_PORT=6379")
       EXTRA_ARGS+=(--set-string "config.SNS_TOPIC_ARN=${sns_topic}") ;;
     document-service)
@@ -336,7 +490,7 @@ build_helm_args() {
     notification-service)
       EXTRA_ARGS+=(--set-string "config.AWS_REGION=${AWS_REGION}")
       EXTRA_ARGS+=(--set-string "config.REDIS_HOST=${T_REDIS_HOST}" --set-string "config.REDIS_PORT=6379")
-      EXTRA_ARGS+=(--set-string "config.DYNAMODB_TABLE_NOTIFICATIONS=${DDB_NOTIF}")
+      EXTRA_ARGS+=(--set-string "config.DYNAMODB_TABLE_NOTIFICATIONS=${T_DDB_NOTIF}")
       EXTRA_ARGS+=(--set-string "config.SNS_TOPIC_ARN=${sns_topic}")
       EXTRA_ARGS+=(--set-string "config.SQS_QUEUE_URL=${sqs_notif}") ;;
     search-service)
@@ -376,8 +530,9 @@ build_helm_args() {
       add_secret SECRET_KEY_BASE "${SECRET_KEY_BASE}" ;;
     audit-service)
       EXTRA_ARGS+=(--set-string "config.Aws__Region=${AWS_REGION}")
-      EXTRA_ARGS+=(--set-string "config.Aws__DynamoDbTable=${DDB_AUDIT}")
-      EXTRA_ARGS+=(--set-string "config.Aws__S3ArchiveBucket=${S3_AUDIT_BUCKET}") ;;
+      EXTRA_ARGS+=(--set-string "config.Aws__DynamoDbTable=${T_DDB_AUDIT}")
+      EXTRA_ARGS+=(--set-string "config.Aws__S3ArchiveBucket=${S3_AUDIT_BUCKET}")
+      EXTRA_ARGS+=(--set-string "config.Aws__S3KeyPrefix=${T_S3_KEY_PREFIX}") ;;
     report-service)
       EXTRA_ARGS+=(--set-string "config.DB_HOST=${DB_ENDPOINT_HOST}" --set-string "config.DB_PORT=${DB_ENDPOINT_PORT}")
       EXTRA_ARGS+=(--set-string "config.DB_NAME=${T_DB_NAME}" --set-string "config.DB_USER=${DB_USER}")

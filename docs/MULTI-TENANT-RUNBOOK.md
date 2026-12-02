@@ -71,16 +71,18 @@ through the one shared ingress/NLB.
 | DynamoDB / S3 access | shared per-service **IRSA roles**; `deploy-tenant.sh` extends each role's trust policy to the tenant namespace's service accounts (dev-reuse model; the Terraform `modules/irsa` change makes this the reproducible default) |
 
 **Tier A (default, implemented):** shared physical stores, isolated logically as
-above. Blast radius: the shared S3 bucket and DynamoDB dev tables are physically
-shared (mitigated because listings come from the per-tenant DB and objects use
-UUID keys). Redis, MeiliSearch and the relational DB are fully per-tenant.
+above. AWS data is isolated by IAM, not just by key choice: the shared
+per-service IRSA roles trust only the golden namespace, and every tenant gets
+its own `otterworks-tenant-<ID>-<svc>` roles (exact `StringEquals` trust on
+`otterworks-<ID>:<svc>`, `otterworks-tenant-boundary` permissions boundary).
+Those roles can only touch `tenants/<ID>/` in the shared S3 buckets and the
+tenant's own `otterworks-tenant-<ID>-*` DynamoDB tables (cloned from the shared
+schemas at deploy, deleted at teardown). Redis, MeiliSearch and the relational
+DB are fully per-tenant.
 
-**Tier B (data-isolated):** additionally provision per-tenant DynamoDB tables and
-scoped IRSA. **Not enabled by default** because the shared file-service IAM
-policy is pinned to the `*-dev` table ARNs; enabling Tier B requires broadening
-that policy resource to `otterworks-*` (or minting per-tenant roles) — see
-"Known limitations". The per-tenant RDS database already gives Tier-B-grade
-isolation for all Postgres-backed services today.
+**Tier B (data-isolated):** the per-tenant DynamoDB tables and scoped IRSA above
+are now the default for every tenant; the per-tenant RDS database already gives
+the same isolation for all Postgres-backed services.
 
 ## Bug injection (per tenant, never touches others)
 

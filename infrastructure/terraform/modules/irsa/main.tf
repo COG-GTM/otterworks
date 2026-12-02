@@ -23,18 +23,16 @@ data "aws_iam_policy_document" "assume_role" {
       identifiers = [var.oidc_provider_arn]
     }
 
-    # Trust the golden namespace AND every per-tenant demo namespace
-    # (otterworks-<ATTENDEE_ID>) so multi-tenant demos can reuse the shared
-    # per-service role in dev. StringLike is required for the wildcard; the
-    # exact golden value is matched literally. See docs/MULTI-TENANT-DEMO-PLAN.md
-    # §2 (IRSA: shared per-service role in dev) and scripts/deploy-tenant.sh.
+    # Trust ONLY the golden namespace's service account. These roles can read
+    # and write the whole shared bucket/tables, so a wildcard over
+    # otterworks-* would hand every tenant (whose pods run branch code) access
+    # to every other tenant's data. Tenants get their own role per service,
+    # scoped to their own S3 prefix and DynamoDB tables, from
+    # scripts/deploy-tenant.sh (ensure_tenant_aws).
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "${replace(var.oidc_provider_url, "https://", "")}:sub"
-      values = [
-        "system:serviceaccount:${var.namespace}:${each.key}",
-        "system:serviceaccount:${var.namespace}-*:${each.key}",
-      ]
+      values   = ["system:serviceaccount:${var.namespace}:${each.key}"]
     }
 
     condition {

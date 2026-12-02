@@ -7,8 +7,9 @@
 #      via an in-cluster job (the Devin VM has no direct VPC access to RDS)
 #   2. deletes the namespace otterworks-<ID> (all Helm releases, Redis, Meili,
 #      config/secrets, ingress, quota, netpol) in one shot
-#   3. removes the tenant's service-account subs from the shared IRSA role trust
-#      policies (reverse of deploy-tenant's ensure_irsa_trust)
+#   3. deletes the tenant's own IAM roles and DynamoDB tables (reverse of
+#      deploy-tenant's ensure_tenant_aws), and strips any legacy per-tenant
+#      subs older deploys added to the shared IRSA role trust policies
 #
 # Usage:
 #   ./scripts/teardown-tenant.sh <ATTENDEE_ID> [--keep-db] [--keep-trust]
@@ -95,11 +96,9 @@ remove_irsa_trust() {
     [ -n "${doc}" ] || continue
     # Remove ONLY legacy per-tenant statements that pin this exact sub via
     # StringEquals (added by older deploys). Statements without a
-    # StringEquals[:sub] — notably the shared Terraform-managed StringLike
-    # wildcard statement that grants every otterworks-* namespace — MUST be left
-    # untouched; stripping it would break AWS access for the golden app and all
-    # other tenants. The current deploy relies on that wildcard and adds no
-    # per-tenant StringEquals statement, so this is normally a no-op.
+    # StringEquals[:sub] -- notably the Terraform-managed golden-namespace
+    # statement -- are left untouched. Current deploys give tenants their own
+    # roles and never touch the shared ones, so this is normally a no-op.
     local new; new="$(echo "${doc}" | jq --arg sub "${sub}" --arg url "${oidc_url}" '
       .Statement |= map(
         if (.Condition.StringEquals[$url+":sub"] // null) != null then
@@ -115,8 +114,11 @@ remove_irsa_trust() {
   done
 }
 if [ "${KEEP_TRUST}" = false ]; then
-  log "Cleaning tenant service-account subs from shared IRSA role trust policies..."
+  log "Cleaning legacy tenant service-account subs from shared IRSA role trust policies..."
   remove_irsa_trust
+  log "Deleting tenant IAM roles and DynamoDB tables..."
+  [ -n "${DDB_FILE_META:-}" ] || load_infra_outputs
+  delete_tenant_aws "${ATTENDEE_ID}"
 fi
 
 log "Teardown complete for tenant ${ATTENDEE_ID} (namespace ${NS})."

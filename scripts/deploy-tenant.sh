@@ -193,60 +193,51 @@ spec:
               kubernetes.io/metadata.name: monitoring
 YAML
 
-# ---------- IRSA trust: allow this tenant namespace to assume the shared roles ----------
-ensure_irsa_trust() {
-  local d="${REPO_ROOT}/infrastructure/terraform"
-  local oidc_url; oidc_url="$(terraform -chdir="${REPO_ROOT}/platform/terraform" output -raw oidc_provider_url 2>/dev/null || echo "")"
-  # In-cluster the platform/terraform state isn't initialized; fall back to the
-  # cluster's OIDC issuer via the EKS API (the runner IRSA role has
-  # eks:DescribeCluster). Without this the per-namespace trust is skipped and
-  # tenant pods can't assume the shared roles (AWS ops fail).
-  if [ -z "${oidc_url}" ]; then
-    oidc_url="$(aws eks describe-cluster --name "${EKS_CLUSTER}" --region "${AWS_REGION}" \
-      --query 'cluster.identity.oidc.issuer' --output text 2>/dev/null || echo "")"
-  fi
-  oidc_url="${oidc_url#https://}"
-  [ -n "${oidc_url}" ] || { warn "OIDC provider URL unavailable; skipping IRSA trust update (IRSA may fail for ${NS})"; return 0; }
-  local svc role sub
-  for svc in $(echo "${IRSA_JSON}" | jq -r 'keys[]'); do
-    role="otterworks-${svc}-dev"
-    sub="system:serviceaccount:${NS}:${svc}"
-    local doc; doc="$(aws iam get-role --role-name "${role}" --query 'Role.AssumeRolePolicyDocument' --output json 2>/dev/null || echo "")"
-    [ -n "${doc}" ] || { warn "role ${role} not found; skipping"; continue; }
-    # Skip if the sub is already trusted — either an exact StringEquals entry or
-    # a StringLike wildcard (e.g. the Terraform-managed "otterworks-*" pattern)
-    # that already matches this namespace. Checking only StringEquals would make
-    # us append a redundant statement on every deploy and bloat the trust policy
-    # (IAM trust docs cap at 2048/4096 chars) until deploys start failing.
-    local trusted already=false pat
-    trusted="$(echo "${doc}" | jq -r --arg url "${oidc_url}" '
-      [ .Statement[]?.Condition
-        | (.StringEquals[$url+":sub"], .StringLike[$url+":sub"])
-        | select(. != null)
-        | if type=="array" then .[] else . end ] | .[]' 2>/dev/null)"
-    while IFS= read -r pat; do
-      [ -n "${pat}" ] || continue
-      # shellcheck disable=SC2254  # glob-match the exact sub against trust patterns
-      case "${sub}" in ${pat}) already=true; break ;; esac
-    done <<EOF
-${trusted}
-EOF
-    [ "${already}" = true ] && continue
-    # Append an AssumeRoleWithWebIdentity statement scoped to this namespace SA.
-    local new; new="$(echo "${doc}" | jq --arg sub "${sub}" --arg url "${oidc_url}" '
-      .Statement += [{
-        Effect: "Allow",
-        Action: "sts:AssumeRoleWithWebIdentity",
-        Principal: (.Statement[0].Principal),
-        Condition: { StringEquals: { ($url+":sub"): $sub, ($url+":aud"): "sts.amazonaws.com" } }
-      }]')"
-    aws iam update-assume-role-policy --role-name "${role}" --policy-document "${new}" >/dev/null \
-      && log "  IRSA trust: ${role} now trusts ${sub}" \
-      || warn "  failed to update trust for ${role}"
+# ---------- Per-tenant AWS: own IAM roles + DynamoDB tables ----------
+# Tenant pods run branch code, so they must never get the shared per-service
+# roles (those can read/write every tenant's data and trust only the golden
+# namespace). Each AWS-using service gets a tenant role with an exact IRSA
+# trust, scoped to tenants/<id>/ in the shared buckets and to the tenant's own
+# DynamoDB tables. On any failure the service is deployed WITHOUT an AWS role
+# (its AWS calls fail) rather than falling back to a shared one.
+ensure_tenant_aws() {
+  set_tenant_aws_names "${ATTENDEE_ID}"
+  local oidc_host; oidc_host="$(cluster_oidc_host)"
+  [ -n "${oidc_host}" ] || { warn "OIDC provider URL unavailable; tenant pods in ${NS} get no AWS role"; return 0; }
+  local boundary="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${TENANT_ROLE_BOUNDARY_NAME}"
+  local pair src dst
+  for pair in "${DDB_FILE_META}:${T_DDB_FILE_META}" "${DDB_FOLDERS}:${T_DDB_FOLDERS}" \
+              "${DDB_VERSIONS}:${T_DDB_VERSIONS}" "${DDB_SHARES}:${T_DDB_SHARES}" \
+              "${DDB_NOTIF}:${T_DDB_NOTIF}" "${DDB_AUDIT}:${T_DDB_AUDIT}"; do
+    src="${pair%%:*}"; dst="${pair#*:}"
+    [ -n "${src}" ] || continue
+    clone_table_schema "${src}" "${dst}" "${ATTENDEE_ID}" || warn "  failed to create DynamoDB table ${dst}"
+  done
+  local svc role trust policy arn
+  for svc in ${TENANT_AWS_SERVICES}; do
+    role="$(tenant_role_name "${ATTENDEE_ID}" "${svc}")"
+    trust="$(tenant_trust_policy "${AWS_ACCOUNT_ID}" "${oidc_host}" "${NS}" "${svc}")"
+    policy="$(tenant_data_policy "${AWS_ACCOUNT_ID}" "${svc}")"
+    if aws iam get-role --role-name "${role}" >/dev/null 2>&1; then
+      aws iam update-assume-role-policy --role-name "${role}" --policy-document "${trust}" >/dev/null \
+        || { warn "  failed to update trust for ${role}"; continue; }
+    else
+      aws iam create-role --role-name "${role}" --assume-role-policy-document "${trust}" \
+        --permissions-boundary "${boundary}" \
+        --tags "Key=otterworks:tenant,Value=${ATTENDEE_ID}" >/dev/null \
+        || { warn "  failed to create ${role}; ${svc} gets no AWS role"; continue; }
+    fi
+    aws iam put-role-policy --role-name "${role}" --policy-name "${TENANT_ROLE_POLICY_NAME}" \
+      --policy-document "${policy}" >/dev/null \
+      || { warn "  failed to set policy on ${role}; ${svc} gets no AWS role"; continue; }
+    arn="arn:aws:iam::${AWS_ACCOUNT_ID}:role/${role}"
+    # shellcheck disable=SC2034  # read by build_helm_args (lib/tenant-common.sh)
+    TENANT_ROLE_ARNS[${svc}]="${arn}"
+    log "  ${svc}: ${role} (trusts ${NS}:${svc} only)"
   done
 }
-log "Ensuring shared IRSA roles trust the tenant namespace service accounts..."
-ensure_irsa_trust
+log "Creating tenant-scoped IAM roles and DynamoDB tables..."
+ensure_tenant_aws
 
 # ---------- Per-tenant RDS database (Postgres data isolation) ----------
 create_tenant_database() {

@@ -124,7 +124,9 @@ Deploying tenant `<ID>` (namespace `otterworks-<ID>`) creates, **per tenant**:
   concerns and must **not** be duplicated per tenant.
 - The RDS **instance** (isolated only logically, via the per-tenant database), and the
   physical **S3 buckets** / **DynamoDB tables** (Tier-A logical prefixing/partitioning only —
-  see below). IAM/IRSA service roles are shared across `otterworks-*` via a wildcard trust.
+  see below). The shared IAM/IRSA service roles trust only the golden namespace; each tenant gets its
+  own per-service roles (exact IRSA trust), limited to `tenants/<ID>/` in the shared buckets
+  and its own `otterworks-tenant-<ID>-*` DynamoDB tables.
 - SNS/SQS eventing is **disabled** for tenants to avoid cross-tenant queue consumers.
 
 ### Isolation tiers
