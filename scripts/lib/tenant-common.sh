@@ -325,15 +325,21 @@ delete_tenant_aws() {
     for pol in $(aws iam list-role-policies --role-name "${role}" --query 'PolicyNames[]' --output text 2>/dev/null); do
       aws iam delete-role-policy --role-name "${role}" --policy-name "${pol}" >/dev/null 2>&1 || true
     done
-    aws iam delete-role --role-name "${role}" >/dev/null 2>&1 \
-      && log "  deleted IAM role ${role}" || warn "  failed to delete IAM role ${role}"
+    if aws iam delete-role --role-name "${role}" >/dev/null 2>&1; then
+      log "  deleted IAM role ${role}"
+    else
+      warn "  failed to delete IAM role ${role}"
+    fi
   done
   for t in "${DDB_FILE_META}" "${DDB_FOLDERS}" "${DDB_VERSIONS}" "${DDB_SHARES}" "${DDB_NOTIF}" "${DDB_AUDIT}"; do
     [ -n "${t}" ] || continue
     t="$(tenant_table_name "${id}" "${t}")"
     aws dynamodb describe-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1 || continue
-    aws dynamodb delete-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1 \
-      && log "  deleted DynamoDB table ${t}" || warn "  failed to delete DynamoDB table ${t}"
+    if aws dynamodb delete-table --table-name "${t}" --region "${AWS_REGION}" >/dev/null 2>&1; then
+      log "  deleted DynamoDB table ${t}"
+    else
+      warn "  failed to delete DynamoDB table ${t}"
+    fi
   done
 }
 
