@@ -227,14 +227,14 @@ exist in order to spot what should not.
 | Compute | EKS cluster, Karpenter node pools | namespace `otterworks-<id>`, `ResourceQuota`, `LimitRange`, `NetworkPolicy` |
 | Ingress | ingress-nginx + **one** NLB, wildcard TLS cert, external-dns | `Ingress` for `t-<id>` / `api-t-<id>` |
 | Database | one RDS instance, PgBouncer | database `otterworks_<id>` |
-| Object/NoSQL | S3 buckets, DynamoDB tables | key prefix `tenants/<id>/`, hash-key partition `<id>#…` |
+| Object/NoSQL | S3 buckets | key prefix `tenants/<id>/`, DynamoDB tables `otterworks-tenant-<id>-*`, IAM roles `otterworks-tenant-<id>-<svc>` |
 | Search/cache | — | in-cluster Redis + MeiliSearch (asleep when the tenant is) |
 | Control plane | DynamoDB control table, ops dashboard, reaper | `TENANT#<id>` item, branch mapping, TTL |
 
-The rule that keeps this honest: **a tenant may never cause an AWS resource to
-be created.** Everything a tenant needs either already exists (shared) or lives
-inside Kubernetes and dies with the namespace. That is what makes teardown
-total, and orphans impossible by construction rather than by cleanup.
+The exception to "everything is shared or in Kubernetes" is the tenant's IAM
+roles and DynamoDB tables, which AWS needs per tenant to enforce isolation.
+Teardown deletes them (and `tenants/<id>/`); if it can't, the id stays
+`draining` and the reaper retries.
 
 ## 6. Guardrails
 

@@ -141,9 +141,10 @@ autoscaler) rather than per-tenant node groups.
 
 ## Known limitations / honest gaps
 
-- **Tier B DynamoDB** is documented but not enabled by default (IAM policy is
-  ARN-pinned to the dev tables — see above). Postgres isolation via per-tenant DB
-  is fully implemented.
+- **Tenant DynamoDB/S3 data starts empty**: per-tenant tables are created from
+  the shared tables' schema (no rows copied) and S3 data lives under
+  `tenants/<ID>/`. Data a tenant wrote to the shared tables/keys before scoped
+  roles is not migrated.
 - **Shared SNS/SQS eventing is left unwired for tenants** (`T_WIRE_EVENTING=false`)
   to avoid competing-consumer cross-talk on the shared queue. notification/search
   event pipelines are therefore inert per tenant; the request/response paths work.
