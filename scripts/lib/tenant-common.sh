@@ -361,7 +361,12 @@ purge_s3_prefix() {
       | jq -c '{Objects: ([(.Versions // [])[], (.DeleteMarkers // [])[] | {Key, VersionId}] | .[:1000]), Quiet: true}')" \
       || return 1
     [ "$(printf '%s' "${batch}" | jq '.Objects | length')" -gt 0 ] || return 0
-    out="$(aws s3api delete-objects --bucket "${b}" --delete "${batch}" --output json)" || return 1
+    # A full batch can exceed the 128 KiB per-argument limit, so pass a file.
+    local f; f="$(mktemp)"
+    printf '%s' "${batch}" > "${f}"
+    out="$(aws s3api delete-objects --bucket "${b}" --delete "file://${f}" --output json)" \
+      || { rm -f "${f}"; return 1; }
+    rm -f "${f}"
     [ "$(printf '%s' "${out:-{\}}" | jq '(.Errors // []) | length')" -eq 0 ] || return 1
   done
 }
