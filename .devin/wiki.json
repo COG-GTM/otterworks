@@ -174,7 +174,7 @@
     },
     {
       "title": "Mobile & Desktop Clients",
-      "purpose": "Documentation of the cross-platform client strategy: Capacitor wrapping the React web app for Android and iOS (network security config, API base URL overrides), the Electron desktop wrapper (electron-builder, launch scripts), and the native Windows WPF desktop client (C#/.NET Framework 4.8, MVVM pattern, DPAPI token persistence, OtterWorksApiClient).",
+      "purpose": "Documentation of the cross-platform client strategy: Capacitor wrapping the React web app for Android and iOS (network security config, API base URL overrides), the Electron desktop wrapper (electron-builder, launch scripts), and the native Windows WPF desktop client (C#/.NET 10, MVVM pattern, DPAPI token persistence, OtterWorksApiClient).",
       "parent": "Frontend Applications",
       "page_notes": [
         {
