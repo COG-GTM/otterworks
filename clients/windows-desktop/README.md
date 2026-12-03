@@ -1,14 +1,14 @@
 # OtterWorks Desktop (Windows)
 
-A native **Windows desktop client** for the OtterWorks platform, built with **C# on .NET
-Framework 4.8** using **WPF** and the **MVVM** pattern. It talks to the OtterWorks REST API
-through the API gateway using `HttpClient`.
+A native **Windows desktop client** for the OtterWorks platform, built with **C# on .NET 10**
+(LTS) using **WPF** and the **MVVM** pattern. It talks to the OtterWorks REST API through the
+API gateway using `HttpClient`, and mirrors the core flow of the `frontend/web-app` React
+client.
 
-> **Why .NET Framework 4.8?** This client is intentionally built on the *legacy* .NET
-> Framework (classic `.csproj` + `packages.config` + `Newtonsoft.Json`) so it can serve as a
-> realistic **framework-upgrade target** (net48 → .NET 8 / WinUI) alongside OtterWorks' other
-> upgrade candidates (e.g. the Java 8 `report-service`). It mirrors the core flow of the
-> `frontend/web-app` React client.
+> **Migrated from .NET Framework 4.8.** The client started as a classic `.csproj` +
+> `packages.config` app on .NET Framework 4.8. It is now an SDK-style project targeting
+> `net10.0-windows` with `PackageReference`s; the app's behaviour, views and API contract are
+> unchanged.
 
 ## Features
 
@@ -28,12 +28,12 @@ encrypted with the Windows Data Protection API (**DPAPI**, per-user scope) — s
 ```
 clients/windows-desktop/
 ├── OtterWorks.Desktop.sln
+├── global.json                       # pins the .NET 10 SDK + Microsoft.Testing.Platform runner
 ├── README.md
 ├── docs/screenshots/                 # verification screenshots (embedded below)
+├── OtterWorks.Desktop.Tests/         # xUnit tests for the API client + models (cross-platform)
 └── OtterWorks.Desktop/
-    ├── OtterWorks.Desktop.csproj      # classic .NET Framework 4.8 WPF project
-    ├── packages.config                # Newtonsoft.Json 13.0.3
-    ├── app.config
+    ├── OtterWorks.Desktop.csproj      # SDK-style WPF project, net10.0-windows
     ├── appsettings.json               # configurable backend base URL
     ├── App.xaml(.cs)                  # DI-free composition root + navigation templates
     ├── Models/                        # Auth (camelCase) + Document/File (snake_case) DTOs
@@ -45,21 +45,12 @@ clients/windows-desktop/
 
 ## Prerequisites
 
-- **Windows 10/11 or Windows Server 2019/2022**
-- **.NET Framework 4.8 runtime** (preinstalled on current Windows) and the
-  **.NET Framework 4.8 Developer Pack** (targeting pack / reference assemblies), required to
-  *build* the project.
-- One of the following to build:
-  - **Visual Studio 2022** with the **.NET desktop development** workload, **or**
-  - **Visual Studio Build Tools 2022** with the **.NET desktop build tools** workload
-    (`Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools`), which provides MSBuild,
-    the WPF build targets, and the 4.8 targeting pack.
-- **NuGet** (bundled with Visual Studio / `nuget.exe`) to restore `Newtonsoft.Json`.
+- **Windows 10/11 or Windows Server 2019+** to run the app
+- **.NET 10 SDK** (10.0.100 or later) to build — or **Visual Studio 2026** with the **.NET
+  desktop development** workload
 
-> **Note on `dotnet build` / `dotnet format`:** those SDK commands target modern
-> `Microsoft.NET.Sdk` projects. This is a classic (legacy) `.csproj`, so it is built with
-> **MSBuild** as shown below. That is expected for a .NET Framework 4.8 app and is part of
-> what makes this a genuine upgrade exercise.
+The project sets `EnableWindowsTargeting`, so it also compiles (but cannot run) on Linux and
+macOS, which is how the test project and CI build check it on any host.
 
 ## Configuration
 
@@ -98,30 +89,30 @@ curl http://localhost:8080/health      # -> {"status":"healthy",...}
 
 ## Build
 
-Restore packages and build in Release with MSBuild:
-
 ```powershell
 # From clients/windows-desktop
-nuget restore OtterWorks.Desktop.sln
-msbuild OtterWorks.Desktop.sln /p:Configuration=Release
+dotnet build OtterWorks.Desktop.sln -c Release
 ```
 
-Or simply open `OtterWorks.Desktop.sln` in Visual Studio 2022 and build (packages restore
-automatically).
+Or open `OtterWorks.Desktop.sln` in Visual Studio and build.
 
-> **Note on `dotnet build` / `dotnet format`:** this is a *classic* (non-SDK-style)
-> .NET Framework 4.8 WPF project, chosen deliberately as an upgrade/modernization
-> baseline. The .NET SDK's `dotnet build` cannot compile classic WPF projects — it does
-> not run the XAML markup-compiler, so `InitializeComponent` is never generated and the
-> build fails with `CS0103`. **Full MSBuild** (from Visual Studio or Build Tools 2022) is
-> the authoritative build for this project and produces a clean Release build. This is
-> exactly the kind of friction a future migration to an SDK-style / modern .NET project
-> would remove.
+## Test
+
+```powershell
+dotnet test --project OtterWorks.Desktop.Tests
+```
+
+The tests cover the API client (request shapes, Bearer auth, error handling) and the JSON
+models against a local stub server. Set `OTTERWORKS_API_BASE_URL` (e.g.
+`http://localhost:8080/api/v1`) to also run register → create → re-login → list against a
+real gateway.
 
 ## Run
 
 ```powershell
-.\OtterWorks.Desktop\bin\Release\OtterWorks.Desktop.exe
+dotnet run --project OtterWorks.Desktop
+# or
+.\OtterWorks.Desktop\bin\Release\net10.0-windows\OtterWorks.Desktop.exe
 ```
 
 Or press **F5** in Visual Studio.
@@ -136,7 +127,7 @@ Or press **F5** in Visual Studio.
 
 ## Verification screenshots
 
-Captured on Windows against the OtterWorks backend (auth-service, document-service and
+Captured on Windows (on the original .NET Framework 4.8 build) against the OtterWorks backend (auth-service, document-service and
 api-gateway) running locally, base URL `http://localhost:8080/api/v1`.
 
 ### 1. Register a new user

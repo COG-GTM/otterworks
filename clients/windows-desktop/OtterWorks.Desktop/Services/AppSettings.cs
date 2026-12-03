@@ -23,7 +23,7 @@ namespace OtterWorks.Desktop.Services
         {
             try
             {
-                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
+                string path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
                 if (File.Exists(path))
                 {
                     string json = File.ReadAllText(path);
