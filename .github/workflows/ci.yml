@@ -69,6 +69,7 @@ jobs:
               - 'infrastructure/**'
             windows-desktop:
               - 'clients/windows-desktop/**'
+              - '.github/workflows/ci.yml'
             report-service:
               - 'services/report-service/**'
             legacy-portal:
