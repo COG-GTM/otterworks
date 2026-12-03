@@ -45,7 +45,8 @@ clients/windows-desktop/
 
 ## Prerequisites
 
-- **Windows 10/11 or Windows Server 2019+** to run the app
+- **Windows 10/11 or Windows Server 2019+** with the **.NET 10 Desktop Runtime** to run the app
+  (included with the SDK)
 - **.NET 10 SDK** (10.0.100 or later) to build — or **Visual Studio 2026** with the **.NET
   desktop development** workload
 
