@@ -28,9 +28,10 @@ encrypted with the Windows Data Protection API (**DPAPI**, per-user scope) — s
 ```
 clients/windows-desktop/
 ├── OtterWorks.Desktop.sln
-├── global.json                       # pins the .NET 10 SDK
+├── global.json                       # pins the .NET 10 SDK + Microsoft.Testing.Platform runner
 ├── README.md
 ├── docs/screenshots/                 # verification screenshots (embedded below)
+├── OtterWorks.Desktop.Tests/         # xUnit tests for the API client + models (cross-platform)
 └── OtterWorks.Desktop/
     ├── OtterWorks.Desktop.csproj      # SDK-style WPF project, net10.0-windows
     ├── appsettings.json               # configurable backend base URL
@@ -50,7 +51,7 @@ clients/windows-desktop/
   desktop development** workload
 
 The project sets `EnableWindowsTargeting`, so it also compiles (but cannot run) on Linux and
-macOS.
+macOS, which is how the test project and CI build check it on any host.
 
 ## Configuration
 
@@ -95,6 +96,17 @@ dotnet build OtterWorks.Desktop.sln -c Release
 ```
 
 Or open `OtterWorks.Desktop.sln` in Visual Studio and build.
+
+## Test
+
+```powershell
+dotnet test --project OtterWorks.Desktop.Tests
+```
+
+The tests cover the API client (request shapes, Bearer auth, error handling) and the JSON
+models against a local stub server. Set `OTTERWORKS_API_BASE_URL` (e.g.
+`http://localhost:8080/api/v1`) to also run register → create → re-login → list against a
+real gateway.
 
 ## Run
 
