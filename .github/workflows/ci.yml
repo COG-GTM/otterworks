@@ -31,6 +31,7 @@ jobs:
       report-service: ${{ steps.changes.outputs.report-service }}
       legacy-portal: ${{ steps.changes.outputs.legacy-portal }}
       api-tests: ${{ steps.changes.outputs.api-tests }}
+      windows-desktop: ${{ steps.changes.outputs.windows-desktop }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -66,6 +67,9 @@ jobs:
               - 'scripts/**'
             infrastructure:
               - 'infrastructure/**'
+            windows-desktop:
+              - 'clients/windows-desktop/**'
+              - '.github/workflows/ci.yml'
             report-service:
               - 'services/report-service/**'
             legacy-portal:
@@ -279,6 +283,23 @@ jobs:
       - run: dotnet restore
       - run: dotnet build --no-restore
       - run: dotnet test --no-build
+
+  # C# / WPF on .NET 10 - Windows Desktop Client
+  windows-desktop:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.windows-desktop == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: clients/windows-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: clients/windows-desktop/global.json
+      - run: dotnet restore OtterWorks.Desktop.sln
+      - run: dotnet build OtterWorks.Desktop.sln -c Release --no-restore
+      - run: dotnet test --project OtterWorks.Desktop.Tests -c Release --no-build
 
   # React/Next.js - Web App
   web-app:
