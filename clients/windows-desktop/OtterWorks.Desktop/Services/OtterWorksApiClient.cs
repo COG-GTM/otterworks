@@ -97,12 +97,23 @@ namespace OtterWorks.Desktop.Services
             {
                 response = await _http.SendAsync(request).ConfigureAwait(false);
             }
+            // .NET Framework reports every send failure with one generic message; .NET puts the
+            // socket error there instead, so keep the .NET Framework wording on every target.
+#if NETFRAMEWORK
             catch (HttpRequestException ex)
+#else
+            catch (HttpRequestException)
+#endif
             {
                 throw new ApiException(
                     0,
                     "Could not reach the OtterWorks backend. Verify it is running and that the " +
-                    "API base URL is correct.\n\n" + ex.Message);
+                    "API base URL is correct.\n\n" +
+#if NETFRAMEWORK
+                    ex.Message);
+#else
+                    "An error occurred while sending the request.");
+#endif
             }
             catch (TaskCanceledException)
             {
