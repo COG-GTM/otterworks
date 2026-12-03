@@ -33,7 +33,6 @@ clients/windows-desktop/
 ├── docs/screenshots/                 # verification screenshots (embedded below)
 └── OtterWorks.Desktop/
     ├── OtterWorks.Desktop.csproj      # SDK-style WPF project, net10.0-windows
-    ├── app.config
     ├── appsettings.json               # configurable backend base URL
     ├── App.xaml(.cs)                  # DI-free composition root + navigation templates
     ├── Models/                        # Auth (camelCase) + Document/File (snake_case) DTOs
