@@ -10,6 +10,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
 
     <AssemblyTitle>OtterWorks.Desktop</AssemblyTitle>
     <Description>Native Windows desktop client for the OtterWorks platform (WPF, .NET 10)</Description>
