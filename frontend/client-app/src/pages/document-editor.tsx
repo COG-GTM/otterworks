@@ -18,6 +18,7 @@ import { CollaborativeEditor } from "@/components/editor/collaborative-editor";
 import { UserPresenceAvatars } from "@/components/editor/user-presence-avatars";
 import { PageLoader } from "@/components/ui/loading-spinner";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { documentsApi } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/utils";
 
@@ -43,6 +44,7 @@ function DocumentEditorContent() {
   const [shareCopied, setShareCopied] = useState(false);
   const [shareStatus, setShareStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasContent, setHasContent] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const latestContentRef = useRef<string | null>(null);
   const documentIdRef = useRef(documentId);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -197,7 +199,9 @@ function DocumentEditorContent() {
               Share
             </button>
             <button
-              onClick={() => deleteMutation.mutate()}
+              onClick={() => setConfirmDeleteOpen(true)}
+              aria-label="Delete document"
+              title="Delete document"
               className="flex items-center gap-1.5 px-3 py-2 text-sm text-red-600 bg-white border border-red-200 rounded-lg hover:bg-red-50 transition"
             >
               <Trash2 size={16} />
@@ -282,6 +286,19 @@ function DocumentEditorContent() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete document"
+        description={`This will delete ${document.title}. This action cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        onConfirm={() => {
+          deleteMutation.mutate();
+          setConfirmDeleteOpen(false);
+        }}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
 
       {/* Editor */}
       <CollaborativeEditor
