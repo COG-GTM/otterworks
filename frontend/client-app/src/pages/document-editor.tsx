@@ -103,7 +103,6 @@ function DocumentEditorContent() {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         if (e.repeat) return;
-        if (e.target instanceof HTMLInputElement) e.target.blur();
         saveNowRef.current();
       }
     };
