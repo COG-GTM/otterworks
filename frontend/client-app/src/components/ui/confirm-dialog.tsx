@@ -53,10 +53,18 @@ export function ConfirmDialog({
   useEffect(() => {
     if (open) {
       document.addEventListener("keydown", handleKeyDown);
-      cancelRef.current?.focus();
       return () => document.removeEventListener("keydown", handleKeyDown);
     }
   }, [open, handleKeyDown]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    cancelRef.current?.focus();
+    return () => {
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
 
