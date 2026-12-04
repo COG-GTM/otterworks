@@ -106,7 +106,9 @@ function DocumentEditorContent() {
   const saveNowRef = useRef(saveNow);
   saveNowRef.current = saveNow;
 
+  const hasDocument = Boolean(document);
   useEffect(() => {
+    if (!hasDocument) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -116,7 +118,7 @@ function DocumentEditorContent() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [hasDocument]);
 
   useEffect(() => {
     return () => {
