@@ -3,12 +3,13 @@ export interface TextStats {
   characters: number;
 }
 
-// Words are runs of non-whitespace; line breaks are not counted as characters.
+// Words are runs of non-whitespace. Characters are Unicode code points after NFC
+// normalization (so an emoji or accented letter counts once); line breaks don't count.
 export function getTextStats(text: string): TextStats {
   const trimmed = text.trim();
   return {
     words: trimmed ? trimmed.split(/\s+/).length : 0,
-    characters: text.replace(/[\r\n]/g, "").length,
+    characters: Array.from(text.normalize("NFC").replace(/[\r\n]/g, "")).length,
   };
 }
 

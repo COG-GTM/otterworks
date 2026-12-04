@@ -26,6 +26,11 @@ describe("getTextStats", () => {
     expect(getTextStats("a b\n\nc").characters).toBe(4);
     expect(getTextStats("line one\r\nline two").characters).toBe(16);
   });
+
+  it("counts an emoji or an accented letter as one character", () => {
+    expect(getTextStats("\u{1F642}").characters).toBe(1);
+    expect(getTextStats("cafe\u0301").characters).toBe(4);
+  });
 });
 
 describe("formatTextStats", () => {
