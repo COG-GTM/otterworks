@@ -7,6 +7,7 @@ import { Eye, EyeOff, LogIn } from "lucide-react";
 import { authApi } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth-store";
 import { Logo } from "@/components/ui/logo";
+import { CapsLockWarning, useCapsLock } from "@/components/ui/caps-lock-warning";
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email"),
@@ -29,6 +30,9 @@ export default function LoginPage() {
   } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
   });
+
+  const passwordField = register("password");
+  const passwordCapsLock = useCapsLock();
 
   const onSubmit = async (data: LoginForm) => {
     setLoading(true);
@@ -98,7 +102,14 @@ export default function LoginPage() {
                 <input
                   id="password"
                   type={showPassword ? "text" : "password"}
-                  {...register("password")}
+                  {...passwordField}
+                  onKeyDown={passwordCapsLock.onKeyDown}
+                  onKeyUp={passwordCapsLock.onKeyUp}
+                  onBlur={(event) => {
+                    passwordField.onBlur(event);
+                    passwordCapsLock.onBlur();
+                  }}
+                  aria-describedby={passwordCapsLock.capsLockOn ? "password-caps-lock" : undefined}
                   className="w-full px-3.5 py-2.5 pr-10 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-otter-500 focus:border-transparent transition"
                   placeholder="Enter your password"
                 />
@@ -110,6 +121,7 @@ export default function LoginPage() {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+              <CapsLockWarning id="password-caps-lock" show={passwordCapsLock.capsLockOn} />
               {errors.password && (
                 <p className="text-xs text-red-500 mt-1">{errors.password.message}</p>
               )}
