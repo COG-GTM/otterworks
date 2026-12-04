@@ -49,6 +49,42 @@ describe("Caps Lock warning", () => {
     });
   });
 
+  describe("Caps Lock key events", () => {
+    it("hides the warning when Caps Lock is turned off even if the key reports a stale state", () => {
+      renderWithRouter(<LoginPage />);
+      const password = screen.getByLabelText("Password");
+
+      pressKey(password, true);
+      expect(screen.getByText("Caps Lock is on")).toBeInTheDocument();
+
+      // Chrome on Linux reports the pre-toggle state on the Caps Lock key events.
+      pressKey(password, true, "CapsLock");
+      expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
+
+      pressKey(password, false, "CapsLock");
+      expect(screen.getByText("Caps Lock is on")).toBeInTheDocument();
+    });
+
+    it("hides the warning when turning Caps Lock off sends only keyup (macOS)", () => {
+      renderWithRouter(<LoginPage />);
+      const password = screen.getByLabelText("Password");
+
+      pressKey(password, true);
+      fireEvent.keyUp(password, { key: "CapsLock", modifierCapsLock: false });
+      expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
+    });
+
+    it("keeps the warning in a live region that is always mounted", () => {
+      renderWithRouter(<LoginPage />);
+      const password = screen.getByLabelText("Password");
+      const region = screen.getByRole("status");
+      expect(region).toBeEmptyDOMElement();
+
+      pressKey(password, true);
+      expect(region).toHaveTextContent("Caps Lock is on");
+    });
+  });
+
   describe("Sign up page", () => {
     it("shows the warning under the password field only", () => {
       renderWithRouter(<RegisterPage />);
