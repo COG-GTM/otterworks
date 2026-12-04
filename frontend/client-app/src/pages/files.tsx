@@ -76,7 +76,7 @@ function FileBrowserContent() {
     queryFn: () => filesApi.list(folderId),
   });
 
-  const { data: folderItems, isLoading: foldersLoading } = useQuery({
+  const { data: folderItems, isLoading: foldersLoading, isFetching: foldersFetching } = useQuery({
     queryKey: ["folders", "list", folderId],
     queryFn: () => filesApi.listFolders(folderId),
   });
@@ -189,8 +189,9 @@ function FileBrowserContent() {
 
   const submitNewFolder = () => {
     const name = newFolderName.trim();
-    // Wait for the current folder's list so the duplicate check sees every sibling.
-    if (!name || foldersLoading || createFolderMutation.isPending) return;
+    // Wait for the current folder's list (including refreshes after create/rename/delete)
+    // so the duplicate check sees every sibling.
+    if (!name || foldersFetching || createFolderMutation.isPending) return;
     const normalized = name.toLowerCase();
     if (folders.some((f) => f.name.trim().toLowerCase() === normalized)) {
       setNewFolderError("A folder with this name already exists");
@@ -431,7 +432,7 @@ function FileBrowserContent() {
             />
             <button
               onClick={submitNewFolder}
-              disabled={foldersLoading || createFolderMutation.isPending}
+              disabled={foldersFetching || createFolderMutation.isPending}
               className="px-3 py-1.5 bg-otter-600 text-white rounded-lg text-sm hover:bg-otter-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Create
