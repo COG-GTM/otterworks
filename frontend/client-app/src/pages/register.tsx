@@ -7,6 +7,7 @@ import { Eye, EyeOff, UserPlus } from "lucide-react";
 import { authApi } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth-store";
 import { Logo } from "@/components/ui/logo";
+import { CapsLockWarning, useCapsLock } from "@/components/ui/caps-lock-warning";
 
 const registerSchema = z
   .object({
@@ -37,6 +38,11 @@ export default function RegisterPage() {
   } = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
   });
+
+  const passwordField = register("password");
+  const confirmPasswordField = register("confirmPassword");
+  const passwordCapsLock = useCapsLock();
+  const confirmPasswordCapsLock = useCapsLock();
 
   const onSubmit = async (data: RegisterForm) => {
     setLoading(true);
@@ -125,7 +131,14 @@ export default function RegisterPage() {
                 <input
                   id="password"
                   type={showPassword ? "text" : "password"}
-                  {...register("password")}
+                  {...passwordField}
+                  onKeyDown={passwordCapsLock.onKeyDown}
+                  onKeyUp={passwordCapsLock.onKeyUp}
+                  onBlur={(event) => {
+                    passwordField.onBlur(event);
+                    passwordCapsLock.onBlur();
+                  }}
+                  aria-describedby={passwordCapsLock.capsLockOn ? "password-caps-lock" : undefined}
                   className="w-full px-3.5 py-2.5 pr-10 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-otter-500 focus:border-transparent transition"
                   placeholder="At least 8 characters"
                 />
@@ -137,6 +150,7 @@ export default function RegisterPage() {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+              <CapsLockWarning id="password-caps-lock" show={passwordCapsLock.capsLockOn} />
               {errors.password && (
                 <p className="text-xs text-red-500 mt-1">{errors.password.message}</p>
               )}
@@ -153,7 +167,14 @@ export default function RegisterPage() {
                 <input
                   id="confirmPassword"
                   type={showConfirmPassword ? "text" : "password"}
-                  {...register("confirmPassword")}
+                  {...confirmPasswordField}
+                  onKeyDown={confirmPasswordCapsLock.onKeyDown}
+                  onKeyUp={confirmPasswordCapsLock.onKeyUp}
+                  onBlur={(event) => {
+                    confirmPasswordField.onBlur(event);
+                    confirmPasswordCapsLock.onBlur();
+                  }}
+                  aria-describedby={confirmPasswordCapsLock.capsLockOn ? "confirmPassword-caps-lock" : undefined}
                   className="w-full px-3.5 py-2.5 pr-10 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-otter-500 focus:border-transparent transition"
                   placeholder="Repeat your password"
                 />
@@ -165,6 +186,7 @@ export default function RegisterPage() {
                   {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+              <CapsLockWarning id="confirmPassword-caps-lock" show={confirmPasswordCapsLock.capsLockOn} />
               {errors.confirmPassword && (
                 <p className="text-xs text-red-500 mt-1">
                   {errors.confirmPassword.message}
