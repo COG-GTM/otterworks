@@ -60,6 +60,7 @@ function FileBrowserContent() {
   const uploadDropzoneRef = useRef<FileUploadDropzoneHandle>(null);
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
+  const [newFolderError, setNewFolderError] = useState<string | null>(null);
   const [shareFileId, setShareFileId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectionActive, setSelectionActive] = useState(false);
@@ -67,6 +68,7 @@ function FileBrowserContent() {
   useEffect(() => {
     setSelectedIds(new Set());
     setSelectionActive(false);
+    setNewFolderError(null);
   }, [folderId]);
 
   const { data, isLoading: filesLoading } = useQuery({
@@ -74,7 +76,7 @@ function FileBrowserContent() {
     queryFn: () => filesApi.list(folderId),
   });
 
-  const { data: folderItems, isLoading: foldersLoading } = useQuery({
+  const { data: folderItems, isLoading: foldersLoading, isFetching: foldersFetching } = useQuery({
     queryKey: ["folders", "list", folderId],
     queryFn: () => filesApi.listFolders(folderId),
   });
@@ -184,6 +186,25 @@ function FileBrowserContent() {
   });
 
   const files = sortedFiles;
+
+  const submitNewFolder = () => {
+    const name = newFolderName.trim();
+    // Wait for the current folder's list (including refreshes after create/rename/delete)
+    // so the duplicate check sees every sibling.
+    if (!name || foldersFetching || createFolderMutation.isPending) return;
+    const normalized = name.toLowerCase();
+    if (folders.some((f) => f.name.trim().toLowerCase() === normalized)) {
+      setNewFolderError("A folder with this name already exists");
+      return;
+    }
+    createFolderMutation.mutate(name);
+  };
+
+  const closeNewFolder = () => {
+    setShowNewFolder(false);
+    setNewFolderError(null);
+  };
+
   const items = [...folders, ...files];
 
   const toggleSort = (field: SortField) => {
@@ -383,36 +404,51 @@ function FileBrowserContent() {
 
       {/* New folder input */}
       {showNewFolder && (
-        <div className="flex items-center gap-2 p-3 bg-white rounded-lg border border-gray-200">
-          <FolderPlus size={20} className="text-amber-500" />
-          <input
-            type="text"
-            value={newFolderName}
-            onChange={(e) => setNewFolderName(e.target.value)}
-            placeholder="Folder name"
-            className="flex-1 px-3 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-otter-500"
-            autoFocus
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && newFolderName.trim()) {
-                createFolderMutation.mutate(newFolderName.trim());
-              }
-              if (e.key === "Escape") setShowNewFolder(false);
-            }}
-          />
-          <button
-            onClick={() => {
-              if (newFolderName.trim()) createFolderMutation.mutate(newFolderName.trim());
-            }}
-            className="px-3 py-1.5 bg-otter-600 text-white rounded-lg text-sm hover:bg-otter-700 transition"
-          >
-            Create
-          </button>
-          <button
-            onClick={() => setShowNewFolder(false)}
-            className="px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition"
-          >
-            Cancel
-          </button>
+        <div className="p-3 bg-white rounded-lg border border-gray-200">
+          <div className="flex items-center gap-2">
+            <FolderPlus size={20} className="text-amber-500" />
+            <input
+              type="text"
+              value={newFolderName}
+              onChange={(e) => {
+                setNewFolderName(e.target.value);
+                setNewFolderError(null);
+              }}
+              placeholder="Folder name"
+              aria-label="Folder name"
+              aria-invalid={newFolderError ? true : undefined}
+              aria-describedby={newFolderError ? "new-folder-error" : undefined}
+              className={cn(
+                "flex-1 px-3 py-1.5 border rounded-lg text-sm focus:outline-none focus:ring-2",
+                newFolderError
+                  ? "border-red-400 focus:ring-red-500"
+                  : "border-gray-300 focus:ring-otter-500"
+              )}
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitNewFolder();
+                if (e.key === "Escape") closeNewFolder();
+              }}
+            />
+            <button
+              onClick={submitNewFolder}
+              disabled={foldersFetching || createFolderMutation.isPending}
+              className="px-3 py-1.5 bg-otter-600 text-white rounded-lg text-sm hover:bg-otter-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Create
+            </button>
+            <button
+              onClick={closeNewFolder}
+              className="px-3 py-1.5 bg-gray-100 text-gray-700 rounded-lg text-sm hover:bg-gray-200 transition"
+            >
+              Cancel
+            </button>
+          </div>
+          {newFolderError && (
+            <p id="new-folder-error" role="alert" className="mt-2 ml-7 text-sm text-red-600">
+              {newFolderError}
+            </p>
+          )}
         </div>
       )}
 
