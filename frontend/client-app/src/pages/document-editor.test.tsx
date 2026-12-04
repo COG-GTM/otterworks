@@ -1,0 +1,148 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Document } from "@/types";
+import DocumentEditorPage from "./document-editor";
+import { documentsApi } from "@/lib/api";
+
+vi.mock("@/lib/api", () => ({
+  documentsApi: {
+    get: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    share: vi.fn(),
+  },
+}));
+
+vi.mock("@/components/layout/app-shell", () => ({
+  AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("@/components/editor/collaborative-editor", () => ({
+  CollaborativeEditor: () => <div data-testid="editor" />,
+}));
+
+const mockedApi = vi.mocked(documentsApi);
+
+function makeDocument(content: string): Document {
+  return {
+    id: "doc-1",
+    title: "Quarterly plan",
+    content,
+    ownerId: "u1",
+    ownerName: "Owner",
+    parentId: null,
+    sharedWith: [],
+    collaborators: [],
+    tags: [],
+    wordCount: 0,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  };
+}
+
+function renderEditor() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/documents/doc-1"]}>
+        <Routes>
+          <Route path="/documents/:id" element={<DocumentEditorPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+function pressSave(init: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", { key: "s", bubbles: true, cancelable: true, ...init });
+  window.dispatchEvent(event);
+  return event;
+}
+
+describe("Document editor save shortcut", () => {
+  beforeEach(() => {
+    mockedApi.get.mockResolvedValue(makeDocument("<p>Hello</p>"));
+    mockedApi.update.mockResolvedValue(makeDocument("<p>Hello</p>"));
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ["Ctrl+S", { ctrlKey: true }],
+    ["Cmd+S", { metaKey: true }],
+  ])("%s saves the document and blocks the browser save dialog", async (_label, modifiers) => {
+    renderEditor();
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    const event = pressSave(modifiers);
+
+    expect(event.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(1));
+    expect(mockedApi.update).toHaveBeenCalledWith("doc-1", { content: "<p>Hello</p>" });
+  });
+
+  it("sends the same request as the Save button", async () => {
+    renderEditor();
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await vi.waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(1));
+    const buttonCall = mockedApi.update.mock.calls[0];
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: /save/i })).toBeEnabled());
+
+    pressSave({ ctrlKey: true });
+    await vi.waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(2));
+    expect(mockedApi.update.mock.calls[1]).toEqual(buttonCall);
+  });
+
+  it("does not send anything when the document has no content", async () => {
+    mockedApi.get.mockResolvedValue(makeDocument(""));
+    renderEditor();
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    const event = pressSave({ ctrlKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(mockedApi.update).not.toHaveBeenCalled();
+  });
+
+  it("does not send a second request while a save is in progress", async () => {
+    mockedApi.update.mockReturnValue(new Promise(() => {}));
+    renderEditor();
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    pressSave({ ctrlKey: true });
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: /save/i })).toBeDisabled());
+    const second = pressSave({ ctrlKey: true });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(second.defaultPrevented).toBe(true);
+    expect(mockedApi.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores plain S and other modifier combinations", async () => {
+    renderEditor();
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    expect(pressSave({}).defaultPrevented).toBe(false);
+    expect(pressSave({ ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(pressSave({ ctrlKey: true, altKey: true }).defaultPrevented).toBe(false);
+    expect(mockedApi.update).not.toHaveBeenCalled();
+  });
+
+  it("stops handling the shortcut after leaving the page", async () => {
+    const { unmount } = renderEditor();
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    unmount();
+    const event = pressSave({ ctrlKey: true });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(mockedApi.update).not.toHaveBeenCalled();
+  });
+});

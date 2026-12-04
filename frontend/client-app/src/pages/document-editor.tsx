@@ -90,6 +90,26 @@ function DocumentEditorContent() {
     [updateMutation, hasContent]
   );
 
+  const saveNow = () => {
+    if (updateMutation.isPending || !hasContent || latestContentRef.current === null) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    updateMutation.mutate({ content: latestContentRef.current });
+  };
+  const saveNowRef = useRef(saveNow);
+  saveNowRef.current = saveNow;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveNowRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) {
@@ -177,12 +197,8 @@ function DocumentEditorContent() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => {
-                if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-                if (latestContentRef.current !== null) {
-                  updateMutation.mutate({ content: latestContentRef.current });
-                }
-              }}
+              onClick={saveNow}
+              title="Save (Ctrl+S / Cmd+S)"
               disabled={updateMutation.isPending || !hasContent}
               className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition"
             >
