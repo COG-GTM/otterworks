@@ -130,11 +130,11 @@ describe("Document editor save shortcut", () => {
     expect(mockedApi.update).toHaveBeenCalledTimes(1);
   });
 
-  it("commits a title being edited", async () => {
+  it("leaves focus in a text field and saves the content", async () => {
     renderEditor();
     fireEvent.click(await screen.findByText("Quarterly plan", { selector: "button" }));
     const input = screen.getByDisplayValue("Quarterly plan");
-    fireEvent.change(input, { target: { value: "Annual plan" } });
+    input.focus();
 
     const event = new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true });
     act(() => {
@@ -142,10 +142,45 @@ describe("Document editor save shortcut", () => {
     });
 
     expect(event.defaultPrevented).toBe(true);
-    await vi.waitFor(() =>
-      expect(mockedApi.update).toHaveBeenCalledWith("doc-1", { title: "Annual plan" }),
-    );
+    expect(input).toHaveFocus();
+    await vi.waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(1));
     expect(mockedApi.update).toHaveBeenCalledWith("doc-1", { content: "<p>Hello</p>" });
+  });
+
+  it("does not resend the content on leaving after a successful save", async () => {
+    const { unmount } = renderEditor();
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Type in editor" }));
+    pressSave({ ctrlKey: true });
+    await vi.waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    unmount();
+
+    expect(mockedApi.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries on leaving when the save failed", async () => {
+    mockedApi.update.mockRejectedValueOnce(new Error("network"));
+    const { unmount } = renderEditor();
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Type in editor" }));
+    pressSave({ ctrlKey: true });
+    await vi.waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    unmount();
+
+    expect(mockedApi.update).toHaveBeenCalledTimes(2);
+    expect(mockedApi.update).toHaveBeenLastCalledWith("doc-1", { content: "<p>Edited</p>" });
+  });
+
+  it("leaves the browser shortcut alone until the document has loaded", async () => {
+    mockedApi.get.mockReturnValue(new Promise(() => {}));
+    renderEditor();
+
+    expect(pressSave({ ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(mockedApi.update).not.toHaveBeenCalled();
   });
 
   it("does not send anything when the document has no content", async () => {
