@@ -11,7 +11,9 @@ vi.mock("y-websocket", async () => {
         this.awareness = new Awareness(doc);
       }
       on() {}
-      destroy() {}
+      destroy() {
+        this.awareness.destroy();
+      }
     },
   };
 });
