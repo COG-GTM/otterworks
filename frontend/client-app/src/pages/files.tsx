@@ -187,11 +187,22 @@ function FileBrowserContent() {
 
   const files = sortedFiles;
 
-  const submitNewFolder = () => {
+  const submitNewFolder = async () => {
     const name = newFolderName.trim();
-    if (!name) return;
+    if (!name || createFolderMutation.isPending) return;
+    // Refetch so the check also covers a list that is still loading or was changed elsewhere.
+    let siblings = folders;
+    try {
+      siblings = await queryClient.fetchQuery({
+        queryKey: ["folders", "list", folderId],
+        queryFn: () => filesApi.listFolders(folderId),
+        staleTime: 0,
+      });
+    } catch {
+      // Fall back to the cached list if the refetch fails.
+    }
     const normalized = name.toLowerCase();
-    if (folders.some((f) => f.name.trim().toLowerCase() === normalized)) {
+    if (siblings.some((f) => f.name.trim().toLowerCase() === normalized)) {
       setNewFolderError("A folder with this name already exists");
       return;
     }
