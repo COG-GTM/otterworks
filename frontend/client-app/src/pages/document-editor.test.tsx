@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -58,7 +58,9 @@ function renderEditor() {
 
 function pressSave(init: KeyboardEventInit) {
   const event = new KeyboardEvent("keydown", { key: "s", bubbles: true, cancelable: true, ...init });
-  window.dispatchEvent(event);
+  act(() => {
+    window.dispatchEvent(event);
+  });
   return event;
 }
 
