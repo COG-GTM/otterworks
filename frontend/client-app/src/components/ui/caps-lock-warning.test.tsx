@@ -65,6 +65,15 @@ describe("Caps Lock warning", () => {
       expect(screen.getByText("Caps Lock is on")).toBeInTheDocument();
     });
 
+    it("ignores a Caps Lock keyup whose keydown happened in another field", () => {
+      renderWithRouter(<LoginPage />);
+      const password = screen.getByLabelText("Password");
+
+      pressKey(password, true);
+      fireEvent.keyUp(password, { key: "CapsLock", modifierCapsLock: true });
+      expect(screen.getByText("Caps Lock is on")).toBeInTheDocument();
+    });
+
     it("does not guess the state when Caps Lock is the first key pressed", () => {
       renderWithRouter(<LoginPage />);
       const password = screen.getByLabelText("Password");
@@ -92,6 +101,15 @@ describe("Caps Lock warning", () => {
 
         fireEvent.keyUp(password, { key: "CapsLock", modifierCapsLock: false });
         expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
+      });
+
+      it("shows the warning when Caps Lock is the first key pressed", () => {
+        vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+        renderWithRouter(<LoginPage />);
+        const password = screen.getByLabelText("Password");
+
+        fireEvent.keyDown(password, { key: "CapsLock", modifierCapsLock: true });
+        expect(screen.getByText("Caps Lock is on")).toBeInTheDocument();
       });
     });
 
