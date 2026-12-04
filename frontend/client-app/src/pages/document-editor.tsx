@@ -22,10 +22,11 @@ import { documentsApi } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/utils";
 
 export default function DocumentEditorPage() {
+  const { id } = useParams();
   return (
     <AppShell>
       <ErrorBoundary>
-        <DocumentEditorContent />
+        <DocumentEditorContent key={id} />
       </ErrorBoundary>
     </AppShell>
   );
@@ -89,6 +90,36 @@ function DocumentEditorContent() {
     },
     [updateMutation, hasContent]
   );
+
+  const saveNow = () => {
+    if (updateMutation.isPending || !hasContent || latestContentRef.current === null) return;
+    const pendingTimer = saveTimerRef.current;
+    if (pendingTimer) clearTimeout(pendingTimer);
+    updateMutation.mutate(
+      { content: latestContentRef.current },
+      {
+        onSuccess: () => {
+          if (saveTimerRef.current === pendingTimer) saveTimerRef.current = null;
+        },
+      }
+    );
+  };
+  const saveNowRef = useRef(saveNow);
+  saveNowRef.current = saveNow;
+
+  const hasDocument = Boolean(document);
+  useEffect(() => {
+    if (!hasDocument) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (e.repeat) return;
+        saveNowRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hasDocument]);
 
   useEffect(() => {
     return () => {
@@ -177,12 +208,8 @@ function DocumentEditorContent() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => {
-                if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-                if (latestContentRef.current !== null) {
-                  updateMutation.mutate({ content: latestContentRef.current });
-                }
-              }}
+              onClick={saveNow}
+              title="Save (Ctrl+S / Cmd+S)"
               disabled={updateMutation.isPending || !hasContent}
               className="flex items-center gap-1.5 px-3 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition"
             >
