@@ -63,11 +63,20 @@ describe("Document editor title rename", () => {
     const input = await startRename();
     fireEvent.change(input, { target: { value: "Discarded title" } });
     fireEvent.keyDown(input, { key: "Escape" });
-    fireEvent.blur(input);
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(screen.queryByRole("textbox", { name: "Document title" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Original title" })).toBeInTheDocument();
     expect(mockedApi.update).not.toHaveBeenCalled();
+  });
+
+  it("ignores Esc while an input method is composing", async () => {
+    renderPage();
+    const input = await startRename();
+    fireEvent.change(input, { target: { value: "Composed title" } });
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+
+    expect(screen.getByRole("textbox", { name: "Document title" })).toHaveValue("Composed title");
   });
 
   it("saves the trimmed title when Enter is pressed", async () => {
