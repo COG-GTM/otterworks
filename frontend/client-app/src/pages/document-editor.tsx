@@ -46,6 +46,7 @@ function DocumentEditorContent() {
   const latestContentRef = useRef<string | null>(null);
   const documentIdRef = useRef(documentId);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleEditCancelledRef = useRef(false);
 
   documentIdRef.current = documentId;
 
@@ -139,8 +140,9 @@ function DocumentEditorContent() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onBlur={() => {
-                if (title.trim() && title !== document.title) {
-                  updateMutation.mutate({ title: title.trim() });
+                const trimmed = title.trim();
+                if (!titleEditCancelledRef.current && trimmed && trimmed !== document.title) {
+                  updateMutation.mutate({ title: trimmed });
                 }
                 setIsTitleEditing(false);
               }}
@@ -148,7 +150,14 @@ function DocumentEditorContent() {
                 if (e.key === "Enter") {
                   (e.target as HTMLInputElement).blur();
                 }
+                if (e.key === "Escape") {
+                  // Unmounting the focused input can still fire blur, so flag it to skip the save.
+                  titleEditCancelledRef.current = true;
+                  setTitle(document.title);
+                  setIsTitleEditing(false);
+                }
               }}
+              aria-label="Document title"
               className="text-xl font-bold text-gray-900 bg-transparent border-b-2 border-otter-500 outline-none flex-1 min-w-0"
               autoFocus
             />
@@ -158,6 +167,7 @@ function DocumentEditorContent() {
                 type="button"
                 className="text-gray-900 cursor-pointer hover:text-otter-700 truncate bg-transparent border-0 p-0 text-left"
                 onClick={() => {
+                  titleEditCancelledRef.current = false;
                   setTitle(document.title);
                   setIsTitleEditing(true);
                 }}
