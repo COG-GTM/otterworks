@@ -36,7 +36,12 @@ const doc = {
 
 function GoToOtherDocument() {
   const navigate = useNavigate();
-  return <button onClick={() => navigate("/documents/doc-2")}>Go to doc-2</button>;
+  return (
+    <>
+      <button onClick={() => navigate("/documents/doc-2")}>Go to doc-2</button>
+      <button onClick={() => navigate(-1)}>Go back</button>
+    </>
+  );
 }
 
 function renderPage() {
@@ -106,7 +111,7 @@ describe("Document editor delete", () => {
     expect(documentsApi.delete).not.toHaveBeenCalled();
   });
 
-  it("does not carry an open delete prompt over to another document", async () => {
+  it("closes an open delete prompt when moving to another document and back", async () => {
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Delete document" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("Quarterly Plan");
@@ -114,6 +119,12 @@ describe("Document editor delete", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go to doc-2" }));
 
     expect(await screen.findByRole("heading", { name: "Other Doc" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(documentsApi.delete).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+
+    expect(await screen.findByRole("heading", { name: "Quarterly Plan" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(documentsApi.delete).not.toHaveBeenCalled();
   });

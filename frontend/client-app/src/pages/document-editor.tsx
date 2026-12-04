@@ -73,6 +73,10 @@ function DocumentEditorContent() {
   });
 
   useEffect(() => {
+    setDeletePromptDocumentId(null);
+  }, [documentId]);
+
+  useEffect(() => {
     if (document?.content && latestContentRef.current === null) {
       latestContentRef.current = document.content;
       setHasContent(true);
