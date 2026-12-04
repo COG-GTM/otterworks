@@ -5,28 +5,32 @@ import { AlertTriangle } from "lucide-react";
 // on keyboard events, so the warning appears on the first key press while focused.
 export function useCapsLock() {
   const [capsLockOn, setCapsLockOn] = useState(false);
+  const stateKnown = useRef(false);
   const capsLockKeyDown = useRef(false);
 
-  // Events for the Caps Lock key itself report a stale modifier state on some
-  // platforms (e.g. Chrome on Linux), so that key toggles the state instead.
-  // macOS sends only keyup when Caps Lock is turned off, hence the keydown tracking.
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "CapsLock") {
-      setCapsLockOn(event.getModifierState("CapsLock"));
-    } else if (!event.repeat) {
-      capsLockKeyDown.current = true;
-      setCapsLockOn((on) => !on);
-    }
+  const readState = (event: KeyboardEvent<HTMLInputElement>) => {
+    stateKnown.current = true;
+    setCapsLockOn(event.getModifierState("CapsLock"));
   };
 
+  // Events for the Caps Lock key itself can report the pre-toggle state (e.g. Chrome
+  // on Linux), so a press of that key flips the last state read from another key.
+  // Until such a key has been pressed the state is unknown and the warning stays hidden.
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "CapsLock") return readState(event);
+    if (event.repeat) return;
+    capsLockKeyDown.current = true;
+    if (stateKnown.current) setCapsLockOn((on) => !on);
+  };
+
+  // macOS may send only keydown when Caps Lock turns on and only keyup when it turns
+  // off, but reports the new state correctly, so its keyup is trusted as is.
   const onKeyUp = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "CapsLock") {
-      setCapsLockOn(event.getModifierState("CapsLock"));
-    } else if (capsLockKeyDown.current) {
-      capsLockKeyDown.current = false;
-    } else {
-      setCapsLockOn((on) => !on);
-    }
+    if (event.key !== "CapsLock") return readState(event);
+    const pressedHere = capsLockKeyDown.current;
+    capsLockKeyDown.current = false;
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) return readState(event);
+    if (!pressedHere && stateKnown.current) setCapsLockOn((on) => !on);
   };
 
   return {
@@ -34,6 +38,7 @@ export function useCapsLock() {
     onKeyDown,
     onKeyUp,
     onBlur: () => {
+      stateKnown.current = false;
       capsLockKeyDown.current = false;
       setCapsLockOn(false);
     },

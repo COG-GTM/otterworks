@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import LoginPage from "@/pages/login";
 import RegisterPage from "@/pages/register";
 
@@ -65,13 +65,34 @@ describe("Caps Lock warning", () => {
       expect(screen.getByText("Caps Lock is on")).toBeInTheDocument();
     });
 
-    it("hides the warning when turning Caps Lock off sends only keyup (macOS)", () => {
+    it("does not guess the state when Caps Lock is the first key pressed", () => {
       renderWithRouter(<LoginPage />);
       const password = screen.getByLabelText("Password");
 
-      pressKey(password, true);
-      fireEvent.keyUp(password, { key: "CapsLock", modifierCapsLock: false });
+      pressKey(password, true, "CapsLock");
       expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
+
+      pressKey(password, false);
+      expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
+      pressKey(password, true, "CapsLock");
+      expect(screen.getByText("Caps Lock is on")).toBeInTheDocument();
+    });
+
+    describe("on macOS", () => {
+      afterEach(() => vi.restoreAllMocks());
+
+      it("follows keydown-only on and keyup-only off events", () => {
+        vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+        renderWithRouter(<LoginPage />);
+        const password = screen.getByLabelText("Password");
+
+        pressKey(password, false);
+        fireEvent.keyDown(password, { key: "CapsLock", modifierCapsLock: true });
+        expect(screen.getByText("Caps Lock is on")).toBeInTheDocument();
+
+        fireEvent.keyUp(password, { key: "CapsLock", modifierCapsLock: false });
+        expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
+      });
     });
 
     it("keeps the warning in a live region that is always mounted", () => {
