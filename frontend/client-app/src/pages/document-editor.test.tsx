@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Document } from "@/types";
@@ -57,6 +57,15 @@ function renderEditor() {
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
+  );
+}
+
+function GoToSecondDocument() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate("/documents/doc-2")}>
+      Open second document
+    </button>
   );
 }
 
@@ -227,5 +236,35 @@ describe("Document editor save shortcut", () => {
 
     expect(event.defaultPrevented).toBe(false);
     expect(mockedApi.update).not.toHaveBeenCalled();
+  });
+
+  it("flushes pending edits to the old document and saves the new one after switching", async () => {
+    mockedApi.get.mockImplementation(async (id: string) =>
+      id === "doc-2"
+        ? { ...makeDocument("<p>Second</p>"), id: "doc-2", title: "Second doc" }
+        : makeDocument("<p>Hello</p>"),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/documents/doc-1"]}>
+          <GoToSecondDocument />
+          <Routes>
+            <Route path="/documents/:id" element={<DocumentEditorPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Quarterly plan", { selector: "button" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Type in editor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open second document" }));
+    await vi.waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(1));
+    expect(mockedApi.update).toHaveBeenCalledWith("doc-1", { content: "<p>Edited</p>" });
+
+    await screen.findByText("Second doc", { selector: "button" });
+    pressSave({ ctrlKey: true });
+    await vi.waitFor(() => expect(mockedApi.update).toHaveBeenCalledTimes(2));
+    expect(mockedApi.update).toHaveBeenLastCalledWith("doc-2", { content: "<p>Second</p>" });
   });
 });
