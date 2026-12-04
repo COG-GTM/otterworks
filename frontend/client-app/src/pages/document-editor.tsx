@@ -18,6 +18,7 @@ import { CollaborativeEditor } from "@/components/editor/collaborative-editor";
 import { UserPresenceAvatars } from "@/components/editor/user-presence-avatars";
 import { PageLoader } from "@/components/ui/loading-spinner";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { documentsApi } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/utils";
 
@@ -43,6 +44,7 @@ function DocumentEditorContent() {
   const [shareCopied, setShareCopied] = useState(false);
   const [shareStatus, setShareStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasContent, setHasContent] = useState(false);
+  const [deletePromptDocumentId, setDeletePromptDocumentId] = useState<string | null>(null);
   const latestContentRef = useRef<string | null>(null);
   const documentIdRef = useRef(documentId);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -69,6 +71,10 @@ function DocumentEditorContent() {
       navigate("/documents");
     },
   });
+
+  useEffect(() => {
+    setDeletePromptDocumentId(null);
+  }, [documentId]);
 
   useEffect(() => {
     if (document?.content && latestContentRef.current === null) {
@@ -197,7 +203,9 @@ function DocumentEditorContent() {
               Share
             </button>
             <button
-              onClick={() => deleteMutation.mutate()}
+              onClick={() => setDeletePromptDocumentId(documentId)}
+              aria-label="Delete document"
+              title="Delete document"
               className="flex items-center gap-1.5 px-3 py-2 text-sm text-red-600 bg-white border border-red-200 rounded-lg hover:bg-red-50 transition"
             >
               <Trash2 size={16} />
@@ -282,6 +290,19 @@ function DocumentEditorContent() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={deletePromptDocumentId === documentId}
+        title="Delete document"
+        description={`This will delete ${document.title}. This action cannot be undone.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        onConfirm={() => {
+          deleteMutation.mutate();
+          setDeletePromptDocumentId(null);
+        }}
+        onCancel={() => setDeletePromptDocumentId(null)}
+      />
 
       {/* Editor */}
       <CollaborativeEditor
