@@ -187,22 +187,12 @@ function FileBrowserContent() {
 
   const files = sortedFiles;
 
-  const submitNewFolder = async () => {
+  const submitNewFolder = () => {
     const name = newFolderName.trim();
-    if (!name || createFolderMutation.isPending) return;
-    // Refetch so the check also covers a list that is still loading or was changed elsewhere.
-    let siblings = folders;
-    try {
-      siblings = await queryClient.fetchQuery({
-        queryKey: ["folders", "list", folderId],
-        queryFn: () => filesApi.listFolders(folderId),
-        staleTime: 0,
-      });
-    } catch {
-      // Fall back to the cached list if the refetch fails.
-    }
+    // Wait for the current folder's list so the duplicate check sees every sibling.
+    if (!name || foldersLoading || createFolderMutation.isPending) return;
     const normalized = name.toLowerCase();
-    if (siblings.some((f) => f.name.trim().toLowerCase() === normalized)) {
+    if (folders.some((f) => f.name.trim().toLowerCase() === normalized)) {
       setNewFolderError("A folder with this name already exists");
       return;
     }
@@ -213,6 +203,7 @@ function FileBrowserContent() {
     setShowNewFolder(false);
     setNewFolderError(null);
   };
+
   const items = [...folders, ...files];
 
   const toggleSort = (field: SortField) => {
@@ -440,7 +431,8 @@ function FileBrowserContent() {
             />
             <button
               onClick={submitNewFolder}
-              className="px-3 py-1.5 bg-otter-600 text-white rounded-lg text-sm hover:bg-otter-700 transition"
+              disabled={foldersLoading || createFolderMutation.isPending}
+              className="px-3 py-1.5 bg-otter-600 text-white rounded-lg text-sm hover:bg-otter-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Create
             </button>

@@ -104,17 +104,15 @@ describe("Files page: New folder", () => {
     await waitFor(() => expect(api.createFolder).toHaveBeenCalledWith("Reports 2", null));
   });
 
-  it("catches a duplicate created elsewhere after the list was loaded", async () => {
-    api.listFolders
-      .mockResolvedValueOnce([])
-      .mockResolvedValue([folder("f1", "Reports", null)]);
+  it("does not create a folder before the current folder list has loaded", async () => {
+    api.listFolders.mockReturnValue(new Promise<FileItem[]>(() => {}));
     renderFiles();
     const input = await openNewFolder();
 
     fireEvent.change(input, { target: { value: "Reports" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("A folder with this name already exists");
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    fireEvent.keyDown(input, { key: "Enter" });
     expect(api.createFolder).not.toHaveBeenCalled();
   });
 
