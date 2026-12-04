@@ -30,6 +30,7 @@ interface CollaborativeEditorProps {
   documentId: string;
   initialContent?: string;
   onUpdate?: (content: string) => void;
+  onTextChange?: (text: string) => void;
 }
 
 // Web builds use a secure WebSocket (wss) whenever the page itself is served
@@ -49,7 +50,7 @@ const COLLAB_WS_URL =
     ? `${NATIVE_WS_SCHEME}://${NATIVE_WS_HOST}:8085`
     : `${WEB_WS_SCHEME}://localhost:8085`);
 
-export function CollaborativeEditor({ documentId, initialContent, onUpdate }: CollaborativeEditorProps) {
+export function CollaborativeEditor({ documentId, initialContent, onUpdate, onTextChange }: CollaborativeEditorProps) {
   const { user } = useAuthStore();
   const [ydoc] = useState(() => new Y.Doc());
   const [provider, setProvider] = useState<WebsocketProvider | null>(null);
@@ -89,6 +90,8 @@ export function CollaborativeEditor({ documentId, initialContent, onUpdate }: Co
   const [contentLoaded, setContentLoaded] = useState(false);
   // Suppress onUpdate callback while we inject saved content to avoid writing it back
   const suppressSaveRef = useRef(false);
+  const onTextChangeRef = useRef(onTextChange);
+  onTextChangeRef.current = onTextChange;
 
   const editor = useEditor(
     {
@@ -112,6 +115,13 @@ export function CollaborativeEditor({ documentId, initialContent, onUpdate }: Co
           class:
             "prose prose-sm max-w-none focus:outline-none min-h-[500px] px-8 py-6",
         },
+      },
+      onCreate: ({ editor: ed }) => {
+        onTextChangeRef.current?.(ed.getText());
+      },
+      // Fires for local edits, collaborator edits and loaded content alike.
+      onTransaction: ({ editor: ed, transaction }) => {
+        if (transaction.docChanged) onTextChangeRef.current?.(ed.getText());
       },
       onUpdate: ({ editor: ed }) => {
         if (!suppressSaveRef.current) {
