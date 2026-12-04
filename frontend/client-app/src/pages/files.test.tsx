@@ -116,6 +116,23 @@ describe("Files page: New folder", () => {
     expect(api.createFolder).not.toHaveBeenCalled();
   });
 
+  it("waits for the folder list to refresh after a create before checking again", async () => {
+    renderFiles();
+    expect(await screen.findByText("Reports")).toBeInTheDocument();
+    api.listFolders.mockReturnValue(new Promise<FileItem[]>(() => {}));
+    let input = await openNewFolder();
+
+    fireEvent.change(input, { target: { value: "Alpha" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(screen.queryByLabelText("Folder name")).not.toBeInTheDocument());
+
+    input = await openNewFolder();
+    fireEvent.change(input, { target: { value: "Alpha" } });
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(api.createFolder).toHaveBeenCalledTimes(1);
+  });
+
   it("allows the same name inside a different folder", async () => {
     renderFiles("/files?folder=projects");
     await waitFor(() => expect(api.listFolders).toHaveBeenCalledWith("projects"));
