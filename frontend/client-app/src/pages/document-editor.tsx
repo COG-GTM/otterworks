@@ -139,8 +139,9 @@ function DocumentEditorContent() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onBlur={() => {
-                if (title.trim() && title !== document.title) {
-                  updateMutation.mutate({ title: title.trim() });
+                const trimmed = title.trim();
+                if (trimmed && trimmed !== document.title) {
+                  updateMutation.mutate({ title: trimmed });
                 }
                 setIsTitleEditing(false);
               }}
@@ -148,7 +149,12 @@ function DocumentEditorContent() {
                 if (e.key === "Enter") {
                   (e.target as HTMLInputElement).blur();
                 }
+                if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                  setTitle(document.title);
+                  setIsTitleEditing(false);
+                }
               }}
+              aria-label="Document title"
               className="text-xl font-bold text-gray-900 bg-transparent border-b-2 border-otter-500 outline-none flex-1 min-w-0"
               autoFocus
             />
