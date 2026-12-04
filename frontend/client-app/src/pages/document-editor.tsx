@@ -93,7 +93,6 @@ function DocumentEditorContent() {
   const saveNow = () => {
     if (updateMutation.isPending || !hasContent || latestContentRef.current === null) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = null;
     updateMutation.mutate({ content: latestContentRef.current });
   };
   const saveNowRef = useRef(saveNow);
