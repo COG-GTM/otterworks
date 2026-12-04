@@ -40,7 +40,9 @@ function renderPage() {
 
 async function startRename() {
   fireEvent.click(await screen.findByRole("button", { name: "Original title" }));
-  return screen.getByRole("textbox", { name: "Document title" });
+  const input = screen.getByRole("textbox", { name: "Document title" });
+  expect(input).toHaveFocus();
+  return input;
 }
 
 describe("Document editor title rename", () => {
@@ -84,7 +86,6 @@ describe("Document editor title rename", () => {
     const input = await startRename();
     fireEvent.change(input, { target: { value: "  New title  " } });
     fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.blur(input);
 
     await waitFor(() =>
       expect(mockedApi.update).toHaveBeenCalledWith("doc-1", { title: "New title" })
@@ -122,7 +123,6 @@ describe("Document editor title rename", () => {
     const input = await startRename();
     fireEvent.change(input, { target: { value } });
     fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.blur(input);
 
     expect(await screen.findByRole("button", { name: "Original title" })).toBeInTheDocument();
     expect(mockedApi.update).not.toHaveBeenCalled();
