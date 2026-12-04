@@ -44,7 +44,7 @@ function DocumentEditorContent() {
   const [shareCopied, setShareCopied] = useState(false);
   const [shareStatus, setShareStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasContent, setHasContent] = useState(false);
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletePromptDocumentId, setDeletePromptDocumentId] = useState<string | null>(null);
   const latestContentRef = useRef<string | null>(null);
   const documentIdRef = useRef(documentId);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -199,7 +199,7 @@ function DocumentEditorContent() {
               Share
             </button>
             <button
-              onClick={() => setConfirmDeleteOpen(true)}
+              onClick={() => setDeletePromptDocumentId(documentId)}
               aria-label="Delete document"
               title="Delete document"
               className="flex items-center gap-1.5 px-3 py-2 text-sm text-red-600 bg-white border border-red-200 rounded-lg hover:bg-red-50 transition"
@@ -288,16 +288,16 @@ function DocumentEditorContent() {
       )}
 
       <ConfirmDialog
-        open={confirmDeleteOpen}
+        open={deletePromptDocumentId === documentId}
         title="Delete document"
         description={`This will delete ${document.title}. This action cannot be undone.`}
         confirmLabel="Delete"
         variant="destructive"
         onConfirm={() => {
           deleteMutation.mutate();
-          setConfirmDeleteOpen(false);
+          setDeletePromptDocumentId(null);
         }}
-        onCancel={() => setConfirmDeleteOpen(false)}
+        onCancel={() => setDeletePromptDocumentId(null)}
       />
 
       {/* Editor */}
