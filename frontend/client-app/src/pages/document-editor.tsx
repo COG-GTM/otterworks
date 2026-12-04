@@ -20,6 +20,7 @@ import { PageLoader } from "@/components/ui/loading-spinner";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { documentsApi } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/utils";
+import { formatTextStats, getTextStats } from "@/lib/text-stats";
 
 export default function DocumentEditorPage() {
   return (
@@ -43,6 +44,7 @@ function DocumentEditorContent() {
   const [shareCopied, setShareCopied] = useState(false);
   const [shareStatus, setShareStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [hasContent, setHasContent] = useState(false);
+  const [editorText, setEditorText] = useState("");
   const latestContentRef = useRef<string | null>(null);
   const documentIdRef = useRef(documentId);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -216,9 +218,9 @@ function DocumentEditorContent() {
           <Users size={12} />
           {(document.collaborators ?? []).filter((c) => c.isOnline).length} online
         </span>
-        {document.wordCount > 0 && (
-          <span>{document.wordCount} words</span>
-        )}
+        <span data-testid="document-text-stats">
+          {formatTextStats(getTextStats(editorText))}
+        </span>
       </div>
 
       {/* Share dialog */}
@@ -289,6 +291,7 @@ function DocumentEditorContent() {
         documentId={documentId}
         initialContent={document.content}
         onUpdate={debouncedSave}
+        onTextChange={setEditorText}
       />
     </div>
   );
