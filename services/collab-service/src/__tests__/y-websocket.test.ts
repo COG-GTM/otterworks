@@ -7,6 +7,21 @@ import { WebsocketProvider } from 'y-websocket';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { setupWSConnection, docs } = require('y-websocket/bin/utils');
 
+const withTimeout = <T>(promise: Promise<T>, label: string, ms = 5000): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+
 describe('y-websocket editor transport (ws)', () => {
   let httpServer: Server;
   let wss: WebSocketServer;
@@ -42,10 +57,13 @@ describe('y-websocket editor transport (ws)', () => {
     const providerB = new WebsocketProvider(url, 'ws-sync-doc', docB, opts);
 
     try {
-      await Promise.all(
-        [providerA, providerB].map(
-          (p) => new Promise<void>((resolve) => p.once('sync', () => resolve())),
+      await withTimeout(
+        Promise.all(
+          [providerA, providerB].map(
+            (p) => new Promise<void>((resolve) => p.once('sync', () => resolve())),
+          ),
         ),
+        'initial sync',
       );
 
       const received = new Promise<string>((resolve) => {
@@ -55,7 +73,7 @@ describe('y-websocket editor transport (ws)', () => {
       });
       docA.getText('content').insert(0, 'hello from A');
 
-      await expect(received).resolves.toBe('hello from A');
+      await expect(withTimeout(received, 'edit delivery')).resolves.toBe('hello from A');
     } finally {
       providerA.destroy();
       providerB.destroy();
