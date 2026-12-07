@@ -390,6 +390,7 @@ jobs:
         working-directory: demo-platform/dashboard
       - run: npm run lint
         working-directory: demo-platform/dashboard
+      - run: node --test scripts/tests/tar-lockfile-guard.test.mjs
       # Scoped to the control plane. `scripts/` has a backlog of findings that
       # would make this gate permanently red, and so ignored; widen it once
       # that is cleared.
