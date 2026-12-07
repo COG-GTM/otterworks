@@ -52,7 +52,7 @@ paths:
         - name: title
           in: query
           required: false
-          description: Case-insensitive title substring match.
+          description: Case-insensitive title match (SQL LIKE `%title%`; `%` and `_` in the value act as wildcards).
           schema:
             type: string
         - name: content_type
