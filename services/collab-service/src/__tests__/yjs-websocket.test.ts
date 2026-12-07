@@ -1,29 +1,29 @@
 import { createServer, Server } from 'http';
 import { AddressInfo } from 'net';
 import WebSocket, { WebSocketServer } from 'ws';
+import type { Logger } from 'pino';
 import * as Y from 'yjs';
+import { handleYjsConnection } from '../handlers/yjs-connection';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { setupWSConnection, docs } = require('y-websocket/bin/utils');
+const { docs } = require('y-websocket/bin/utils');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { WebsocketProvider } = require('y-websocket');
 
-// Mirrors the y-websocket wiring in src/index.ts (noServer + handleUpgrade) so the
-// editor's Yjs path runs on the resolved `ws` release, not only Socket.IO.
+// Runs the production Yjs connection handler behind the same noServer + handleUpgrade
+// wiring as src/index.ts, so the editor's path is tested on the resolved `ws` release.
 describe('y-websocket server on ws', () => {
   let httpServer: Server;
   let wss: WebSocketServer;
   let url: string;
+  const logger = { info: jest.fn(), warn: jest.fn() } as unknown as Logger;
   const providers: Array<{ destroy: () => void; awareness: { destroy: () => void } }> =
     [];
 
   beforeAll(async () => {
     httpServer = createServer();
     wss = new WebSocketServer({ noServer: true });
-    wss.on('connection', (conn, req) => {
-      conn.on('error', () => undefined);
-      setupWSConnection(conn, req);
-    });
+    wss.on('connection', (conn, req) => handleYjsConnection(conn, req, logger));
     httpServer.on('upgrade', (req, socket, head) => {
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
     });
@@ -77,7 +77,7 @@ describe('y-websocket server on ws', () => {
   });
 
   it('closes a connection that sends more fragments than the server buffers', async () => {
-    const attacker = new WebSocket(`${url}/fragment-flood`);
+    const attacker = new WebSocket(`${url}/fragment-flood?token=secret-jwt`);
     await new Promise((resolve) => attacker.once('open', resolve));
     const closed = new Promise<number>((resolve) => attacker.once('close', resolve));
 
@@ -86,5 +86,12 @@ describe('y-websocket server on ws', () => {
       attacker.send(fragment, { binary: true, fin: false });
 
     expect(await closed).toBe(1008);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/fragment-flood' }),
+      'y-websocket_connection_error',
+    );
+    expect(JSON.stringify((logger.warn as jest.Mock).mock.calls)).not.toContain(
+      'secret-jwt',
+    );
   });
 });
