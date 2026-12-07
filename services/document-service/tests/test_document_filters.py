@@ -110,8 +110,6 @@ async def _seed(db_session: AsyncSession, owner_id: uuid.UUID, title: str, **kwa
     await db_session.commit()
 
 
-# SQLite stores uuids as bare hex, so the repository is called with ``.hex`` to
-# match the stored form the way a hyphenated uuid matches on PostgreSQL.
 @pytest.mark.asyncio
 async def test_title_injection_returns_only_callers_literal_matches(
     db_session: AsyncSession, owner_id: uuid.UUID
@@ -123,12 +121,30 @@ async def test_title_injection_returns_only_callers_literal_matches(
     await _seed(db_session, uuid.uuid4(), "Someone else's")
     repo = DocumentQueryRepository(db_session)
 
-    rows = await repo.search_documents(owner_id=owner_id.hex, title_contains=injected)
-    total = await repo.count_documents(owner_id=owner_id.hex, title_contains=injected)
+    rows = await repo.search_documents(owner_id=str(owner_id), title_contains=injected)
+    total = await repo.count_documents(owner_id=str(owner_id), title_contains=injected)
 
     assert [row["title"] for row in rows] == [f"{injected} notes"]
-    assert {row["owner_id"] for row in rows} == {owner_id.hex}
+    assert {uuid.UUID(str(row["owner_id"])) for row in rows} == {owner_id}
     assert total == 1
+
+
+@pytest.mark.asyncio
+async def test_authenticated_title_injection_lists_only_callers_documents(
+    client: AsyncClient, db_session: AsyncSession, owner_id: uuid.UUID
+):
+    injected = "x' OR '1'='1"
+    await _seed(db_session, owner_id, f"{injected} notes")
+    await _seed(db_session, owner_id, "Other")
+    await _seed(db_session, uuid.uuid4(), f"{injected} notes")
+
+    resp = await client.get("/api/v1/documents/", params={"title": injected})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [d["title"] for d in body["items"]] == [f"{injected} notes"]
+    assert {d["owner_id"] for d in body["items"]} == {str(owner_id)}
+    assert body["total"] == 1
 
 
 @pytest.mark.asyncio
@@ -140,7 +156,7 @@ async def test_content_type_injection_does_not_cross_owners(
     repo = DocumentQueryRepository(db_session)
 
     rows = await repo.search_documents(
-        owner_id=owner_id.hex, content_type="text/markdown' OR '1'='1"
+        owner_id=str(owner_id), content_type="text/markdown' OR '1'='1"
     )
 
     assert rows == []

@@ -8,9 +8,10 @@ those filters and reads the ``documents`` table directly.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import structlog
-from sqlalchemy import ColumnElement, column, false, func, select, table
+from sqlalchemy import ColumnElement, Uuid, column, false, func, literal, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger()
@@ -57,9 +58,9 @@ class DocumentQueryRepository:
         c = _documents.c
         clauses = [c.is_deleted == false(), c.is_template == false()]
         if owner_id:
-            clauses.append(c.owner_id == owner_id)
+            clauses.append(c.owner_id == literal(UUID(str(owner_id)), Uuid()))
         if folder_id:
-            clauses.append(c.folder_id == folder_id)
+            clauses.append(c.folder_id == literal(UUID(str(folder_id)), Uuid()))
         if title_contains:
             clauses.append(func.lower(c.title).like(func.lower(f"%{title_contains}%")))
         if content_type:
