@@ -149,6 +149,18 @@ jobs:
       - run: poetry run ruff check .
       - run: poetry run pytest --cov=app
 
+  # Lockfile floors for npm advisories (security/npm/lockfile-floors.json).
+  # Runs on every change so a lockfile regeneration cannot quietly resolve a
+  # vulnerable version again.
+  npm-lockfile-floors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node security/npm/check-lockfile-floors.mjs
+
   # Node.js - Collaboration Service
   collab-service:
     needs: detect-changes

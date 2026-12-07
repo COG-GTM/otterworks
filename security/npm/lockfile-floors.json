@@ -1,0 +1,14 @@
+{
+  "lockfiles": [
+    "services/collab-service/package-lock.json",
+    "frontend/client-app/package-lock.json",
+    "frontend/admin-dashboard/package-lock.json",
+    "demo-platform/dashboard/package-lock.json"
+  ],
+  "floors": {
+    "ws": {
+      "advisory": "CVE-2026-140009 (ws memory exhaustion)",
+      "fixed": ["8.23.0", "7.5.14", "6.2.7", "5.2.8"]
+    }
+  }
+}

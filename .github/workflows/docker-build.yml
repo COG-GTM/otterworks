@@ -70,8 +70,24 @@ jobs:
           java-version: '11'
       - run: ./mvnw test -B
 
+  npm-lockfile-floors:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # Lockfiles of the images this workflow ships.
+      - run: >-
+          node security/npm/check-lockfile-floors.mjs
+          services/collab-service/package-lock.json
+          frontend/client-app/package-lock.json
+          frontend/admin-dashboard/package-lock.json
+
   build-and-push:
-    needs: [auth-service-tests, report-service-tests, legacy-portal-tests]
+    needs: [auth-service-tests, report-service-tests, legacy-portal-tests, npm-lockfile-floors]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
