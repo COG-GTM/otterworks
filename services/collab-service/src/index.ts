@@ -130,6 +130,10 @@ const collabManager = setupCollaborationHandlers(
 // y-websocket server for TipTap/Yjs collaborative editing
 const wss = new WebSocketServer({ noServer: true });
 wss.on('connection', (conn, req) => {
+  // ws emits 'error' (then closes) when a client breaches its frame limits; unhandled, it crashes the process.
+  conn.on('error', (err) =>
+    logger.warn({ err, url: req.url }, 'y-websocket_connection_error'),
+  );
   setupWSConnection(conn, req);
   logger.info({ url: req.url }, 'y-websocket_client_connected');
 });
