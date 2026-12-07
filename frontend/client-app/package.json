@@ -48,7 +48,7 @@
   "overrides": {
     "form-data": "^4.0.6",
     "linkify-it": "^5.0.1",
-    "ws": "^8.21.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.1",
