@@ -8,9 +8,10 @@ those filters and reads the ``documents`` table directly.
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import structlog
-from sqlalchemy import text
+from sqlalchemy import ColumnElement, Uuid, column, false, func, literal, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger()
@@ -31,6 +32,16 @@ COLUMNS = (
 )
 
 
+SORTABLE_COLUMNS = frozenset(COLUMNS)
+SORT_DIRECTIONS = frozenset({"asc", "desc"})
+
+_documents = table("documents", *(column(name) for name in COLUMNS))
+
+
+class InvalidSortError(ValueError):
+    """Raised when the caller asks for a sort column or direction not on the allow-list."""
+
+
 class DocumentQueryRepository:
     """Reads the document table for the list endpoint's metadata filters."""
 
@@ -43,17 +54,18 @@ class DocumentQueryRepository:
         title_contains: str | None,
         content_type: str | None,
         folder_id: str | None = None,
-    ) -> str:
-        clauses = ["is_deleted = false", "is_template = false"]
+    ) -> list[ColumnElement[bool]]:
+        c = _documents.c
+        clauses = [c.is_deleted == false(), c.is_template == false()]
         if owner_id:
-            clauses.append(f"owner_id = '{owner_id}'")
+            clauses.append(c.owner_id == literal(UUID(str(owner_id)), Uuid()))
         if folder_id:
-            clauses.append(f"folder_id = '{folder_id}'")
+            clauses.append(c.folder_id == literal(UUID(str(folder_id)), Uuid()))
         if title_contains:
-            clauses.append(f"lower(title) LIKE lower('%{title_contains}%')")
+            clauses.append(func.lower(c.title).like(func.lower(f"%{title_contains}%")))
         if content_type:
-            clauses.append(f"content_type = '{content_type}'")
-        return " AND ".join(clauses)
+            clauses.append(c.content_type == content_type)
+        return clauses
 
     async def count_documents(
         self,
@@ -64,15 +76,10 @@ class DocumentQueryRepository:
         folder_id: str | None = None,
     ) -> int:
         """Count documents matching the metadata filters."""
-        sql = (
-            "SELECT count(*) FROM documents WHERE "
-            + self._where(owner_id, title_contains, content_type, folder_id)
+        where = self._where(owner_id, title_contains, content_type, folder_id)
+        result = await self.db.execute(
+            select(func.count()).select_from(_documents).where(*where)
         )
-        # The interpolated statement is the OW-SEC-401 lab fixture (see
-        # security/equivalence/findings.yaml); the refactor removes the
-        # interpolation and this suppression together.
-        # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
-        result = await self.db.execute(text(sql))
         return int(result.scalar_one())
 
     async def search_documents(
@@ -87,16 +94,25 @@ class DocumentQueryRepository:
         limit: int = 20,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
-        """Return document rows matching the metadata filters, newest first."""
-        sql = (
-            f"SELECT {', '.join(COLUMNS)} FROM documents WHERE "
-            + self._where(owner_id, title_contains, content_type, folder_id)
-            + f" ORDER BY {sort} {direction} LIMIT {limit} OFFSET {offset}"
+        """Return document rows matching the metadata filters, newest first.
+
+        ``sort`` and ``direction`` must come from ``SORTABLE_COLUMNS`` and
+        ``SORT_DIRECTIONS``; anything else raises ``InvalidSortError``.
+        """
+        sort_key = sort.strip().lower()
+        direction_key = direction.strip().lower()
+        if sort_key not in SORTABLE_COLUMNS:
+            raise InvalidSortError(f"Unsupported sort column: {sort!r}")
+        if direction_key not in SORT_DIRECTIONS:
+            raise InvalidSortError(f"Unsupported sort direction: {direction!r}")
+        order_column = _documents.c[sort_key]
+        stmt = (
+            select(_documents)
+            .where(*self._where(owner_id, title_contains, content_type, folder_id))
+            .order_by(order_column.asc() if direction_key == "asc" else order_column.desc())
+            .limit(int(limit))
+            .offset(int(offset))
         )
-        logger.debug("document_filter_query", sort=sort, direction=direction)
-        # The interpolated statement is the OW-SEC-401 lab fixture (see
-        # security/equivalence/findings.yaml); the refactor removes the
-        # interpolation and this suppression together.
-        # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
-        result = await self.db.execute(text(sql))
+        logger.debug("document_filter_query", sort=sort_key, direction=direction_key)
+        result = await self.db.execute(stmt)
         return [dict(row._mapping) for row in result]
