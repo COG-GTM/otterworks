@@ -177,6 +177,19 @@ async def test_repository_rejects_unlisted_sort(
 
 
 @pytest.mark.asyncio
+async def test_repository_sorts_by_content(db_session: AsyncSession, owner_id: uuid.UUID):
+    for title, content in [("B", "bravo"), ("A", "charlie"), ("C", "alpha")]:
+        db_session.add(Document(title=title, content=content, owner_id=owner_id))
+    await db_session.commit()
+
+    rows = await DocumentQueryRepository(db_session).search_documents(
+        owner_id=str(owner_id), sort="content", direction="asc"
+    )
+
+    assert [row["content"] for row in rows] == ["alpha", "bravo", "charlie"]
+
+
+@pytest.mark.asyncio
 async def test_repository_accepts_case_and_whitespace_variants_of_listed_sort(
     db_session: AsyncSession,
 ):
