@@ -9,9 +9,15 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
 const config = JSON.parse(readFileSync(join(here, 'lockfile-floors.json'), 'utf8'));
 
-const parse = (v) => v.split(/[-+]/)[0].split('.').map(Number);
+// [major, minor, patch, release]: release is 0 for a prerelease, so 8.23.0-rc.1 sorts below 8.23.0.
+const parse = (v) => {
+  const core = v.split('+')[0];
+  const dash = core.indexOf('-');
+  const nums = (dash < 0 ? core : core.slice(0, dash)).split('.').map(Number);
+  return [...nums, dash < 0 ? 1 : 0];
+};
 const below = (a, b) => {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i];
+  for (let i = 0; i < 4; i++) if (a[i] !== b[i]) return a[i] < b[i];
   return false;
 };
 
@@ -34,7 +40,7 @@ for (const lockfile of config.lockfiles) {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${lockfile} ${path} ${meta.version}`);
     if (!ok) {
       failures++;
-      console.error(`  ${name} ${meta.version} is vulnerable to ${floor.advisory}; need >= ${fixed ? fixed.join('.') : floor.fixed[0]}`);
+      console.error(`  ${name} ${meta.version} is vulnerable to ${floor.advisory}; need >= ${fixed ? fixed.slice(0, 3).join('.') : floor.fixed[0]}`);
     }
   }
 }
