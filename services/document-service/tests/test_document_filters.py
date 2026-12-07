@@ -149,7 +149,7 @@ async def test_content_type_injection_does_not_cross_owners(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("sort", "direction"),
-    [("id;select 1", "desc"), ("owner_id", "desc"), ("title", "desc, (select 1)")],
+    [("id;select 1", "desc"), ("content", "desc"), ("title", "desc, (select 1)")],
 )
 async def test_repository_rejects_unlisted_sort(
     db_session: AsyncSession, sort: str, direction: str
@@ -158,6 +158,17 @@ async def test_repository_rejects_unlisted_sort(
         await DocumentQueryRepository(db_session).search_documents(
             sort=sort, direction=direction
         )
+
+
+@pytest.mark.asyncio
+async def test_repository_accepts_case_and_whitespace_variants_of_listed_sort(
+    db_session: AsyncSession,
+):
+    rows = await DocumentQueryRepository(db_session).search_documents(
+        sort=" TITLE ", direction=" ASC "
+    )
+    assert rows == []
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(

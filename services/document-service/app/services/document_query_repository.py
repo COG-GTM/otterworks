@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import structlog
-from sqlalchemy import text
+from sqlalchemy import ColumnElement, column, false, func, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger()
@@ -31,10 +31,10 @@ COLUMNS = (
 )
 
 
-SORTABLE_COLUMNS = frozenset(
-    {"title", "content_type", "word_count", "version", "created_at", "updated_at"}
-)
+SORTABLE_COLUMNS = frozenset(COLUMNS) - {"content"}
 SORT_DIRECTIONS = frozenset({"asc", "desc"})
+
+_documents = table("documents", *(column(name) for name in COLUMNS))
 
 
 class InvalidSortError(ValueError):
@@ -53,22 +53,18 @@ class DocumentQueryRepository:
         title_contains: str | None,
         content_type: str | None,
         folder_id: str | None = None,
-    ) -> tuple[str, dict[str, Any]]:
-        clauses = ["is_deleted = false", "is_template = false"]
-        params: dict[str, Any] = {}
+    ) -> list[ColumnElement[bool]]:
+        c = _documents.c
+        clauses = [c.is_deleted == false(), c.is_template == false()]
         if owner_id:
-            clauses.append("owner_id = :owner_id")
-            params["owner_id"] = owner_id
+            clauses.append(c.owner_id == owner_id)
         if folder_id:
-            clauses.append("folder_id = :folder_id")
-            params["folder_id"] = folder_id
+            clauses.append(c.folder_id == folder_id)
         if title_contains:
-            clauses.append("lower(title) LIKE lower(:title_pattern)")
-            params["title_pattern"] = f"%{title_contains}%"
+            clauses.append(func.lower(c.title).like(func.lower(f"%{title_contains}%")))
         if content_type:
-            clauses.append("content_type = :content_type")
-            params["content_type"] = content_type
-        return " AND ".join(clauses), params
+            clauses.append(c.content_type == content_type)
+        return clauses
 
     async def count_documents(
         self,
@@ -79,9 +75,9 @@ class DocumentQueryRepository:
         folder_id: str | None = None,
     ) -> int:
         """Count documents matching the metadata filters."""
-        where, params = self._where(owner_id, title_contains, content_type, folder_id)
+        where = self._where(owner_id, title_contains, content_type, folder_id)
         result = await self.db.execute(
-            text(f"SELECT count(*) FROM documents WHERE {where}"), params
+            select(func.count()).select_from(_documents).where(*where)
         )
         return int(result.scalar_one())
 
@@ -102,16 +98,20 @@ class DocumentQueryRepository:
         ``sort`` and ``direction`` must come from ``SORTABLE_COLUMNS`` and
         ``SORT_DIRECTIONS``; anything else raises ``InvalidSortError``.
         """
-        if sort not in SORTABLE_COLUMNS:
+        sort_key = sort.strip().lower()
+        direction_key = direction.strip().lower()
+        if sort_key not in SORTABLE_COLUMNS:
             raise InvalidSortError(f"Unsupported sort column: {sort!r}")
-        if direction.lower() not in SORT_DIRECTIONS:
+        if direction_key not in SORT_DIRECTIONS:
             raise InvalidSortError(f"Unsupported sort direction: {direction!r}")
-        where, params = self._where(owner_id, title_contains, content_type, folder_id)
-        params.update(limit=int(limit), offset=int(offset))
-        sql = (
-            f"SELECT {', '.join(COLUMNS)} FROM documents WHERE {where}"
-            f" ORDER BY {sort} {direction.lower()} LIMIT :limit OFFSET :offset"
+        order_column = _documents.c[sort_key]
+        stmt = (
+            select(_documents)
+            .where(*self._where(owner_id, title_contains, content_type, folder_id))
+            .order_by(order_column.asc() if direction_key == "asc" else order_column.desc())
+            .limit(int(limit))
+            .offset(int(offset))
         )
-        logger.debug("document_filter_query", sort=sort, direction=direction)
-        result = await self.db.execute(text(sql), params)
+        logger.debug("document_filter_query", sort=sort_key, direction=direction_key)
+        result = await self.db.execute(stmt)
         return [dict(row._mapping) for row in result]
