@@ -298,6 +298,18 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # CVE-2026-140238: no npm lockfile may resolve tar < 8.0.0
+  tar-lockfile-guard:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.web-app == 'true' || needs.detect-changes.outputs.admin-dashboard == 'true' || needs.detect-changes.outputs.demo-platform == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node --test scripts/tests/tar-lockfile-guard.test.mjs
+
   # Angular - Admin Dashboard
   admin-dashboard:
     needs: detect-changes
@@ -390,7 +402,6 @@ jobs:
         working-directory: demo-platform/dashboard
       - run: npm run lint
         working-directory: demo-platform/dashboard
-      - run: node --test scripts/tests/tar-lockfile-guard.test.mjs
       # Scoped to the control plane. `scripts/` has a backlog of findings that
       # would make this gate permanently red, and so ignored; widen it once
       # that is cleared.
