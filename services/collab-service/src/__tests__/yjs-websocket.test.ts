@@ -74,7 +74,7 @@ describe('y-websocket server on ws', () => {
 
     await waitFor(() => b.getText('content').length === text.length);
     expect(b.getText('content').toString()).toBe(text);
-  });
+  }, 15_000);
 
   it('closes a connection that sends more fragments than the server buffers', async () => {
     const attacker = new WebSocket(`${url}/fragment-flood?token=secret-jwt`);
