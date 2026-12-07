@@ -70,8 +70,17 @@ jobs:
           java-version: '11'
       - run: ./mvnw test -B
 
+  npm-lockfile-floors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node security/npm/check-lockfile-floors.mjs
+
   build-and-push:
-    needs: [auth-service-tests, report-service-tests, legacy-portal-tests]
+    needs: [auth-service-tests, report-service-tests, legacy-portal-tests, npm-lockfile-floors]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
