@@ -49,6 +49,34 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+        - name: title
+          in: query
+          required: false
+          description: Case-insensitive title substring match.
+          schema:
+            type: string
+        - name: content_type
+          in: query
+          required: false
+          description: Exact content type match.
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          description: Sort column (case-insensitive, surrounding whitespace ignored).
+          schema:
+            type: string
+            enum: [id, title, content_type, owner_id, folder_id, is_deleted, is_template, word_count, version, created_at, updated_at]
+            default: updated_at
+        - name: direction
+          in: query
+          required: false
+          description: Sort direction (case-insensitive, surrounding whitespace ignored).
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
       security:
         - bearerAuth: []
       responses:
@@ -58,6 +86,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DocumentListResponse"
+        "400":
+          description: Unsupported sort/direction, or a filter the database rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Invalid sort or direction"
     post:
       operationId: createDocument
       summary: Create a new document
