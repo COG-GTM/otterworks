@@ -36,6 +36,13 @@ for (const lockfile of lockfiles) {
     const name = meta.name ?? path.split('node_modules/').pop();
     const floor = config.floors[name];
     if (!path || !floor || !meta.version) continue;
+    // npm ci installs `resolved`, so a registry tarball must carry the version the entry claims.
+    const tarball = meta.resolved?.match(/\/-\/[^/]+-(\d[^/]*)\.tgz$/)?.[1];
+    if (tarball && tarball !== meta.version) {
+      failures++;
+      console.error(`FAIL ${lockfile} ${path} claims ${meta.version} but resolves ${meta.resolved}`);
+      continue;
+    }
     const version = parse(meta.version);
     const fixed = floor.fixed.map(parse).find((f) => f[0] === version[0]);
     const ok = fixed ? !below(version, fixed) : version[0] > Math.max(...floor.fixed.map((f) => parse(f)[0]));
