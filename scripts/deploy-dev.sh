@@ -31,6 +31,12 @@ GOLDEN_HOST_SUFFIX="${GOLDEN_HOST_SUFFIX:-otterworks.app}"
 JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32)}"
 # Rails (admin-service) session key. Stable value recommended across redeploys.
 SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(openssl rand -hex 64)}"
+# Shared secret for admin-service's alert ingest webhook (POST
+# /api/v1/admin/alerts/ingest), also sent by file-service/notification-service
+# alerts. admin-service rejects alerts when it is unset. Derived from JWT_SECRET
+# so it stays stable across redeploys whenever JWT_SECRET does.
+# printf is a builtin, so JWT_SECRET never appears in a process's arguments.
+ALERT_WEBHOOK_SECRET="${ALERT_WEBHOOK_SECRET:-$(printf 'otterworks-alert-webhook:%s' "${JWT_SECRET}" | openssl dgst -sha256 | awk '{print $NF}')}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -335,6 +341,13 @@ build_helm_args() {
     case "$service" in
       api-gateway|auth-service|document-service|collab-service|admin-service)
         add_secret JWT_SECRET "${JWT_SECRET}" ;;
+    esac
+  fi
+
+  if [ -n "${ALERT_WEBHOOK_SECRET:-}" ]; then
+    case "$service" in
+      admin-service|file-service|notification-service)
+        add_secret ALERT_WEBHOOK_SECRET "${ALERT_WEBHOOK_SECRET}" ;;
     esac
   fi
 

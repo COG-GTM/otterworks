@@ -46,6 +46,15 @@ RSpec.describe Api::V1::Admin::AlertsController do
       expect(Incident.count).to eq(2)
     end
 
+    it 'stops honoring dedup=false once a service hits the bypass limit' do
+      (described_class::DEDUP_BYPASS_LIMIT + 2).times do
+        post :ingest, params: { alerts: [firing_alert(labels: { dedup: 'false' })] }
+      end
+      expect(Incident.count).to eq(described_class::DEDUP_BYPASS_LIMIT)
+      expect(DevinSessionService).to have_received(:create_session)
+        .exactly(described_class::DEDUP_BYPASS_LIMIT).times
+    end
+
     it 'rejects payloads without an alerts array' do
       post :ingest, params: { foo: 'bar' }
       expect(response).to have_http_status(:bad_request)
@@ -67,6 +76,75 @@ RSpec.describe Api::V1::Admin::AlertsController do
 
       expect(SlackNotifierService).to have_received(:notify_incident)
         .with(hash_including(reporter_email: nil))
+    end
+  end
+
+  describe 'alert secret' do
+    let(:secret) { 'test-alert-secret' }
+
+    def stub_alert_secret(value)
+      allow(ENV).to receive(:fetch).and_call_original
+      allow(ENV).to receive(:fetch).with('ALERT_WEBHOOK_SECRET', nil).and_return(value)
+    end
+
+    before { stub_alert_secret(secret) }
+
+    it "rejects a normal user's token without the secret and creates no incident" do
+      request.headers.merge!(auth_headers(email: 'user@example.com', role: 'user'))
+
+      post :ingest, params: { alerts: [firing_alert] }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(Incident.count).to eq(0)
+      expect(DevinSessionService).not_to have_received(:create_session)
+    end
+
+    it 'rejects a wrong X-Alert-Secret' do
+      request.headers['X-Alert-Secret'] = 'wrong'
+
+      post :ingest, params: { alerts: [firing_alert] }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(Incident.count).to eq(0)
+    end
+
+    it 'accepts the secret as X-Alert-Secret' do
+      request.headers['X-Alert-Secret'] = secret
+
+      post :ingest, params: { alerts: [firing_alert] }
+
+      expect(response).to have_http_status(:ok)
+      expect(Incident.count).to eq(1)
+    end
+
+    it 'accepts the secret as a Bearer token (Grafana contact point)' do
+      request.headers['Authorization'] = "Bearer #{secret}"
+
+      post :ingest, params: { alerts: [firing_alert] }
+
+      expect(response).to have_http_status(:ok)
+      expect(Incident.count).to eq(1)
+    end
+
+    it 'rejects every request when the secret is set but blank' do
+      stub_alert_secret('  ')
+
+      post :ingest, params: { alerts: [firing_alert] }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(Incident.count).to eq(0)
+    end
+
+    it 'fails closed outside development/test when the secret is unset' do
+      stub_alert_secret(nil)
+      allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new('production'))
+      request.headers.merge!(auth_headers(email: 'user@example.com', role: 'user'))
+
+      post :ingest, params: { alerts: [firing_alert] }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(Incident.count).to eq(0)
+      expect(DevinSessionService).not_to have_received(:create_session)
     end
   end
 end

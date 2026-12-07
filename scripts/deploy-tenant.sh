@@ -68,6 +68,12 @@ ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 DB_PASSWORD="${DB_PASSWORD:?ERROR: DB_PASSWORD must be set}"
 JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32)}"
 SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(openssl rand -hex 64)}"
+# Shared secret for admin-service's alert ingest webhook (POST
+# /api/v1/admin/alerts/ingest), also sent by file-service/notification-service
+# alerts. admin-service rejects alerts when it is unset. Derived from JWT_SECRET
+# (and the tenant id) so it stays stable across redeploys whenever JWT_SECRET does.
+# printf is a builtin, so JWT_SECRET never appears in a process's arguments.
+ALERT_WEBHOOK_SECRET="${ALERT_WEBHOOK_SECRET:-$(printf 'otterworks-alert-webhook:%s:%s' "$(sanitize_id "${ATTENDEE_ID}")" "${JWT_SECRET}" | openssl dgst -sha256 | awk '{print $NF}')}"
 
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
 T_DB_NAME="$(tenant_db_name "${ATTENDEE_ID}")"

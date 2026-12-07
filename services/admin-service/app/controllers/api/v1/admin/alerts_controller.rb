@@ -27,6 +27,13 @@ module Api
           'info'     => 'low',
         }.freeze
 
+        # `dedup=false` opens a fresh incident (and Devin session) per alert.
+        # Cap how many incidents one service can open that way per window so a
+        # sender cannot start unbounded sessions; past the cap the default
+        # one-open-incident-per-service dedup applies again.
+        DEDUP_BYPASS_LIMIT  = ENV.fetch('ALERT_DEDUP_BYPASS_LIMIT', 5).to_i
+        DEDUP_BYPASS_WINDOW = 10.minutes
+
         # POST /api/v1/admin/alerts/ingest
         def ingest
           alerts = params[:alerts]
@@ -63,7 +70,7 @@ module Api
           # Deduplicate: skip if an active incident for this service already
           # exists — unless the alert opts out with a `dedup=false` label, in
           # which case every firing alert opens its own incident.
-          if labels[:dedup].to_s != 'false'
+          if labels[:dedup].to_s != 'false' || dedup_bypass_exhausted?(affected_service)
             existing = Incident.where(affected_service: affected_service)
                                .where(status: %w[open investigating])
                                .first
@@ -138,15 +145,29 @@ module Api
           parts.join("\n\n")
         end
 
+        def dedup_bypass_exhausted?(affected_service)
+          Incident.where(affected_service: affected_service)
+                  .where('created_at >= ?', DEDUP_BYPASS_WINDOW.ago)
+                  .count >= DEDUP_BYPASS_LIMIT
+        end
+
+        # This path skips JWT auth, so the shared secret is the only gate. It
+        # fails closed when the secret is unset (allowed only in development/test)
+        # or blank.
         def verify_alert_secret
           expected = ENV.fetch('ALERT_WEBHOOK_SECRET', nil)
-          return if expected.nil? # not configured → allow (dev/test)
+          return if expected.nil? && (Rails.env.development? || Rails.env.test?)
+
+          if expected.blank?
+            Rails.logger.error('ALERT_WEBHOOK_SECRET is not configured; rejecting alert ingest')
+            return render json: { error: 'Unauthorized' }, status: :unauthorized
+          end
 
           # Accept either X-Alert-Secret header or Authorization: Bearer <secret>
           # (Grafana webhook contact points send the token as a Bearer header)
           provided = request.headers['X-Alert-Secret'].presence ||
                      request.headers['Authorization'].to_s.delete_prefix('Bearer ').presence
-          return if provided == expected
+          return if ActiveSupport::SecurityUtils.secure_compare(provided.to_s, expected)
 
           render json: { error: 'Unauthorized' }, status: :unauthorized
         end
