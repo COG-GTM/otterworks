@@ -152,12 +152,13 @@ module Api
         end
 
         # This path skips JWT auth, so the shared secret is the only gate. It
-        # fails closed when the secret is unset, except in development/test.
+        # fails closed when the secret is unset (allowed only in development/test)
+        # or blank.
         def verify_alert_secret
-          expected = ENV.fetch('ALERT_WEBHOOK_SECRET', nil).presence
-          if expected.nil?
-            return if Rails.env.development? || Rails.env.test?
+          expected = ENV.fetch('ALERT_WEBHOOK_SECRET', nil)
+          return if expected.nil? && (Rails.env.development? || Rails.env.test?)
 
+          if expected.blank?
             Rails.logger.error('ALERT_WEBHOOK_SECRET is not configured; rejecting alert ingest')
             return render json: { error: 'Unauthorized' }, status: :unauthorized
           end

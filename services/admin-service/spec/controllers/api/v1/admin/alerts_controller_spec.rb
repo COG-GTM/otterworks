@@ -126,6 +126,15 @@ RSpec.describe Api::V1::Admin::AlertsController do
       expect(Incident.count).to eq(1)
     end
 
+    it 'rejects every request when the secret is set but blank' do
+      stub_alert_secret('  ')
+
+      post :ingest, params: { alerts: [firing_alert] }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(Incident.count).to eq(0)
+    end
+
     it 'fails closed outside development/test when the secret is unset' do
       stub_alert_secret(nil)
       allow(Rails).to receive(:env).and_return(ActiveSupport::StringInquirer.new('production'))
