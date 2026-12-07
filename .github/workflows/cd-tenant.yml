@@ -66,9 +66,14 @@ jobs:
           # patches. Either way it needs history a shallow clone does not have.
           fetch-depth: 0
 
-      # Tenant builds skip ci.yml, so enforce the npm advisory floors here too.
+      # Tenant builds skip ci.yml, so enforce the npm advisory floors here too,
+      # on the lockfiles of the images this workflow ships.
       - name: npm lockfile floors
-        run: node security/npm/check-lockfile-floors.mjs
+        run: >-
+          node security/npm/check-lockfile-floors.mjs
+          services/collab-service/package-lock.json
+          frontend/client-app/package-lock.json
+          frontend/admin-dashboard/package-lock.json
 
       - uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3
         id: changes

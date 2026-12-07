@@ -22,7 +22,9 @@ const below = (a, b) => {
 };
 
 let failures = 0;
-for (const lockfile of config.lockfiles) {
+// Optional args narrow the check to the lockfiles a workflow ships (defaults to all listed).
+const lockfiles = process.argv.length > 2 ? process.argv.slice(2) : config.lockfiles;
+for (const lockfile of lockfiles) {
   const lock = JSON.parse(readFileSync(join(root, lockfile), 'utf8'));
   if (!lock.packages) {
     failures++;
