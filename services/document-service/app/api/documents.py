@@ -280,7 +280,11 @@ def _is_filtered(
     )
 
 
-@router.get("/", response_model=DocumentListResponse)
+@router.get(
+    "/",
+    response_model=DocumentListResponse,
+    responses={400: {"description": "Invalid sort or direction, or invalid filter"}},
+)
 async def list_documents(
     request: Request,
     owner_id: UUID | None = None,
