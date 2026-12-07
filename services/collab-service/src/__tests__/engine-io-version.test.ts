@@ -5,11 +5,13 @@ import * as path from 'path';
 const MIN_ENGINE_IO = [6, 6, 12];
 
 const isAtLeast = (version: string, min: number[]): boolean => {
-  const parts = version.split('-')[0].split('.').map(Number);
+  const [release, prerelease] = version.split('-');
+  const parts = release.split('.').map(Number);
   for (let i = 0; i < min.length; i++) {
     if (parts[i] !== min[i]) return parts[i] > min[i];
   }
-  return true;
+  // A prerelease of the minimum (e.g. 6.6.12-rc.1) ranks below 6.6.12.
+  return prerelease === undefined;
 };
 
 const serviceRoot = path.resolve(__dirname, '../..');
