@@ -32,7 +32,7 @@ COLUMNS = (
 )
 
 
-SORTABLE_COLUMNS = frozenset(COLUMNS) - {"content"}
+SORTABLE_COLUMNS = frozenset(COLUMNS)
 SORT_DIRECTIONS = frozenset({"asc", "desc"})
 
 _documents = table("documents", *(column(name) for name in COLUMNS))

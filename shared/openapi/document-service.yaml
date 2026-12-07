@@ -67,7 +67,7 @@ paths:
           description: Sort column (case-insensitive, surrounding whitespace ignored).
           schema:
             type: string
-            enum: [id, title, content_type, owner_id, folder_id, is_deleted, is_template, word_count, version, created_at, updated_at]
+            enum: [id, title, content, content_type, owner_id, folder_id, is_deleted, is_template, word_count, version, created_at, updated_at]
             default: updated_at
         - name: direction
           in: query

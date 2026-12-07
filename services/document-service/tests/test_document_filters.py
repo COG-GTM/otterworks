@@ -165,7 +165,7 @@ async def test_content_type_injection_does_not_cross_owners(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("sort", "direction"),
-    [("id;select 1", "desc"), ("content", "desc"), ("title", "desc, (select 1)")],
+    [("id;select 1", "desc"), ("body", "desc"), ("title", "desc, (select 1)")],
 )
 async def test_repository_rejects_unlisted_sort(
     db_session: AsyncSession, sort: str, direction: str
