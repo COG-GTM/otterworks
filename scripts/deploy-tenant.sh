@@ -72,7 +72,8 @@ SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(openssl rand -hex 64)}"
 # /api/v1/admin/alerts/ingest), also sent by file-service/notification-service
 # alerts. admin-service rejects alerts when it is unset. Derived from JWT_SECRET
 # so it stays stable across redeploys whenever JWT_SECRET does.
-ALERT_WEBHOOK_SECRET="${ALERT_WEBHOOK_SECRET:-$(printf 'otterworks-alert-webhook' | openssl dgst -sha256 -hmac "${JWT_SECRET}" | awk '{print $NF}')}"
+# printf is a builtin, so JWT_SECRET never appears in a process's arguments.
+ALERT_WEBHOOK_SECRET="${ALERT_WEBHOOK_SECRET:-$(printf 'otterworks-alert-webhook:%s' "${JWT_SECRET}" | sha256sum | awk '{print $1}')}"
 
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
 T_DB_NAME="$(tenant_db_name "${ATTENDEE_ID}")"
