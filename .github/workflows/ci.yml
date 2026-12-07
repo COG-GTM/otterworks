@@ -298,6 +298,18 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # CVE-2026-140238: no npm lockfile may resolve tar < 8.0.0
+  tar-lockfile-guard:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.web-app == 'true' || needs.detect-changes.outputs.admin-dashboard == 'true' || needs.detect-changes.outputs.demo-platform == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+      - run: node --test scripts/tests/tar-lockfile-guard.test.mjs
+
   # Angular - Admin Dashboard
   admin-dashboard:
     needs: detect-changes
