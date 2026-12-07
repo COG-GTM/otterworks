@@ -18,8 +18,14 @@ const below = (a, b) => {
 let failures = 0;
 for (const lockfile of config.lockfiles) {
   const lock = JSON.parse(readFileSync(join(root, lockfile), 'utf8'));
-  for (const [path, meta] of Object.entries(lock.packages ?? {})) {
-    const name = path.split('node_modules/').pop();
+  if (!lock.packages) {
+    failures++;
+    console.error(`FAIL ${lockfile} has no "packages" map (lockfileVersion ${lock.lockfileVersion}); regenerate it with npm 7+`);
+    continue;
+  }
+  for (const [path, meta] of Object.entries(lock.packages)) {
+    // Aliased installs (npm:ws@...) record the real package in `name`.
+    const name = meta.name ?? path.split('node_modules/').pop();
     const floor = config.floors[name];
     if (!path || !floor || !meta.version) continue;
     const version = parse(meta.version);
