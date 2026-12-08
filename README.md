@@ -211,7 +211,7 @@ otterworks/
 
 ### Running Tests and Lint
 
-`make test` and `make lint` do not currently run to completion. They need every toolchain from the [Services](#services) table on the host (on a machine without Go or `golangci-lint` they stop at the first step, the API Gateway). Even with every toolchain installed, both stop at the Auth Service: its Gradle wrapper jar is not committed, so `./gradlew` fails with `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`. The Notification Service has no `gradlew` at all, and both targets still `cd frontend/web-app`, which is now `frontend/client-app`. They also assume each service's dependencies are already installed, and they skip the Report Service and Legacy Portal.
+`make test` and `make lint` do not currently run to completion. They need every toolchain from the [Services](#services) table on the host (on a machine without Go, `make test` stops at its first step, the API Gateway, and `make lint` does the same without `golangci-lint`). Even with every toolchain installed, both stop at the Auth Service: its Gradle wrapper jar is not committed, so `./gradlew` fails with `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`. The Notification Service has no `gradlew` at all, so `make test` would fail there too, and both targets still `cd frontend/web-app`, which is now `frontend/client-app`. They also assume each service's dependencies are already installed, and they skip the Report Service and Legacy Portal.
 
 Until those targets are fixed, run the checks for the service you changed from its directory, the way CI does (`.github/workflows/ci.yml`). The Gradle services need Gradle 8.6 and JDK 17 on your `PATH`; use a virtualenv for the Python services.
 
@@ -231,7 +231,7 @@ Until those targets are fixed, run the checks for the service you changed from i
 | Report Service | `services/report-service` | `mvn test` (Maven and JDK 8) |
 | Legacy Portal | `services/legacy-portal` | `./mvnw test` (JDK 11) |
 | Billing Service | `services/billing-service` | `uv sync --locked && uv run ruff check app scripts tests && uv run pytest` (run by `.github/workflows/procs-parity.yml`, not the main CI) |
-| Legacy Billing | repository root | `make procs-up NS=dev && make procs-rules-gate MODULE=plans && make procs-parity NS=dev; make procs-down NS=dev` (needs Docker; see `services/legacy-billing/README.md`) |
+| Legacy Billing | repository root | Follow the verification loop in `services/legacy-billing/README.md` (needs Docker, `python3` and `uv`). Use a namespace you are not already running, such as `NS=check`, because `make procs-down` deletes that namespace's Postgres volumes |
 | Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (needs a local Chrome for Karma's `ChromeHeadless`; the `getToken()` spec in `auth.service.spec.ts` currently fails, and CI ignores this job's test result) |
 
 ### Commit Guidelines
