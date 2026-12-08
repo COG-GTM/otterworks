@@ -207,6 +207,16 @@ run "trust_follows_the_irsa_role_environment_not_the_control_plane" {
   }
 }
 
+run "empty_service_list_is_rejected" {
+  command = plan
+
+  variables {
+    tenant_irsa_services = []
+  }
+
+  expect_failures = [var.tenant_irsa_services]
+}
+
 run "wildcards_are_rejected" {
   command = plan
 

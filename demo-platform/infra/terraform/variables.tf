@@ -42,8 +42,8 @@ variable "tenant_irsa_services" {
   # demo-ops-dashboard, github-actions), whose trust must never be editable from
   # the control plane.
   validation {
-    condition     = alltrue([for s in var.tenant_irsa_services : can(regex("^[a-z0-9]+(-[a-z0-9]+)*-(service|gateway)$", s))])
-    error_message = "tenant_irsa_services entries must be application service-account names ending in -service or -gateway (no wildcards, no platform roles)."
+    condition     = length(var.tenant_irsa_services) > 0 && alltrue([for s in var.tenant_irsa_services : can(regex("^[a-z0-9]+(-[a-z0-9]+)*-(service|gateway)$", s))])
+    error_message = "tenant_irsa_services must be non-empty (IAM rejects a statement with no resources), and its entries must be application service-account names ending in -service or -gateway (no wildcards, no platform roles)."
   }
 }
 
