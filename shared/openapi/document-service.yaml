@@ -19,12 +19,15 @@ paths:
       operationId: listDocuments
       summary: List documents with optional filtering and pagination
       description: |
-        Returns a paginated list of documents. If no owner_id is specified,
-        the user is extracted from the JWT token.
+        Returns a paginated list of documents. An authenticated caller only
+        lists their own documents: owner_id defaults to the JWT user and must
+        match it if supplied. Unauthenticated internal callers may pass any
+        owner_id.
       parameters:
         - name: owner_id
           in: query
           required: false
+          description: Must equal the authenticated caller's user ID, otherwise 403.
           schema:
             type: string
             format: uuid
@@ -58,6 +61,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DocumentListResponse"
+        "403":
+          description: owner_id differs from the authenticated caller
     post:
       operationId: createDocument
       summary: Create a new document
