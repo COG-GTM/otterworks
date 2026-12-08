@@ -210,15 +210,6 @@ data "aws_iam_policy_document" "dashboard" {
     resources = ["arn:aws:iam::${local.account_id}:role/otterworks-*"]
   }
 
-  # Teardown strips legacy per-tenant statements older deploys appended to the
-  # shared service roles. Nothing adds such statements any more.
-  statement {
-    sid       = "LegacySharedIrsaTrustCleanup"
-    effect    = "Allow"
-    actions   = ["iam:UpdateAssumeRolePolicy"]
-    resources = ["arn:aws:iam::${local.account_id}:role/otterworks-*-dev"]
-  }
-
   # Per-tenant roles (deploy-tenant.sh / teardown-tenant.sh). Creating one, or
   # changing what it may do, requires the tenant permissions boundary, so the
   # control plane cannot mint a tenant role that reaches shared data.

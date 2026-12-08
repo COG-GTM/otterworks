@@ -7,12 +7,11 @@
 #      via an in-cluster job (the Devin VM has no direct VPC access to RDS)
 #   2. deletes the namespace otterworks-<ID> (all Helm releases, Redis, Meili,
 #      config/secrets, ingress, quota, netpol) in one shot
-#   3. deletes the tenant's own IRSA roles and DynamoDB tables (reverse of
-#      deploy-tenant's ensure_tenant_aws), and strips any legacy per-tenant
-#      trust statement an older deploy appended to the shared roles
+#   3. (unless --keep-aws) deletes the tenant's own IRSA roles, DynamoDB tables
+#      and tenants/<ID>/ objects (reverse of deploy-tenant's ensure_tenant_aws)
 #
 # Usage:
-#   ./scripts/teardown-tenant.sh <ATTENDEE_ID> [--keep-db] [--keep-trust]
+#   ./scripts/teardown-tenant.sh <ATTENDEE_ID> [--keep-db] [--keep-aws]
 #
 # Required env: AWS creds (exported). DB_PASSWORD needed only to drop the DB.
 # ------------------------------------------------------------------------------
@@ -25,16 +24,16 @@ source "${SCRIPT_DIR}/lib/tenant-common.sh"
 
 ATTENDEE_ID=""
 KEEP_DB=false
-KEEP_TRUST=false
+KEEP_AWS=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep-db)    KEEP_DB=true; shift ;;
-    --keep-trust) KEEP_TRUST=true; shift ;;
+    --keep-aws|--keep-trust) KEEP_AWS=true; shift ;;
     -*)           err "Unknown flag: $1"; exit 1 ;;
     *)            if [ -z "${ATTENDEE_ID}" ]; then ATTENDEE_ID="$1"; else err "Unexpected arg: $1"; exit 1; fi; shift ;;
   esac
 done
-[ -n "${ATTENDEE_ID}" ] || { err "Usage: $0 <ATTENDEE_ID> [--keep-db] [--keep-trust]"; exit 1; }
+[ -n "${ATTENDEE_ID}" ] || { err "Usage: $0 <ATTENDEE_ID> [--keep-db] [--keep-aws]"; exit 1; }
 
 require_bins aws kubectl jq
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
@@ -75,45 +74,13 @@ elif [ "${KEEP_DB}" = false ]; then
   warn "DB_PASSWORD not set; skipping DB drop. Set it or drop ${T_DB_NAME} manually."
 fi
 
-# --- Step 3: tenant-scoped IRSA roles/tables, and legacy shared-role trust ---
-remove_irsa_trust() {
-  local oidc_url; oidc_url="$(terraform -chdir="${REPO_ROOT}/platform/terraform" output -raw oidc_provider_url 2>/dev/null || echo "")"
-  # In-cluster fall back to the EKS API for the OIDC issuer (see deploy-tenant.sh).
-  if [ -z "${oidc_url}" ]; then
-    oidc_url="$(aws eks describe-cluster --name "${EKS_CLUSTER}" --region "${AWS_REGION}" \
-      --query 'cluster.identity.oidc.issuer' --output text 2>/dev/null || echo "")"
-  fi
-  oidc_url="${oidc_url#https://}"
-  [ -n "${oidc_url}" ] || { warn "OIDC URL unavailable; skipping IRSA trust cleanup."; return 0; }
-  local svc role sub
-  for svc in "${BACKEND_SERVICES[@]}"; do
-    role="otterworks-${svc}-dev"
-    sub="system:serviceaccount:${NS}:${svc}"
-    local doc; doc="$(aws iam get-role --role-name "${role}" --query 'Role.AssumeRolePolicyDocument' --output json 2>/dev/null || echo "")"
-    [ -n "${doc}" ] || continue
-    # Remove ONLY legacy per-tenant statements that pin this exact sub via
-    # StringEquals (appended by older deploys). The golden namespace's own
-    # statement never matches a tenant sub, so it is left untouched. Current
-    # deploys never edit the shared roles, so this is normally a no-op.
-    local new; new="$(echo "${doc}" | jq --arg sub "${sub}" --arg url "${oidc_url}" '
-      .Statement |= map(
-        if (.Condition.StringEquals[$url+":sub"] // null) != null then
-          select((.Condition.StringEquals[$url+":sub"]
-            | (if type=="array" then . else [.] end) | index($sub)) | not)
-        else . end)')"
-    # Only update if something actually changed.
-    if [ "$(echo "${doc}" | jq -cS .)" != "$(echo "${new}" | jq -cS .)" ]; then
-      aws iam update-assume-role-policy --role-name "${role}" --policy-document "${new}" >/dev/null \
-        && log "  IRSA trust: removed ${sub} from ${role}" \
-        || warn "  failed to clean trust for ${role}"
-    fi
-  done
-}
-if [ "${KEEP_TRUST}" = false ]; then
-  log "Deleting tenant-scoped IRSA roles and DynamoDB tables..."
-  delete_tenant_aws "$(sanitize_id "${ATTENDEE_ID}")"
-  log "Cleaning legacy tenant subs from shared IRSA role trust policies..."
-  remove_irsa_trust
+# --- Step 3: the tenant's IRSA roles, DynamoDB tables and S3 objects ---
+# (Legacy per-tenant statements on the shared roles are dropped by the next
+# `terraform apply` of infrastructure/terraform, which owns their trust.)
+if [ "${KEEP_AWS}" = false ]; then
+  log "Deleting tenant-scoped IRSA roles, DynamoDB tables and S3 objects..."
+  delete_tenant_aws "$(sanitize_id "${ATTENDEE_ID}")" \
+    || { err "some AWS resources of ${ATTENDEE_ID} could not be deleted; do not reuse this id until they are"; exit 1; }
 fi
 
 log "Teardown complete for tenant ${ATTENDEE_ID} (namespace ${NS})."
