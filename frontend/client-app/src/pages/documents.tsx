@@ -1,5 +1,10 @@
-import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import {
+  keepPreviousData,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   Plus,
@@ -18,6 +23,9 @@ import { useUIStore } from "@/stores/ui-store";
 import { cn } from "@/lib/utils";
 import type { Document, PaginatedResponse, ViewMode } from "@/types";
 
+const SEARCH_DEBOUNCE_MS = 300;
+const MAX_TITLE_FILTER_LENGTH = 200;
+
 export default function DocumentsPage() {
   return (
     <AppShell>
@@ -33,10 +41,18 @@ function DocumentsContent() {
   const queryClient = useQueryClient();
   const { viewMode, setViewMode } = useUIStore();
   const [searchQuery, setSearchQuery] = useState("");
+  const [titleFilter, setTitleFilter] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setTitleFilter(searchQuery), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["documents", "list"],
-    queryFn: () => documentsApi.list(),
+    queryKey: ["documents", "list", titleFilter],
+    queryFn: () =>
+      titleFilter ? documentsApi.list(1, 50, titleFilter) : documentsApi.list(),
+    placeholderData: keepPreviousData,
   });
 
   const createMutation = useMutation({
@@ -58,11 +74,6 @@ function DocumentsContent() {
 
   const raw = data as PaginatedResponse<Document> & { items?: Document[] } | undefined;
   const documents = raw?.items ?? raw?.data ?? [];
-  const filtered = searchQuery
-    ? documents.filter((doc) =>
-        doc.title.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    : documents;
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -105,6 +116,7 @@ function DocumentsContent() {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
+          maxLength={MAX_TITLE_FILTER_LENGTH}
           placeholder="Filter documents..."
           className="w-full pl-9 pr-4 py-2 bg-white border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-otter-500 focus:border-transparent"
         />
@@ -113,8 +125,8 @@ function DocumentsContent() {
       {/* Document listing */}
       <DocumentListing
         isLoading={isLoading}
-        documents={filtered}
-        searchQuery={searchQuery}
+        documents={documents}
+        searchQuery={titleFilter}
         viewMode={viewMode}
         onCreate={() => createMutation.mutate("Untitled document")}
         onDelete={(id) => deleteMutation.mutate(id)}
