@@ -105,6 +105,7 @@ public class ReportService {
      * missing ones so ids cannot be probed. Non-admins also cannot reach admin-only reports they
      * created before those categories were restricted.
      */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public Optional<Report> getReport(Long id, String callerId, boolean callerIsAdmin) {
         return reportRepository.findByIdAndRequestedBy(id, callerId)
                 .filter(report -> callerIsAdmin || !report.getCategory().isAdminOnly());
@@ -113,6 +114,7 @@ public class ReportService {
     /**
      * List the caller's reports, optionally filtered by status.
      */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public List<Report> getReportsForCaller(String callerId, ReportStatus status, boolean callerIsAdmin) {
         List<Report> reports = status == null
                 ? reportRepository.findByRequestedByOrderByCreatedAtDesc(callerId)
