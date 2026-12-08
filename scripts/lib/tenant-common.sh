@@ -258,7 +258,8 @@ ensure_tenant_table() {
     "") ;;
     # A just-freed id's table is still going away; never hand it to the next tenant.
     DELETING) aws dynamodb wait table-not-exists --table-name "${table}" --region "${AWS_REGION}" || return 1 ;;
-    *) return 0 ;;
+    ACTIVE) return 0 ;;
+    *) aws dynamodb wait table-exists --table-name "${table}" --region "${AWS_REGION}"; return ;;
   esac
   input="$(aws dynamodb describe-table --table-name "${shared}" --region "${AWS_REGION}" --output json 2>/dev/null \
     | jq -c --arg t "${table}" --arg sid "${sid}" '.Table
@@ -268,7 +269,7 @@ ensure_tenant_table() {
         + (if .LocalSecondaryIndexes then {LocalSecondaryIndexes: [.LocalSecondaryIndexes[] | {IndexName, KeySchema, Projection}]} else {} end)')"
   [ -n "${input}" ] || { err "cannot describe shared table ${shared}"; return 1; }
   aws dynamodb create-table --region "${AWS_REGION}" --cli-input-json "${input}" >/dev/null || return 1
-  aws dynamodb wait table-exists --table-name "${table}" --region "${AWS_REGION}"
+  aws dynamodb wait table-exists --table-name "${table}" --region "${AWS_REGION}" || return 1
   log "  DynamoDB: created ${table}"
 }
 
@@ -315,33 +316,53 @@ ensure_tenant_aws() {
 
 # Delete everything ensure_tenant_aws created for tenant <sid> -- roles, tables
 # and the tenant's objects -- so a later tenant reusing the id starts empty.
-# Idempotent; returns non-zero if anything could not be deleted.
+# Idempotent; returns non-zero if anything could not be found out or deleted.
 delete_tenant_aws() {
-  local sid="$1" svc role table bucket rc=0
+  local sid="$1" svc role table bucket doc tables purged errf rc=0
+  errf="$(mktemp)"
   for svc in "${BACKEND_SERVICES[@]}"; do
     role="$(tenant_role_name "${sid}" "${svc}")"
-    aws iam get-role --role-name "${role}" >/dev/null 2>&1 || continue
-    for bucket in $(aws iam get-role-policy --role-name "${role}" --policy-name "${TENANT_ROLE_POLICY_NAME}" \
-        --query PolicyDocument --output json 2>/dev/null \
-        | jq -r --arg sfx "/tenants/${sid}/*" '[.Statement[]?.Resource[]? | select(startswith("arn:aws:s3:::") and endswith($sfx))
-            | ltrimstr("arn:aws:s3:::") | split("/")[0]] | unique[]'); do
+    if ! aws iam get-role --role-name "${role}" >/dev/null 2>"${errf}"; then
+      grep -q NoSuchEntity "${errf}" || { warn "  cannot look up ${role}: $(cat "${errf}")"; rc=1; }
+      continue
+    fi
+    if ! doc="$(aws iam get-role-policy --role-name "${role}" --policy-name "${TENANT_ROLE_POLICY_NAME}" \
+        --query PolicyDocument --output json 2>"${errf}")"; then
+      grep -q NoSuchEntity "${errf}" || { warn "  cannot read ${role} policy: $(cat "${errf}")"; rc=1; continue; }
+      doc='{"Statement":[]}'
+    fi
+    # Flip every statement to Deny before purging, so live sessions cannot write
+    # behind the purge; the Deny copy still names the buckets for a retry.
+    if [ "$(jq '.Statement | length' <<<"${doc}")" -gt 0 ]; then
+      aws iam put-role-policy --role-name "${role}" --policy-name "${TENANT_ROLE_POLICY_NAME}" \
+        --policy-document "$(jq -c '.Statement[].Effect = "Deny"' <<<"${doc}")" >/dev/null \
+        || { warn "  failed to revoke ${role}"; rc=1; continue; }
+    fi
+    purged=true
+    for bucket in $(jq -r --arg sfx "/tenants/${sid}/*" '[.Statement[]?.Resource[]? | select(startswith("arn:aws:s3:::") and endswith($sfx))
+        | ltrimstr("arn:aws:s3:::") | split("/")[0]] | unique[]' <<<"${doc}"); do
       if aws s3 rm "s3://${bucket}/tenants/${sid}/" --recursive --region "${AWS_REGION}" >/dev/null; then
         log "  S3: emptied s3://${bucket}/tenants/${sid}/"
       else
-        warn "  failed to empty s3://${bucket}/tenants/${sid}/"; rc=1
+        warn "  failed to empty s3://${bucket}/tenants/${sid}/"; purged=false
       fi
     done
+    # Keep the role when a purge failed: its policy is how a retry finds the bucket.
+    [ "${purged}" = true ] || { rc=1; continue; }
     aws iam delete-role-policy --role-name "${role}" --policy-name "${TENANT_ROLE_POLICY_NAME}" >/dev/null 2>&1 || true
     if aws iam delete-role --role-name "${role}" >/dev/null; then log "  IRSA: deleted ${role}"; else warn "  failed to delete ${role}"; rc=1; fi
   done
-  for table in $(aws dynamodb list-tables --region "${AWS_REGION}" --output json 2>/dev/null \
-      | jq -r --arg p "${TENANT_AWS_PREFIX}${sid}." '.TableNames[]? | select(startswith($p))'); do
+  if ! tables="$(aws dynamodb list-tables --region "${AWS_REGION}" --output json 2>"${errf}")"; then
+    warn "  cannot list DynamoDB tables: $(cat "${errf}")"; rc=1; tables='{}'
+  fi
+  for table in $(jq -r --arg p "${TENANT_AWS_PREFIX}${sid}." '.TableNames[]? | select(startswith($p))' <<<"${tables}"); do
     if aws dynamodb delete-table --table-name "${table}" --region "${AWS_REGION}" >/dev/null; then
       log "  DynamoDB: deleted ${table}"
     else
       warn "  failed to delete ${table}"; rc=1
     fi
   done
+  rm -f "${errf}"
   return "${rc}"
 }
 

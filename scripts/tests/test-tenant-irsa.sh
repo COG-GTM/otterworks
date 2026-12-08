@@ -58,6 +58,9 @@ EXISTING_ROLES=" "
 DELETING_TABLES=" "
 DENY_POLICY_READ=""
 FAIL_DELETE=""
+FAIL_S3=""
+FAIL_LIST=""
+DENY_GET_ROLE=""
 declare -A POLICIES=()
 EXISTING_TABLES=" otterworks-file-metadata-dev otterworks-folders-dev otterworks-notifications-dev "
 arg() { local want="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "${want}" ] && { printf '%s' "$2"; return; }; shift; done; }
@@ -74,7 +77,13 @@ aws() {
     "iam put-role-policy")
       POLICIES["$(arg --role-name "$@")"]="$(arg --policy-document "$@")" ;;
     "iam get-role")
-      [[ "${EXISTING_ROLES}" == *" $(arg --role-name "$@") "* ]]; return ;;
+      [ -z "${DENY_GET_ROLE}" ] || { echo "An error occurred (AccessDenied) when calling the GetRole operation" >&2; return 254; }
+      [[ "${EXISTING_ROLES}" == *" $(arg --role-name "$@") "* ]] && return 0
+      echo "An error occurred (NoSuchEntity) when calling the GetRole operation" >&2; return 254 ;;
+    "iam delete-role-policy")
+      unset "POLICIES[$(arg --role-name "$@")]" ;;
+    "s3 rm")
+      [ -z "${FAIL_S3}" ] || return 1 ;;
     "iam create-role")
       EXISTING_ROLES+="$(arg --role-name "$@") " ;;
     "iam delete-role")
@@ -100,6 +109,7 @@ aws() {
     "dynamodb create-table")
       EXISTING_TABLES+="$(arg --cli-input-json "$@" | jq -r .TableName) " ;;
     "dynamodb list-tables")
+      [ -z "${FAIL_LIST}" ] || return 254
       jq -nc --arg t "${EXISTING_TABLES}" '{TableNames: ($t | split(" ") | map(select(length > 0)))}' ;;
   esac
   return 0
@@ -222,12 +232,42 @@ check "empties the tenant's S3 prefix" \
   "$(grep '^aws s3 rm' <<<"${CALLS}" | sed -E 's/^aws s3 rm ([^ ]+).*/\1/' | sort -u | tr '\n' ' ')" \
   "s3://otterworks-files-dev/tenants/alice/ "
 check "leaves other tenants alone" "$(grep -c bob <<<"${CALLS}")" "0"
+check "revokes the role (all statements Deny) before purging S3" \
+  "$(grep -nE '^aws (iam put-role-policy --role-name otterworks-tenant-alice.file-service|s3 rm)' <<<"${CALLS}" | head -2 \
+     | sed -E 's/^[0-9]+:aws (iam put-role-policy|s3 rm).*/\1/' | tr '\n' ',')" "iam put-role-policy,s3 rm,"
+check "  ... with a policy that allows nothing" \
+  "$(grep '^aws iam put-role-policy --role-name otterworks-tenant-alice.file-service' <<<"${CALLS}" | head -1 \
+     | sed 's/.*--policy-document //' | jq -r '[.Statement[].Effect] | unique | join(",")')" "Deny"
 check "succeeds when everything is gone" "$(delete_tenant_aws alice >/dev/null; echo $?)" "0"
 FAIL_DELETE=1
 delete_tenant_aws bob >/dev/null 2>&1
 RC=$?
 FAIL_DELETE=""
 check "reports failure when a table survives (id must not be reused)" "$( [ "${RC}" -ne 0 ] && echo failed)" "failed"
+
+EXISTING_ROLES+="otterworks-tenant-erin.file-service "
+POLICIES[otterworks-tenant-erin.file-service]="$(shared_policy file-service | tenant_scoped_policy erin)"
+FAIL_S3=1; CALLS=""
+delete_tenant_aws erin >/dev/null 2>&1
+RC=$?
+FAIL_S3=""
+check "a failed S3 purge fails teardown" "$( [ "${RC}" -ne 0 ] && echo failed)" "failed"
+check "  ... and keeps the role whose policy names the bucket" "$(grep -c '^aws iam delete-role ' <<<"${CALLS}")" "0"
+CALLS=""
+delete_tenant_aws erin >/dev/null 2>&1
+check "  ... so a retry still purges the bucket" \
+  "$(grep '^aws s3 rm' <<<"${CALLS}" | sed -E 's/^aws s3 rm ([^ ]+).*/\1/')" "s3://otterworks-files-dev/tenants/erin/"
+
+DENY_GET_ROLE=1
+delete_tenant_aws frank >/dev/null 2>&1
+RC=$?
+DENY_GET_ROLE=""
+check "an unreadable role fails teardown instead of being skipped" "$( [ "${RC}" -ne 0 ] && echo failed)" "failed"
+FAIL_LIST=1
+delete_tenant_aws frank >/dev/null 2>&1
+RC=$?
+FAIL_LIST=""
+check "an unlistable table set fails teardown" "$( [ "${RC}" -ne 0 ] && echo failed)" "failed"
 
 echo
 echo "${PASS} passed, ${FAIL} failed"
