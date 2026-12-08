@@ -46,7 +46,7 @@ make down
 |---------|----------|-----------|------|-------------|
 | API Gateway | Go 1.22 | Chi | 8080 | Request routing, rate limiting, JWT validation |
 | Auth Service | Java 17 | Spring Boot 3 | 8081 | Authentication, authorization, user management |
-| File Service | Rust 1.77 | Actix-Web 4 | 8082 | File upload/download, S3 integration, versioning |
+| File Service | Rust (stable, 1.78+) | Actix-Web 4 | 8082 | File upload/download, S3 integration, versioning |
 | Document Service | Python 3.12 | FastAPI | 8083 | Document CRUD, version history, snapshots |
 | Collaboration Service | Node.js 20 | Socket.io | 8084 (HTTP) / 8085 (WS) | Real-time collaborative editing (CRDT via Yjs) |
 | Notification Service | Kotlin 1.9 | Ktor 2.3 | 8086 | Event-driven notifications (email, in-app, webhook) |
@@ -230,6 +230,7 @@ Until those targets are fixed, run the checks for the service you changed from i
 | Web App | `frontend/client-app` | `npm ci && npm run lint && npm test` (Node 20.19+, 22.13+ or 24+, required by Vite and ESLint) |
 | Report Service | `services/report-service` | `mvn test` (Maven and JDK 8) |
 | Legacy Portal | `services/legacy-portal` | `./mvnw test` (JDK 11) |
+| Billing Service | `services/billing-service` | `uv sync --locked && uv run ruff check app scripts tests && uv run pytest` (run by `.github/workflows/procs-parity.yml`, not the main CI) |
 | Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (needs a local Chrome for Karma's `ChromeHeadless`; the `getToken()` spec in `auth.service.spec.ts` currently fails, and CI ignores this job's test result) |
 
 ### Commit Guidelines
