@@ -19,15 +19,9 @@ paths:
       operationId: listDocuments
       summary: List documents with optional filtering and pagination
       description: |
-        Returns a paginated list of documents. If no owner_id is specified,
-        the user is extracted from the JWT token.
+        Returns a paginated list of the authenticated caller's documents. The
+        owner is always taken from the JWT; there is no owner_id parameter.
       parameters:
-        - name: owner_id
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
         - name: folder_id
           in: query
           required: false
@@ -58,6 +52,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DocumentListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Authentication required"
     post:
       operationId: createDocument
       summary: Create a new document
@@ -102,7 +104,9 @@ paths:
   /api/v1/documents/search:
     get:
       operationId: searchDocuments
-      summary: Search documents by title or content
+      summary: Search the caller's documents by title or content
+      security:
+        - bearerAuth: []
       parameters:
         - name: q
           in: query
@@ -138,6 +142,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationError"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Authentication required"
 
   /api/v1/documents/{document_id}:
     get:
@@ -461,6 +473,8 @@ paths:
     get:
       operationId: listComments
       summary: List comments for a document
+      security:
+        - bearerAuth: []
       parameters:
         - name: document_id
           in: path
@@ -477,9 +491,35 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/CommentResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Authentication required"
+        "403":
+          description: Access denied (not the document owner)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Access denied"
+        "404":
+          description: Document not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Document not found"
     post:
       operationId: addComment
       summary: Add a comment to a document
+      security:
+        - bearerAuth: []
       parameters:
         - name: document_id
           in: path
@@ -494,7 +534,6 @@ paths:
             schema:
               $ref: "#/components/schemas/CommentCreate"
             example:
-              author_id: "550e8400-e29b-41d4-a716-446655440000"
               content: "Great work on this section!"
       responses:
         "201":
@@ -517,11 +556,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ValidationError"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Authentication required"
+        "403":
+          description: Access denied (not the document owner)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Access denied"
 
   /api/v1/documents/{document_id}/comments/{comment_id}:
     delete:
       operationId: deleteComment
       summary: Delete a comment
+      security:
+        - bearerAuth: []
       parameters:
         - name: document_id
           in: path
@@ -539,13 +596,29 @@ paths:
         "204":
           description: Comment deleted
         "404":
-          description: Comment not found
+          description: Document or comment not found
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
               example:
                 detail: "Comment not found"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Authentication required"
+        "403":
+          description: Access denied (not the document owner)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Access denied"
 
   /api/v1/documents/from-template/{template_id}:
     post:
@@ -866,13 +939,10 @@ components:
 
     CommentCreate:
       type: object
+      description: The comment author is always the authenticated caller.
       required:
-        - author_id
         - content
       properties:
-        author_id:
-          type: string
-          format: uuid
         content:
           type: string
           minLength: 1

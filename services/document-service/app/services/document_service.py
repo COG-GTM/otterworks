@@ -84,16 +84,16 @@ class DocumentService:
 
     async def list_documents(
         self,
-        owner_id: UUID | None = None,
+        owner_id: UUID,
         folder_id: UUID | None = None,
         page: int = 1,
         size: int = 20,
     ) -> tuple[list[Document], int]:
         base = select(Document).where(
-            Document.is_deleted.is_(False), Document.is_template.is_(False)
+            Document.owner_id == owner_id,
+            Document.is_deleted.is_(False),
+            Document.is_template.is_(False),
         )
-        if owner_id:
-            base = base.where(Document.owner_id == owner_id)
         if folder_id:
             base = base.where(Document.folder_id == folder_id)
 
@@ -256,11 +256,12 @@ class DocumentService:
     # ---- Search ----
 
     async def search(
-        self, query: str, page: int = 1, size: int = 20
+        self, query: str, owner_id: UUID, page: int = 1, size: int = 20
     ) -> tuple[list[Document], int]:
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
         base = select(Document).where(
+            Document.owner_id == owner_id,
             Document.is_deleted.is_(False),
             Document.is_template.is_(False),
             or_(
@@ -298,7 +299,7 @@ class DocumentService:
     # ---- Comments ----
 
     async def add_comment(
-        self, document_id: UUID, data: CommentCreate
+        self, document_id: UUID, data: CommentCreate, author_id: UUID
     ) -> Comment | None:
         document = await self.get(document_id)
         if not document:
@@ -306,7 +307,7 @@ class DocumentService:
 
         comment = Comment(
             document_id=document_id,
-            author_id=data.author_id,
+            author_id=author_id,
             content=data.content,
         )
         self.db.add(comment)
@@ -318,7 +319,7 @@ class DocumentService:
             {
                 "comment_id": comment.id,
                 "document_id": document_id,
-                "author_id": data.author_id,
+                "author_id": author_id,
             },
         )
         return comment

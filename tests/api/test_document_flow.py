@@ -30,7 +30,7 @@ def test_document_crud_versions_export_comments_and_template_flow(api_client):
     list_response = api_client.client.get(
         "/api/v1/documents/",
         headers=headers,
-        params={"owner_id": user.id, "page": 1, "size": 10},
+        params={"page": 1, "size": 10},
     )
     assert list_response.status_code == 200, list_response.text
     list_data = list_response.json()
@@ -85,7 +85,7 @@ def test_document_crud_versions_export_comments_and_template_flow(api_client):
     comment_response = api_client.client.post(
         f"/api/v1/documents/{document_id}/comments",
         headers=headers,
-        json={"author_id": user.id, "content": "Looks good"},
+        json={"content": "Looks good"},
     )
     assert comment_response.status_code == 201, comment_response.text
     comment = comment_response.json()
