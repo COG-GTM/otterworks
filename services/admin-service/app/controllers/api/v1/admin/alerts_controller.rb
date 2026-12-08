@@ -27,6 +27,11 @@ module Api
           'info'     => 'low',
         }.freeze
 
+        # A `dedup=false` alert opens a new incident (and Devin session) every
+        # time. Past this many incidents for one service inside the window,
+        # normal one-open-incident-per-service dedup applies again.
+        DEDUP_BYPASS_WINDOW = 10.minutes
+
         # POST /api/v1/admin/alerts/ingest
         def ingest
           alerts = params[:alerts]
@@ -60,29 +65,41 @@ module Api
           return nil unless status == 'firing'
           return nil if affected_service.blank?
 
-          # Deduplicate: skip if an active incident for this service already
-          # exists — unless the alert opts out with a `dedup=false` label, in
-          # which case every firing alert opens its own incident.
-          if labels[:dedup].to_s != 'false'
-            existing = Incident.where(affected_service: affected_service)
-                               .where(status: %w[open investigating])
-                               .first
-            if existing
-              Rails.logger.info("Alert #{alert_name} skipped — incident #{existing.id} already open for #{affected_service}")
-              return { skipped: true, incident_id: existing.id, reason: 'duplicate' }
+          auto_investigate = AdminSettingsService.auto_investigate_enabled?
+          existing = nil
+
+          # The per-service advisory lock serializes the dedup check with the
+          # insert, so concurrent alerts cannot all pass the check at once.
+          incident = Incident.transaction do
+            Incident.connection.execute(
+              Incident.sanitize_sql_array(['SELECT pg_advisory_xact_lock(hashtext(?))', "alert-ingest:#{affected_service}"])
+            )
+
+            # Deduplicate: skip if an active incident for this service already
+            # exists — unless the alert opts out with a `dedup=false` label and
+            # the service is under its dedup-bypass budget.
+            if labels[:dedup].to_s != 'false' || dedup_bypass_exhausted?(affected_service)
+              existing = Incident.where(affected_service: affected_service)
+                                 .where(status: %w[open investigating])
+                                 .first
             end
+
+            next if existing
+
+            Incident.create!(
+              title:            summary.presence || "#{alert_name}: #{affected_service} alert firing",
+              description:      build_description(alert_name, description, labels, annotations),
+              severity:         severity,
+              status:           auto_investigate ? 'investigating' : 'open',
+              affected_service: affected_service,
+              reporter_id:      nil, # system-generated
+            )
           end
 
-          auto_investigate = AdminSettingsService.auto_investigate_enabled?
-
-          incident = Incident.create!(
-            title:            summary.presence || "#{alert_name}: #{affected_service} alert firing",
-            description:      build_description(alert_name, description, labels, annotations),
-            severity:         severity,
-            status:           auto_investigate ? 'investigating' : 'open',
-            affected_service: affected_service,
-            reporter_id:      nil, # system-generated
-          )
+          if existing
+            Rails.logger.info("Alert #{alert_name} skipped — incident #{existing.id} already open for #{affected_service}")
+            return { skipped: true, incident_id: existing.id, reason: 'duplicate' }
+          end
 
           session_result = nil
           if auto_investigate
@@ -114,6 +131,13 @@ module Api
           nil
         end
 
+        def dedup_bypass_exhausted?(affected_service)
+          limit = ENV.fetch('ALERT_DEDUP_BYPASS_LIMIT', '5').to_i
+          Incident.where(affected_service: affected_service)
+                  .where(created_at: DEDUP_BYPASS_WINDOW.ago..)
+                  .count >= limit
+        end
+
         def resolve_incident(affected_service, alert_name)
           return if affected_service.blank?
 
@@ -138,15 +162,22 @@ module Api
           parts.join("\n\n")
         end
 
+        # Fails closed: with no secret configured, nobody can post alerts. The
+        # gateway accepts any user's JWT on this path, so the shared secret is
+        # the only thing standing between a self-registered user and a Devin
+        # session.
         def verify_alert_secret
-          expected = ENV.fetch('ALERT_WEBHOOK_SECRET', nil)
-          return if expected.nil? # not configured → allow (dev/test)
+          expected = ENV.fetch('ALERT_WEBHOOK_SECRET', nil).to_s
+          if expected.empty?
+            Rails.logger.error('ALERT_WEBHOOK_SECRET is not set; rejecting alert ingest')
+            return render json: { error: 'Unauthorized' }, status: :unauthorized
+          end
 
           # Accept either X-Alert-Secret header or Authorization: Bearer <secret>
           # (Grafana webhook contact points send the token as a Bearer header)
           provided = request.headers['X-Alert-Secret'].presence ||
                      request.headers['Authorization'].to_s.delete_prefix('Bearer ').presence
-          return if provided == expected
+          return if ActiveSupport::SecurityUtils.secure_compare(provided.to_s, expected)
 
           render json: { error: 'Unauthorized' }, status: :unauthorized
         end
