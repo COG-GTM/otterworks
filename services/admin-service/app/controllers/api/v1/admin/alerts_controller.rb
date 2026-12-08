@@ -27,6 +27,10 @@ module Api
           'info'     => 'low',
         }.freeze
 
+        # runbook_url reaches the Devin triage prompt, so only links to known
+        # documentation hosts are kept (override with ALERT_RUNBOOK_HOSTS).
+        DEFAULT_RUNBOOK_HOSTS = %w[docs.otterworks.dev].freeze
+
         # POST /api/v1/admin/alerts/ingest
         def ingest
           alerts = params[:alerts]
@@ -131,11 +135,22 @@ module Api
         def build_description(alert_name, base_description, labels, annotations)
           parts = [base_description]
           parts << "**Alert**: #{alert_name}" if alert_name.present?
-          if (runbook = annotations[:runbook_url].to_s).present?
+          if (runbook = trusted_runbook_url(annotations[:runbook_url]))
             parts << "**Runbook**: #{runbook}"
           end
           parts << "**Source**: Grafana Unified Alerting (auto-generated incident)"
           parts.join("\n\n")
+        end
+
+        def trusted_runbook_url(raw)
+          uri = URI.parse(raw.to_s.strip)
+          return nil unless uri.is_a?(URI::HTTPS) && uri.userinfo.nil?
+
+          configured = ENV.fetch('ALERT_RUNBOOK_HOSTS', nil).to_s.split(',').map { |h| h.strip.downcase }.reject(&:empty?)
+          hosts = configured.presence || DEFAULT_RUNBOOK_HOSTS
+          hosts.include?(uri.host.to_s.downcase) ? uri.to_s : nil
+        rescue URI::InvalidURIError
+          nil
         end
 
         def verify_alert_secret
