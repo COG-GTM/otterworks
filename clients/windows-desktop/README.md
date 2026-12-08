@@ -50,8 +50,8 @@ clients/windows-desktop/
 - To **run**: the **.NET 10 Desktop Runtime** (included with the SDK) for the `net10.0-windows`
   build, and the **.NET Framework 4.8 runtime** (preinstalled on current Windows) for the
   `net48` build.
-- Optional: **Visual Studio 2022 17.14+** or newer with the **.NET desktop development**
-  workload, which can open the solution and build either target.
+- Optional: **Visual Studio 2026 (18.0+)** with the **.NET desktop development** workload,
+  which can open the solution and build either target (.NET 10 needs Visual Studio 18.0+).
 
 ## Configuration
 
