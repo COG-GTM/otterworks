@@ -46,7 +46,7 @@ make down
 |---------|----------|-----------|------|-------------|
 | API Gateway | Go 1.22 | Chi | 8080 | Request routing, rate limiting, JWT validation |
 | Auth Service | Java 17 | Spring Boot 3 | 8081 | Authentication, authorization, user management |
-| File Service | Rust 1.77 | Actix-Web 4 | 8082 | File upload/download, S3 integration, versioning |
+| File Service | Rust (stable, 1.91.1+) | Actix-Web 4 | 8082 | File upload/download, S3 integration, versioning |
 | Document Service | Python 3.12 | FastAPI | 8083 | Document CRUD, version history, snapshots |
 | Collaboration Service | Node.js 20 | Socket.io | 8084 (HTTP) / 8085 (WS) | Real-time collaborative editing (CRDT via Yjs) |
 | Notification Service | Kotlin 1.9 | Ktor 2.3 | 8086 | Event-driven notifications (email, in-app, webhook) |
@@ -147,8 +147,8 @@ Run `make help` to list all available commands. Key targets:
 | `make dev-admin` | Backend in Docker + admin dashboard dev server (HMR) on :4200 |
 | `make dev-android` | Backend in Docker + build, sync, and run the Android app (Capacitor) |
 | `make dev-electron` | Backend in Docker + build and launch the Electron desktop app |
-| `make test` | Run tests for all services |
-| `make lint` | Lint all services |
+| `make test` | Run tests for all services (does not currently complete; see [Running Tests and Lint](#running-tests-and-lint)) |
+| `make lint` | Lint all services (does not currently complete; see [Running Tests and Lint](#running-tests-and-lint)) |
 | `make tf-plan` | Plan Terraform changes (dev) |
 | `make deploy-dev` | Deploy all services to dev EKS |
 | `make teardown-dev` | Tear down the dev environment |
@@ -207,8 +207,32 @@ otterworks/
 ### Code Standards
 
 - Each service follows the idiomatic conventions of its language (e.g., `go fmt`, `cargo clippy`, `ruff`, `eslint`).
-- Run `make lint` before committing to catch issues early.
-- Run `make test` to execute the full test suite.
+- Lint and test each service you change before committing (see below).
+
+### Running Tests and Lint
+
+`make test` and `make lint` do not currently run to completion. They need every toolchain from the [Services](#services) table on the host (on a machine without Go, `make test` stops at its first step, the API Gateway, and `make lint` does the same without `golangci-lint`). Even with every toolchain installed, both stop at the Auth Service: its Gradle wrapper jar is not committed, so `./gradlew` fails with `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`. The Notification Service has no `gradlew` at all, so `make test` would fail there too, and both targets still `cd frontend/web-app`, which is now `frontend/client-app`. They also assume each service's dependencies are already installed, and they skip the Report Service and Legacy Portal.
+
+Until those targets are fixed, run the checks for the service you changed from its directory, the way CI does (`.github/workflows/ci.yml`). The Gradle services need Gradle 8.6 and JDK 17 on your `PATH`; use a virtualenv for the Python services.
+
+| Service | Directory | Commands |
+|---------|-----------|----------|
+| API Gateway | `services/api-gateway` | `go vet ./... && go test -race ./...` (`-race` needs cgo and a C compiler such as `gcc`); `make lint` also runs `golangci-lint run`, which CI does not |
+| Auth Service | `services/auth-service` | `gradle check` (tests plus Spotless) |
+| File Service | `services/file-service` | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` (current stable Rust with `rustup component add rustfmt clippy`, as in CI; the locked AWS SDK crates need 1.91.1+, and `zstd-sys` needs a C compiler such as `gcc`) |
+| Document Service | `services/document-service` | `pip install poetry==1.8.2 && poetry install && poetry run ruff check . && poetry run pytest` |
+| Collaboration Service | `services/collab-service` | `npm ci && npm run lint && npm test` |
+| Notification Service | `services/notification-service` | `gradle check` |
+| Search Service | `services/search-service` | `pip install -r requirements-dev.txt && python -m pytest` (CI does not lint this service) |
+| Analytics Service | `services/analytics-service` | `sbt test` (needs sbt and JDK 17; the Postgres integration specs use Testcontainers and are skipped without Docker) |
+| Admin Service | `services/admin-service` | `bundle install && bundle exec rails db:create db:schema:load && bundle exec rspec` (Ruby 3.3; `bundle install` builds native gems, so install build tools and the libpq and libyaml headers first, e.g. `build-essential libpq-dev libyaml-dev` as in the Dockerfile) with `RAILS_ENV=test`, `DATABASE_URL` unset (Rails would load the schema into that database instead, dropping its admin tables), and a Postgres reachable via `DATABASE_HOST`/`DATABASE_PORT`/`DATABASE_USER`/`DATABASE_PASSWORD`; `db:create` makes the `admin_service_test` database. CI uses `postgres:15` with user and password `otterworks`; against the Quick Start Postgres set `DATABASE_PASSWORD=otterworks_dev` |
+| Audit Service | `services/audit-service` | `dotnet test tests/AuditService.Tests` (.NET 8 SDK; a bare `dotnet test` here picks the web project and runs no tests, and that bare form is what CI runs, so CI does not run these tests today) |
+| Web App | `frontend/client-app` | `npm ci && npm run lint && npm test` (Node 20.19+, 22.13+ or 24+, required by Vite and ESLint). For changes to the Electron app, also run `npm run build` here (the smoke test serves `dist/`), then `npm ci && npm test` in `frontend/client-app/desktop` on Node 22.12+ (required by the locked Electron); CI does not run it |
+| Report Service | `services/report-service` | `mvn test` (Maven and JDK 8) |
+| Legacy Portal | `services/legacy-portal` | `./mvnw test` (JDK 11) |
+| Billing Service | `services/billing-service` | `uv sync --locked && uv run ruff check app scripts tests && uv run pytest` (run by `.github/workflows/procs-parity.yml`, not the main CI). That workflow also replays the stored-procedure parity scenarios against this service, so for changes to billing logic run the Legacy Billing loop below too |
+| Legacy Billing | repository root | Follow the verification loop in `services/legacy-billing/README.md` (needs Docker, `python3` and `uv`), and run the harness checks CI runs before it: `uv run --with ruff==0.9.10 ruff check procs/harness && uv run --with 'psycopg[binary]==3.2.9' --with pyyaml==6.0.2 --with pytest==8.3.5 pytest procs/harness/tests` The pinned `psycopg-binary` has no Python 3.14 wheel, so if `uv` defaults to 3.14, export `UV_PYTHON=3.12` before both the harness checks and the loop (the `make procs-*` targets also run through `uv`). That guide uses `NS=dev`, the same namespace as its local run; substitute a throwaway namespace such as `NS=check` and leave `BILLING_SVC_URL` unset (if set, `procs-parity` replays against that URL and can reset its billing tables), because `make procs-down` deletes that namespace's Postgres volumes even when the stack is stopped |
+| Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (Node 20.9+ or 22+, as in CI's Node 20; needs a local Chrome for Karma's `ChromeHeadless`; as root or in a container, where Chrome's sandbox will not start, run `npm ci && npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox` instead; the `getToken()` spec in `auth.service.spec.ts` currently fails, and CI ignores this job's test result) |
 
 ### Commit Guidelines
 
