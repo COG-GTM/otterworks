@@ -33,6 +33,13 @@ locals {
   # The platform's own cluster is always sweepable; var.sweepable_clusters adds
   # names it used to run under, whose orphans still need reclaiming.
   sweepable_clusters = toset(concat([var.cluster_name], var.sweepable_clusters))
+
+  # The shared per-service IRSA roles, named as infrastructure/terraform/modules/irsa
+  # names them: otterworks-<service account>-<environment>.
+  tenant_irsa_role_arns = [
+    for svc in var.tenant_irsa_services :
+    "arn:aws:iam::${local.account_id}:role/otterworks-${svc}-${var.environment}"
+  ]
 }
 
 data "aws_iam_policy_document" "dashboard" {
@@ -201,13 +208,16 @@ data "aws_iam_policy_document" "dashboard" {
     }
   }
 
-  # Teardown maintains IRSA trust on the shared per-service roles (add/remove the
-  # tenant namespace SA). Scoped to the otterworks-* service roles only.
+  # deploy/teardown maintain IRSA trust on the shared per-service roles (add or
+  # remove the tenant namespace SA). Rewriting a trust policy hands the role to
+  # whoever it names, so each per-service role is listed by exact ARN: a
+  # role/otterworks-* glob also matches the EKS cluster and node roles,
+  # Karpenter, EBS CSI, GitHub Actions, DNS and this role itself.
   statement {
     sid       = "TenantIrsaTrust"
     effect    = "Allow"
     actions   = ["iam:GetRole", "iam:UpdateAssumeRolePolicy"]
-    resources = ["arn:aws:iam::${local.account_id}:role/otterworks-*"]
+    resources = local.tenant_irsa_role_arns
   }
 
   # deploy/teardown resolve shared RDS/S3/DynamoDB coordinates by reading the

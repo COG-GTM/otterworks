@@ -23,6 +23,30 @@ variable "dashboard_service_account" {
   default = "demo-ops-dashboard"
 }
 
+# Service accounts that have a shared per-service IRSA role
+# (otterworks-<svc>-<env>, see infrastructure/terraform/modules/irsa). The
+# control plane may edit the trust policy of these roles and no others; keep the
+# list in step with that module's service_accounts.
+variable "tenant_irsa_services" {
+  description = "Service accounts whose shared IRSA role trust the control plane may edit to add or remove tenant namespaces."
+  type        = list(string)
+  default = [
+    "api-gateway", "auth-service", "file-service", "document-service", "search-service",
+    "collab-service", "notification-service", "audit-service", "analytics-service",
+    "admin-service",
+  ]
+
+  # Application service accounts only (*-service, *-gateway). The pattern also
+  # keeps out IAM wildcards and every platform role sharing the otterworks-
+  # prefix (eks-cluster, eks-nodes, karpenter, ebs-csi-driver, demo-dns,
+  # demo-ops-dashboard, github-actions), whose trust must never be editable from
+  # the control plane.
+  validation {
+    condition     = alltrue([for s in var.tenant_irsa_services : can(regex("^[a-z0-9]+(-[a-z0-9]+)*-(service|gateway)$", s))])
+    error_message = "tenant_irsa_services entries must be application service-account names ending in -service or -gateway (no wildcards, no platform roles)."
+  }
+}
+
 variable "control_table_name" {
   type    = string
   default = "otterworks-demo-control"
