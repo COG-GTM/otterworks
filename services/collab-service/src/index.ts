@@ -2,7 +2,6 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { WebSocketServer } from 'ws';
-import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import helmet from 'helmet';
 import pino from 'pino';
@@ -14,6 +13,8 @@ import { DocumentStore } from './services/document-store';
 import { AwarenessService } from './services/awareness';
 import { PresenceHandler } from './handlers/presence';
 import { setupCollaborationHandlers } from './handlers/collaboration';
+import { createYWebsocketUpgradeHandler } from './handlers/ywebsocket-upgrade';
+import { DocumentAccessChecker } from './services/document-access';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { setupWSConnection } = require('y-websocket/bin/utils');
@@ -112,6 +113,12 @@ const documentStore = new DocumentStore(redisAdapter, logger, {
   maxSnapshots: config.persistence.maxSnapshotsPerDocument,
 });
 
+const documentAccess = new DocumentAccessChecker(
+  config.documentService.url,
+  logger,
+  config.documentService.timeoutMs,
+);
+
 const awareness = new AwarenessService(logger);
 const presenceHandler = new PresenceHandler(awareness, logger);
 
@@ -121,6 +128,7 @@ const collabManager = setupCollaborationHandlers(
   documentStore,
   awareness,
   presenceHandler,
+  documentAccess,
   metrics,
   logger,
   config.persistence.intervalMs,
@@ -135,36 +143,16 @@ wss.on('connection', (conn, req) => {
 });
 
 // Route WebSocket upgrades: Socket.IO paths go to Socket.IO, all others to y-websocket
+const handleYWebsocketUpgrade = createYWebsocketUpgradeHandler({
+  wss,
+  jwtSecret: config.jwt.secret,
+  documentAccess,
+  logger,
+});
 httpServer.on('upgrade', (request, socket, head) => {
-  if (request.url?.startsWith('/socket.io')) {
-    // Socket.IO handles its own upgrades via its internal listener
-    return;
-  }
-
-  // JWT authentication for y-websocket connections
-  const url = new URL(request.url || '', `http://${request.headers.host}`);
-  const token =
-    url.searchParams.get('token') ||
-    request.headers.authorization?.replace('Bearer ', '');
-
-  if (!token) {
-    logger.warn('y-websocket_connection_rejected: no token');
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+  handleYWebsocketUpgrade(request, socket, head).catch((err) => {
+    logger.error({ err }, 'y-websocket_upgrade_failed');
     socket.destroy();
-    return;
-  }
-
-  try {
-    jwt.verify(token, config.jwt.secret);
-  } catch {
-    logger.warn('y-websocket_connection_rejected: invalid token');
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    socket.destroy();
-    return;
-  }
-
-  wss.handleUpgrade(request, socket, head, (ws) => {
-    wss.emit('connection', ws, request);
   });
 });
 
