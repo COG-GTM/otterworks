@@ -201,13 +201,58 @@ data "aws_iam_policy_document" "dashboard" {
     }
   }
 
-  # Teardown maintains IRSA trust on the shared per-service roles (add/remove the
-  # tenant namespace SA). Scoped to the otterworks-* service roles only.
+  # deploy-tenant.sh derives each tenant role's policy from the shared service
+  # role's inline policy, so it reads those -- and never writes them.
   statement {
-    sid       = "TenantIrsaTrust"
+    sid       = "SharedIrsaRead"
     effect    = "Allow"
-    actions   = ["iam:GetRole", "iam:UpdateAssumeRolePolicy"]
+    actions   = ["iam:GetRole", "iam:GetRolePolicy"]
     resources = ["arn:aws:iam::${local.account_id}:role/otterworks-*"]
+  }
+
+  # Teardown strips legacy per-tenant statements older deploys appended to the
+  # shared service roles. Nothing adds such statements any more.
+  statement {
+    sid       = "LegacySharedIrsaTrustCleanup"
+    effect    = "Allow"
+    actions   = ["iam:UpdateAssumeRolePolicy"]
+    resources = ["arn:aws:iam::${local.account_id}:role/otterworks-*-dev"]
+  }
+
+  # Per-tenant roles (deploy-tenant.sh / teardown-tenant.sh). Creating one, or
+  # changing what it may do, requires the tenant permissions boundary, so the
+  # control plane cannot mint a tenant role that reaches shared data.
+  statement {
+    sid       = "TenantRoleCreate"
+    effect    = "Allow"
+    actions   = ["iam:CreateRole", "iam:PutRolePolicy"]
+    resources = ["arn:aws:iam::${local.account_id}:role/${local.tenant_resource_prefix}*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.tenant_boundary.arn]
+    }
+  }
+  statement {
+    sid    = "TenantRoleManage"
+    effect = "Allow"
+    actions = [
+      "iam:GetRole", "iam:UpdateAssumeRolePolicy", "iam:TagRole",
+      "iam:DeleteRolePolicy", "iam:DeleteRole",
+    ]
+    resources = ["arn:aws:iam::${local.account_id}:role/${local.tenant_resource_prefix}*"]
+  }
+
+  # Per-tenant copies of the app tables (named otterworks-tenant-<id>.<table>).
+  statement {
+    sid    = "TenantTables"
+    effect = "Allow"
+    actions = [
+      "dynamodb:CreateTable", "dynamodb:DescribeTable", "dynamodb:DeleteTable",
+      "dynamodb:TagResource",
+    ]
+    resources = ["arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/${local.tenant_resource_prefix}*"]
   }
 
   # deploy/teardown resolve shared RDS/S3/DynamoDB coordinates by reading the
@@ -263,6 +308,51 @@ data "aws_iam_policy_document" "dashboard" {
     ]
     resources = ["*"]
   }
+}
+
+# Ceiling for every per-tenant IRSA role: its own S3 prefix (tenants/<id>/) and
+# its own DynamoDB tables only. A tenant role's inline policy narrows this
+# further to its own id; the boundary is what makes a mistake there harmless.
+locals {
+  tenant_resource_prefix = "otterworks-tenant-"
+}
+
+data "aws_iam_policy_document" "tenant_boundary" {
+  statement {
+    sid       = "TenantObjects"
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*/tenants/*"]
+  }
+  statement {
+    sid       = "TenantObjectList"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*"]
+
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["tenants/*"]
+    }
+  }
+  statement {
+    sid    = "TenantTables"
+    effect = "Allow"
+    actions = [
+      "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem",
+      "dynamodb:Query", "dynamodb:Scan", "dynamodb:BatchGetItem", "dynamodb:BatchWriteItem",
+    ]
+    resources = [
+      "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/${local.tenant_resource_prefix}*",
+      "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/${local.tenant_resource_prefix}*/index/*",
+    ]
+  }
+}
+
+resource "aws_iam_policy" "tenant_boundary" {
+  name   = "otterworks-tenant-boundary"
+  policy = data.aws_iam_policy_document.tenant_boundary.json
 }
 
 resource "aws_iam_role_policy" "dashboard" {

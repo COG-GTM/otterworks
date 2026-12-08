@@ -10,6 +10,7 @@ use crate::errors::ServiceError;
 pub struct S3Client {
     pub client: aws_sdk_s3::Client,
     pub bucket: String,
+    pub key_prefix: String,
 }
 
 impl S3Client {
@@ -30,7 +31,17 @@ impl S3Client {
         Self {
             client,
             bucket: config.s3_bucket.clone(),
+            key_prefix: config.s3_key_prefix.clone(),
         }
+    }
+
+    /// Object key for a file blob, under the configured key prefix.
+    pub fn file_key(
+        &self,
+        owner: impl std::fmt::Display,
+        file_id: impl std::fmt::Display,
+    ) -> String {
+        format!("{}files/{owner}/{file_id}", self.key_prefix)
     }
 
     /// Upload file content to S3.
@@ -123,5 +134,30 @@ impl S3Client {
 
         tracing::info!(source = %source_key, dest = %dest_key, "Copied object in S3");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::S3Client;
+
+    fn client(prefix: &str) -> S3Client {
+        let conf = aws_sdk_s3::Config::builder()
+            .behavior_version(aws_sdk_s3::config::BehaviorVersion::latest())
+            .build();
+        S3Client {
+            client: aws_sdk_s3::Client::from_conf(conf),
+            bucket: "b".into(),
+            key_prefix: prefix.into(),
+        }
+    }
+
+    #[test]
+    fn file_key_is_under_the_configured_prefix() {
+        assert_eq!(client("").file_key("u1", "f1"), "files/u1/f1");
+        assert_eq!(
+            client("tenants/alice/").file_key("u1", "f1"),
+            "tenants/alice/files/u1/f1"
+        );
     }
 }

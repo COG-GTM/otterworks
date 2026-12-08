@@ -7,8 +7,9 @@
 #      via an in-cluster job (the Devin VM has no direct VPC access to RDS)
 #   2. deletes the namespace otterworks-<ID> (all Helm releases, Redis, Meili,
 #      config/secrets, ingress, quota, netpol) in one shot
-#   3. removes the tenant's service-account subs from the shared IRSA role trust
-#      policies (reverse of deploy-tenant's ensure_irsa_trust)
+#   3. deletes the tenant's own IRSA roles and DynamoDB tables (reverse of
+#      deploy-tenant's ensure_tenant_aws), and strips any legacy per-tenant
+#      trust statement an older deploy appended to the shared roles
 #
 # Usage:
 #   ./scripts/teardown-tenant.sh <ATTENDEE_ID> [--keep-db] [--keep-trust]
@@ -51,7 +52,7 @@ fi
 # connection-pool reconnects of live pods). The namespace may already be gone
 # (e.g. the TTL reaper deleted it) — that's fine, we still drop the DB below.
 if ! kubectl get ns "${NS}" >/dev/null 2>&1; then
-  warn "Namespace ${NS} not found (already deleted / reaped); still dropping DB + cleaning IRSA trust."
+  warn "Namespace ${NS} not found (already deleted / reaped); still dropping DB + tenant AWS resources."
 else
   log "Deleting namespace ${NS}..."
   kubectl delete namespace "${NS}" --wait=true --timeout=180s || \
@@ -74,11 +75,8 @@ elif [ "${KEEP_DB}" = false ]; then
   warn "DB_PASSWORD not set; skipping DB drop. Set it or drop ${T_DB_NAME} manually."
 fi
 
-# --- Step 3: remove this tenant's subs from the shared IRSA role trust policies ---
+# --- Step 3: tenant-scoped IRSA roles/tables, and legacy shared-role trust ---
 remove_irsa_trust() {
-  local d="${REPO_ROOT}/infrastructure/terraform"
-  terraform -chdir="$d" init -input=false >/dev/null 2>&1 || true
-  local irsa_json; irsa_json="$(terraform -chdir="$d" output -json irsa_role_arns 2>/dev/null || echo "{}")"
   local oidc_url; oidc_url="$(terraform -chdir="${REPO_ROOT}/platform/terraform" output -raw oidc_provider_url 2>/dev/null || echo "")"
   # In-cluster fall back to the EKS API for the OIDC issuer (see deploy-tenant.sh).
   if [ -z "${oidc_url}" ]; then
@@ -88,18 +86,15 @@ remove_irsa_trust() {
   oidc_url="${oidc_url#https://}"
   [ -n "${oidc_url}" ] || { warn "OIDC URL unavailable; skipping IRSA trust cleanup."; return 0; }
   local svc role sub
-  for svc in $(echo "${irsa_json}" | jq -r 'keys[]'); do
+  for svc in "${BACKEND_SERVICES[@]}"; do
     role="otterworks-${svc}-dev"
     sub="system:serviceaccount:${NS}:${svc}"
     local doc; doc="$(aws iam get-role --role-name "${role}" --query 'Role.AssumeRolePolicyDocument' --output json 2>/dev/null || echo "")"
     [ -n "${doc}" ] || continue
     # Remove ONLY legacy per-tenant statements that pin this exact sub via
-    # StringEquals (added by older deploys). Statements without a
-    # StringEquals[:sub] — notably the shared Terraform-managed StringLike
-    # wildcard statement that grants every otterworks-* namespace — MUST be left
-    # untouched; stripping it would break AWS access for the golden app and all
-    # other tenants. The current deploy relies on that wildcard and adds no
-    # per-tenant StringEquals statement, so this is normally a no-op.
+    # StringEquals (appended by older deploys). The golden namespace's own
+    # statement never matches a tenant sub, so it is left untouched. Current
+    # deploys never edit the shared roles, so this is normally a no-op.
     local new; new="$(echo "${doc}" | jq --arg sub "${sub}" --arg url "${oidc_url}" '
       .Statement |= map(
         if (.Condition.StringEquals[$url+":sub"] // null) != null then
@@ -115,7 +110,9 @@ remove_irsa_trust() {
   done
 }
 if [ "${KEEP_TRUST}" = false ]; then
-  log "Cleaning tenant service-account subs from shared IRSA role trust policies..."
+  log "Deleting tenant-scoped IRSA roles and DynamoDB tables..."
+  delete_tenant_aws "$(sanitize_id "${ATTENDEE_ID}")"
+  log "Cleaning legacy tenant subs from shared IRSA role trust policies..."
   remove_irsa_trust
 fi
 
