@@ -35,4 +35,30 @@ RSpec.describe JwtAuthenticator do
     expect(status).to eq(401)
     expect(JSON.parse(body.first)['error']).to eq('Invalid or expired token')
   end
+
+  describe 'chaos endpoint' do
+    let(:role_app) { ->(env) { [200, {}, [env['jwt.user_role'].to_s]] } }
+
+    def call_chaos(headers = {})
+      env = Rack::MockRequest.env_for('/api/v1/admin/chaos', { method: 'POST' }.merge(headers))
+      described_class.new(role_app).call(env)
+    end
+
+    it 'requires a token' do
+      status, = call_chaos
+      expect(status).to eq(401)
+    end
+
+    it "passes an auth-service admin token's role through to the controller" do
+      token = JWT.encode({ sub: SecureRandom.uuid, roles: %w[USER ADMIN] }, secret, 'HS512')
+      status, _headers, body = call_chaos('HTTP_AUTHORIZATION' => "Bearer #{token}")
+      expect(status).to eq(200)
+      expect(body.first).to eq('admin')
+    end
+  end
+
+  it 'still lets alert ingest through without a token (it checks its own secret)' do
+    status, = described_class.new(app).call(Rack::MockRequest.env_for('/api/v1/admin/alerts/ingest', method: 'POST'))
+    expect(status).to eq(200)
+  end
 end
