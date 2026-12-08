@@ -553,17 +553,11 @@ impl MetadataClient {
             .items()
             .send();
 
-        // Prefer an editor grant so a duplicate viewer row cannot mask it.
-        let mut found: Option<FileShare> = None;
-        while let Some(item) = paginator.next().await {
+        if let Some(item) = paginator.next().await {
             let item = item.map_err(|e| ServiceError::DynamoError(e.to_string()))?;
-            let share = parse_file_share(&item)?;
-            if share.permission == SharePermission::Editor {
-                return Ok(Some(share));
-            }
-            found.get_or_insert(share);
+            return Ok(Some(parse_file_share(&item)?));
         }
-        Ok(found)
+        Ok(None)
     }
 
     pub async fn list_shares_for_user(
