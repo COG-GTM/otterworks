@@ -223,7 +223,9 @@ CALLS=""
 ensure_tenant_table otterworks-files-dev otterworks-tenant-dave.otterworks-files-dev2 dave >/dev/null 2>&1
 RC=$?
 FAIL_WAIT=""; CREATING_TABLES=" "
-check "a new table whose readiness wait fails fails provisioning" "$( [ "${RC}" -ne 0 ] && echo failed)" "failed"
+check "a new table whose readiness wait fails fails provisioning" \
+  "$( [ "${RC}" -ne 0 ] && echo failed) $(grep -oE '^aws dynamodb (create-table|wait table-exists)' <<<"${CALLS}" | tr '\n' ' ')" \
+  "failed aws dynamodb create-table aws dynamodb wait table-exists "
 
 CALLS=""
 ensure_tenant_aws alice otterworks-alice "${OIDC_URL}" file-service
