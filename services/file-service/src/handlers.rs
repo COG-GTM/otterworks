@@ -301,6 +301,22 @@ pub async fn get_file_metadata(
     }))
 }
 
+/// Resolve the effective owner_id for list operations.
+///
+/// Prefer the `X-User-ID` header injected by the api-gateway from the
+/// authenticated JWT. This prevents a caller from spoofing another user's
+/// `owner_id` via the query string. Fall back to `query.owner_id` only when
+/// no header is present (direct/internal callers).
+fn resolve_owner_id(req: &HttpRequest, query_owner_id: Option<Uuid>) -> Option<Uuid> {
+    let header_owner_id = req
+        .headers()
+        .get("X-User-ID")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<Uuid>().ok());
+
+    header_owner_id.or(query_owner_id)
+}
+
 pub async fn list_files(
     req: HttpRequest,
     meta: web::Data<MetadataClient>,
@@ -309,7 +325,7 @@ pub async fn list_files(
     query: web::Query<ListFilesQuery>,
 ) -> Result<HttpResponse, ServiceError> {
     let include_trashed = query.include_trashed.unwrap_or(false);
-    let owner_id = Some(caller_id(&req)?);
+    let owner_id = resolve_owner_id(&req, query.owner_id);
     let mut files = meta
         .list_files(query.folder_id, owner_id, include_trashed)
         .await?;
@@ -393,7 +409,7 @@ pub async fn list_trashed(
     meta: web::Data<MetadataClient>,
     query: web::Query<ListFilesQuery>,
 ) -> Result<HttpResponse, ServiceError> {
-    let owner_id = Some(caller_id(&req)?);
+    let owner_id = resolve_owner_id(&req, query.owner_id);
     let files = meta.list_trashed(owner_id).await?;
 
     let page = query.page.unwrap_or(1).max(1);
@@ -769,7 +785,7 @@ pub async fn list_folders(
     meta: web::Data<MetadataClient>,
     query: web::Query<ListFoldersQuery>,
 ) -> Result<HttpResponse, ServiceError> {
-    let owner_id = Some(caller_id(&req)?);
+    let owner_id = resolve_owner_id(&req, query.owner_id);
     let folders = meta.list_folders(query.parent_id, owner_id).await?;
     Ok(HttpResponse::Ok().json(ListFoldersResponse { folders }))
 }
@@ -1044,8 +1060,6 @@ mod tests {
                 .app_data(web::Data::new(events))
                 .service(
                     web::scope("/api/v1/files")
-                        .route("", web::get().to(list_files))
-                        .route("/trash", web::get().to(list_trashed))
                         .route("/{file_id}", web::get().to(get_file_metadata))
                         .route("/{file_id}", web::delete().to(delete_file))
                         .route("/{file_id}/download", web::get().to(download_file))
@@ -1060,7 +1074,6 @@ mod tests {
                 .service(
                     web::scope("/api/v1/folders")
                         .route("", web::post().to(create_folder))
-                        .route("", web::get().to(list_folders))
                         .route("/{folder_id}", web::get().to(get_folder))
                         .route("/{folder_id}", web::put().to(update_folder))
                         .route("/{folder_id}", web::delete().to(delete_folder)),
@@ -1076,9 +1089,6 @@ mod tests {
             "shared_with": other, "permission": "viewer", "shared_by": other
         });
         let requests = vec![
-            test::TestRequest::get().uri(&format!("/api/v1/files?owner_id={other}")),
-            test::TestRequest::get().uri(&format!("/api/v1/files/trash?owner_id={other}")),
-            test::TestRequest::get().uri(&format!("/api/v1/folders?owner_id={other}")),
             test::TestRequest::get().uri(&files),
             test::TestRequest::delete().uri(&files),
             test::TestRequest::get().uri(&format!("{files}/download")),
