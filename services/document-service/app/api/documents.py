@@ -190,7 +190,7 @@ async def get_shared_document(
     db: AsyncSession = Depends(get_db),
 ):
     """Return a document through its read-only share link."""
-    if not ShareLinkService().verify_token(str(document_id), token):
+    if not await ShareLinkService(db).verify_token(document_id, token):
         raise HTTPException(status_code=403, detail="Invalid share token")
     document = await DocumentService(db).get(document_id)
     if not document:
@@ -473,9 +473,26 @@ async def create_share_link(
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
     _ensure_owner(document, user_id)
-    token = ShareLinkService().mint_token(str(document_id))
+    token = await ShareLinkService(db).mint_token(document_id, user_id)
     logger.info("share_link_created", document_id=str(document_id))
     return {"document_id": str(document_id), "token": token}
+
+
+@router.delete("/{document_id}/share")
+async def revoke_share_links(
+    document_id: UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Revoke every read-only share link for a document."""
+    user_id = _require_user_id(request)
+    document = await DocumentService(db).get(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    _ensure_owner(document, user_id)
+    revoked = await ShareLinkService(db).revoke_tokens(document_id)
+    logger.info("share_links_revoked", document_id=str(document_id), count=revoked)
+    return {"document_id": str(document_id), "revoked": revoked}
 
 
 @router.get("/{document_id}/export")

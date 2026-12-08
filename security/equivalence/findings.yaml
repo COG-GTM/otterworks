@@ -72,8 +72,9 @@ findings:
     observes:
       - services/document-service/app/api/documents.py
     secure_pattern: >
-      Derive the token with a keyed MAC (HMAC-SHA256 over the document id using
-      SHARE_LINK_SECRET) and compare in constant time, so a token cannot be
-      derived from public information.
+      Mint each share link's token from a CSPRNG (secrets.token_urlsafe), store
+      only its SHA-256 digest in the share_links table, and look tokens up there,
+      so a token cannot be derived from public information and each link can be
+      revoked by deleting its row.
     dast_finding: DAST-SHARE-TOKEN-FORGERY
     dast_route: /api/v1/documents/shared
