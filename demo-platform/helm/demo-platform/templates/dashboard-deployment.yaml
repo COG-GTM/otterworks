@@ -53,10 +53,12 @@ spec:
               value: {{ .Values.perpetualTenantIds | quote }}
             - name: PERPETUAL_HOST_SUFFIX
               value: {{ .Values.perpetualHostSuffix | quote }}
+            {{- with .Values.cdOidc }}
             - name: CD_OIDC_AUDIENCE
-              value: {{ .Values.cdOidc.audience | quote }}
+              value: {{ .audience | quote }}
             - name: CD_OIDC_TRUST
-              value: {{ .Values.cdOidc.trust | toJson | quote }}
+              value: {{ .trust | toJson | quote }}
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /api/health
