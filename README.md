@@ -46,7 +46,7 @@ make down
 |---------|----------|-----------|------|-------------|
 | API Gateway | Go 1.22 | Chi | 8080 | Request routing, rate limiting, JWT validation |
 | Auth Service | Java 17 | Spring Boot 3 | 8081 | Authentication, authorization, user management |
-| File Service | Rust (stable, 1.78+) | Actix-Web 4 | 8082 | File upload/download, S3 integration, versioning |
+| File Service | Rust (stable, 1.91.1+) | Actix-Web 4 | 8082 | File upload/download, S3 integration, versioning |
 | Document Service | Python 3.12 | FastAPI | 8083 | Document CRUD, version history, snapshots |
 | Collaboration Service | Node.js 20 | Socket.io | 8084 (HTTP) / 8085 (WS) | Real-time collaborative editing (CRDT via Yjs) |
 | Notification Service | Kotlin 1.9 | Ktor 2.3 | 8086 | Event-driven notifications (email, in-app, webhook) |
@@ -219,18 +219,19 @@ Until those targets are fixed, run the checks for the service you changed from i
 |---------|-----------|----------|
 | API Gateway | `services/api-gateway` | `go vet ./... && go test -race ./...` (`-race` needs cgo and a C compiler such as `gcc`); `make lint` also runs `golangci-lint run`, which CI does not |
 | Auth Service | `services/auth-service` | `gradle check` (tests plus Spotless) |
-| File Service | `services/file-service` | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` (current stable Rust with `rustup component add rustfmt clippy`, as in CI; `Cargo.lock` v4 needs 1.78+) |
+| File Service | `services/file-service` | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` (current stable Rust with `rustup component add rustfmt clippy`, as in CI; the locked AWS SDK crates need 1.91.1+) |
 | Document Service | `services/document-service` | `pip install poetry==1.8.2 && poetry install && poetry run ruff check . && poetry run pytest` |
 | Collaboration Service | `services/collab-service` | `npm ci && npm run lint && npm test` |
 | Notification Service | `services/notification-service` | `gradle check` |
 | Search Service | `services/search-service` | `pip install -r requirements-dev.txt && python -m pytest` (CI does not lint this service) |
 | Analytics Service | `services/analytics-service` | `sbt test` (needs sbt and JDK 17; the Postgres integration specs use Testcontainers and are skipped without Docker) |
 | Admin Service | `services/admin-service` | `bundle install && bundle exec rails db:create db:schema:load && bundle exec rspec` with `RAILS_ENV=test` and a Postgres reachable via `DATABASE_HOST`/`DATABASE_PORT`/`DATABASE_USER`/`DATABASE_PASSWORD`; `db:create` makes the `admin_service_test` database. CI uses `postgres:15` with user and password `otterworks`; against the Quick Start Postgres set `DATABASE_PASSWORD=otterworks_dev` |
-| Audit Service | `services/audit-service` | `dotnet test tests/AuditService.Tests` (.NET 8 SDK; a bare `dotnet test` here picks the web project and runs no tests) |
+| Audit Service | `services/audit-service` | `dotnet test tests/AuditService.Tests` (.NET 8 SDK; a bare `dotnet test` here picks the web project and runs no tests, and that bare form is what CI runs, so CI does not run these tests today) |
 | Web App | `frontend/client-app` | `npm ci && npm run lint && npm test` (Node 20.19+, 22.13+ or 24+, required by Vite and ESLint) |
 | Report Service | `services/report-service` | `mvn test` (Maven and JDK 8) |
 | Legacy Portal | `services/legacy-portal` | `./mvnw test` (JDK 11) |
 | Billing Service | `services/billing-service` | `uv sync --locked && uv run ruff check app scripts tests && uv run pytest` (run by `.github/workflows/procs-parity.yml`, not the main CI) |
+| Legacy Billing | repository root | `make procs-up NS=dev && make procs-rules-gate MODULE=plans && make procs-parity NS=dev; make procs-down NS=dev` (needs Docker; see `services/legacy-billing/README.md`) |
 | Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (needs a local Chrome for Karma's `ChromeHeadless`; the `getToken()` spec in `auth.service.spec.ts` currently fails, and CI ignores this job's test result) |
 
 ### Commit Guidelines
