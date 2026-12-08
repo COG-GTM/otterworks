@@ -217,20 +217,20 @@ Until those targets are fixed, run the checks for the service you changed from i
 
 | Service | Directory | Commands |
 |---------|-----------|----------|
-| API Gateway | `services/api-gateway` | `go vet ./... && go test -race ./...` (`-race` needs cgo and a C compiler such as `gcc`) |
+| API Gateway | `services/api-gateway` | `go vet ./... && go test -race ./...` (`-race` needs cgo and a C compiler such as `gcc`); `make lint` also runs `golangci-lint run`, which CI does not |
 | Auth Service | `services/auth-service` | `gradle check` (tests plus Spotless) |
-| File Service | `services/file-service` | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` (current stable Rust, as in CI; `Cargo.lock` v4 needs 1.78+) |
+| File Service | `services/file-service` | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` (current stable Rust with `rustup component add rustfmt clippy`, as in CI; `Cargo.lock` v4 needs 1.78+) |
 | Document Service | `services/document-service` | `pip install poetry==1.8.2 && poetry install && poetry run ruff check . && poetry run pytest` |
 | Collaboration Service | `services/collab-service` | `npm ci && npm run lint && npm test` |
 | Notification Service | `services/notification-service` | `gradle check` |
 | Search Service | `services/search-service` | `pip install -r requirements-dev.txt && python -m pytest` (CI does not lint this service) |
 | Analytics Service | `services/analytics-service` | `sbt test` (needs sbt and JDK 17; the Postgres integration specs use Testcontainers and are skipped without Docker) |
-| Admin Service | `services/admin-service` | `bundle install && bundle exec rails db:create db:schema:load && bundle exec rspec` with `RAILS_ENV=test` and a Postgres reachable via `DATABASE_HOST`/`DATABASE_PORT`/`DATABASE_USER`/`DATABASE_PASSWORD`; `db:create` makes the `admin_service_test` database (CI uses `postgres:15` with user and password `otterworks`) |
+| Admin Service | `services/admin-service` | `bundle install && bundle exec rails db:create db:schema:load && bundle exec rspec` with `RAILS_ENV=test` and a Postgres reachable via `DATABASE_HOST`/`DATABASE_PORT`/`DATABASE_USER`/`DATABASE_PASSWORD`; `db:create` makes the `admin_service_test` database. CI uses `postgres:15` with user and password `otterworks`; against the Quick Start Postgres set `DATABASE_PASSWORD=otterworks_dev` |
 | Audit Service | `services/audit-service` | `dotnet test tests/AuditService.Tests` (.NET 8 SDK; a bare `dotnet test` here picks the web project and runs no tests) |
 | Web App | `frontend/client-app` | `npm ci && npm run lint && npm test` (Node 20.19+, 22.13+ or 24+, required by Vite and ESLint) |
 | Report Service | `services/report-service` | `mvn test` (Maven and JDK 8) |
 | Legacy Portal | `services/legacy-portal` | `./mvnw test` (JDK 11) |
-| Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (needs a local Chrome for Karma's `ChromeHeadless`) |
+| Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (needs a local Chrome for Karma's `ChromeHeadless`; the `getToken()` spec in `auth.service.spec.ts` currently fails, and CI ignores this job's test result) |
 
 ### Commit Guidelines
 
