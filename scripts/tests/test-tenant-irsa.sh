@@ -55,13 +55,24 @@ shared_policy() {
 
 CALLS=""
 EXISTING_ROLES=" "
+DELETING_TABLES=" "
+DENY_POLICY_READ=""
+FAIL_DELETE=""
+declare -A POLICIES=()
 EXISTING_TABLES=" otterworks-file-metadata-dev otterworks-folders-dev otterworks-notifications-dev "
 arg() { local want="$1"; shift; while [ $# -gt 0 ]; do [ "$1" = "${want}" ] && { printf '%s' "$2"; return; }; shift; done; }
 aws() {
   CALLS+="aws $*"$'\n'
   case "$1 $2" in
     "iam get-role-policy")
-      local r; r="$(arg --role-name "$@")"; r="${r#otterworks-}"; shared_policy "${r%-dev}" ;;
+      local r; r="$(arg --role-name "$@")"
+      if [ -n "${POLICIES[$r]:-}" ]; then printf '%s' "${POLICIES[$r]}"; return 0; fi
+      [ -z "${DENY_POLICY_READ}" ] || { echo "An error occurred (AccessDenied) when calling the GetRolePolicy operation" >&2; return 254; }
+      r="${r#otterworks-}"
+      shared_policy "${r%-dev}" || { echo "An error occurred (NoSuchEntity) when calling the GetRolePolicy operation" >&2; return 254; }
+      return 0 ;;
+    "iam put-role-policy")
+      POLICIES["$(arg --role-name "$@")"]="$(arg --policy-document "$@")" ;;
     "iam get-role")
       [[ "${EXISTING_ROLES}" == *" $(arg --role-name "$@") "* ]]; return ;;
     "iam create-role")
@@ -71,10 +82,21 @@ aws() {
     "dynamodb describe-table")
       local t; t="$(arg --table-name "$@")"
       [[ "${EXISTING_TABLES}" == *" ${t} "* ]] || return 254
+      if [ "$(arg --query "$@")" = "Table.TableStatus" ]; then
+        if [[ "${DELETING_TABLES}" == *" ${t} "* ]]; then echo DELETING; else echo ACTIVE; fi
+        return 0
+      fi
       jq -nc --arg t "${t}" '{Table:{TableName:$t,KeySchema:[{AttributeName:"id",KeyType:"HASH"}],
         AttributeDefinitions:[{AttributeName:"id",AttributeType:"S"},{AttributeName:"owner_id",AttributeType:"S"}],
         GlobalSecondaryIndexes:[{IndexName:"owner-index",KeySchema:[{AttributeName:"owner_id",KeyType:"HASH"}],
           Projection:{ProjectionType:"ALL"},IndexStatus:"ACTIVE",ItemCount:3}],ItemCount:3,TableStatus:"ACTIVE"}}' ;;
+    "dynamodb wait")
+      if [ "$3" = "table-not-exists" ]; then
+        t="$(arg --table-name "$@")"
+        EXISTING_TABLES="${EXISTING_TABLES/ ${t} / }"; DELETING_TABLES="${DELETING_TABLES/ ${t} / }"
+      fi ;;
+    "dynamodb delete-table")
+      [ -z "${FAIL_DELETE}" ] || return 1 ;;
     "dynamodb create-table")
       EXISTING_TABLES+="$(arg --cli-input-json "$@" | jq -r .TableName) " ;;
     "dynamodb list-tables")
@@ -121,6 +143,9 @@ check "short ids are readable" "$(tenant_role_name alice file-service)" "otterwo
 LONG="$(printf 'x%.0s' {1..40})"
 check "40-char ids fit IAM's 64-char limit" "$( [ "$(tenant_role_name "${LONG}" notification-service | wc -c)" -le 64 ] && echo yes)" "yes"
 check "long ids hash stably" "$(tenant_role_name "${LONG}" file-service)" "$(tenant_role_name "${LONG}" file-service)"
+HASHED="$(tenant_role_name "${LONG}" file-service)"; HASH="${HASHED#otterworks-tenant-_}"; HASH="${HASH%%.*}"
+check "no literal id can name a hashed tenant's role" \
+  "$( [ "$(tenant_role_name "${HASH}" file-service)" != "${HASHED}" ] && [ "$(tenant_role_name "$(sanitize_id "_${HASH}")" file-service)" != "${HASHED}" ] && echo distinct)" "distinct"
 
 echo "deploy dry run (ensure_tenant_aws + build_helm_args)"
 
@@ -158,6 +183,21 @@ check "file-service uses the tenant's table" \
 build_helm_args api-gateway
 check "a service without a tenant role gets no AWS role at all" "$(grep -c roleArn <<<" ${EXTRA_ARGS[*]} ")" "0"
 
+DENY_POLICY_READ=1
+ensure_tenant_aws carol otterworks-carol "${OIDC_URL}" file-service 2>/dev/null
+RC=$?
+DENY_POLICY_READ=""
+check "an unreadable shared policy fails the deploy (no unwired pods)" "$( [ "${RC}" -ne 0 ] && echo failed)" "failed"
+check "  ... and creates no role for it" "${TENANT_ROLE_ARNS[file-service]##*/}" "otterworks-tenant-alice.file-service"
+
+DELETING_TABLES=" otterworks-tenant-dave.otterworks-folders-dev "
+EXISTING_TABLES+="otterworks-tenant-dave.otterworks-folders-dev "
+CALLS=""
+ensure_tenant_table otterworks-folders-dev otterworks-tenant-dave.otterworks-folders-dev dave
+check "a table still being deleted is waited out and recreated, not reused" \
+  "$(grep -oE '^aws dynamodb (wait table-not-exists|create-table)' <<<"${CALLS}" | tr '\n' ' ')" \
+  "aws dynamodb wait table-not-exists aws dynamodb create-table "
+
 CALLS=""
 ensure_tenant_aws alice otterworks-alice "${OIDC_URL}" file-service
 check "redeploy is idempotent (no new roles or tables)" \
@@ -178,7 +218,16 @@ check "deletes the tenant's roles" \
 check "deletes only the tenant's tables" \
   "$(grep '^aws dynamodb delete-table' <<<"${CALLS}" | sed -E 's/.*--table-name ([^ ]+).*/\1/' | tr '\n' ' ')" \
   "otterworks-tenant-alice.otterworks-file-metadata-dev otterworks-tenant-alice.otterworks-folders-dev otterworks-tenant-alice.otterworks-notifications-dev "
+check "empties the tenant's S3 prefix" \
+  "$(grep '^aws s3 rm' <<<"${CALLS}" | sed -E 's/^aws s3 rm ([^ ]+).*/\1/' | sort -u | tr '\n' ' ')" \
+  "s3://otterworks-files-dev/tenants/alice/ "
 check "leaves other tenants alone" "$(grep -c bob <<<"${CALLS}")" "0"
+check "succeeds when everything is gone" "$(delete_tenant_aws alice >/dev/null; echo $?)" "0"
+FAIL_DELETE=1
+delete_tenant_aws bob >/dev/null 2>&1
+RC=$?
+FAIL_DELETE=""
+check "reports failure when a table survives (id must not be reused)" "$( [ "${RC}" -ne 0 ] && echo failed)" "failed"
 
 echo
 echo "${PASS} passed, ${FAIL} failed"

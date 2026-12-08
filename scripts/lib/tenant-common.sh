@@ -194,11 +194,13 @@ TENANT_PERMISSIONS_BOUNDARY_NAME="${TENANT_PERMISSIONS_BOUNDARY_NAME:-otterworks
 declare -A TENANT_ROLE_ARNS=()
 
 # IAM role names cap at 64 chars; long tenant ids fall back to a stable hash.
+# The "_" marker keeps hashed names out of the literal-id space (sanitize_id
+# never emits "_"), so no tenant id can name another tenant's role.
 tenant_role_name() {
   local sid="$1" svc="$2" name
   name="${TENANT_AWS_PREFIX}${sid}.${svc}"
   if [ "${#name}" -gt 64 ]; then
-    name="${TENANT_AWS_PREFIX}$(printf '%s' "${sid}" | sha256sum | cut -c1-16).${svc}"
+    name="${TENANT_AWS_PREFIX}_$(printf '%s' "${sid}" | sha256sum | cut -c1-16).${svc}"
   fi
   printf '%s' "${name}"
 }
@@ -249,8 +251,15 @@ tenant_scoped_policy() {
 
 # Copy a shared table's key schema/indexes to the tenant's own table (idempotent).
 ensure_tenant_table() {
-  local shared="$1" table="$2" sid="$3" input
-  aws dynamodb describe-table --table-name "${table}" --region "${AWS_REGION}" >/dev/null 2>&1 && return 0
+  local shared="$1" table="$2" sid="$3" input status
+  status="$(aws dynamodb describe-table --table-name "${table}" --region "${AWS_REGION}" \
+    --query Table.TableStatus --output text 2>/dev/null || echo "")"
+  case "${status}" in
+    "") ;;
+    # A just-freed id's table is still going away; never hand it to the next tenant.
+    DELETING) aws dynamodb wait table-not-exists --table-name "${table}" --region "${AWS_REGION}" || return 1 ;;
+    *) return 0 ;;
+  esac
   input="$(aws dynamodb describe-table --table-name "${shared}" --region "${AWS_REGION}" --output json 2>/dev/null \
     | jq -c --arg t "${table}" --arg sid "${sid}" '.Table
       | {TableName: $t, BillingMode: "PAY_PER_REQUEST", AttributeDefinitions, KeySchema,
@@ -269,11 +278,16 @@ ensure_tenant_aws() {
   local sid="$1" ns="$2" oidc_url="$3"; shift 3
   local oidc_arn="arn:aws:iam::${AWS_ACCOUNT_ID}:oidc-provider/${oidc_url}"
   local boundary="arn:aws:iam::${AWS_ACCOUNT_ID}:policy/${TENANT_PERMISSIONS_BOUNDARY_NAME}"
-  local svc shared_doc policy trust role table arn
+  local svc shared_doc policy trust role table arn errf
+  errf="$(mktemp)"
   for svc in "$@"; do
-    shared_doc="$(aws iam get-role-policy --role-name "otterworks-${svc}-dev" --policy-name "otterworks-${svc}-policy" \
-      --query PolicyDocument --output json 2>/dev/null || echo "")"
-    [ -n "${shared_doc}" ] || continue
+    # No shared role (api-gateway, web-app, ...) means no AWS access to scope.
+    # Any other failure must stop the deploy rather than start pods unwired.
+    if ! shared_doc="$(aws iam get-role-policy --role-name "otterworks-${svc}-dev" --policy-name "otterworks-${svc}-policy" \
+        --query PolicyDocument --output json 2>"${errf}")"; then
+      grep -q NoSuchEntity "${errf}" && continue
+      err "cannot read the otterworks-${svc}-dev policy: $(cat "${errf}")"; rm -f "${errf}"; return 1
+    fi
     policy="$(printf '%s' "${shared_doc}" | tenant_scoped_policy "${sid}")" || return 1
     [ "$(printf '%s' "${policy}" | jq '.Statement | length')" -gt 0 ] || continue
 
@@ -296,25 +310,39 @@ ensure_tenant_aws() {
     TENANT_ROLE_ARNS["${svc}"]="${arn}"
     log "  IRSA: ${svc} -> ${role} (trusts only system:serviceaccount:${ns}:${svc})"
   done
+  rm -f "${errf}"
 }
 
-# Delete everything ensure_tenant_aws created for tenant <sid> (idempotent).
+# Delete everything ensure_tenant_aws created for tenant <sid> -- roles, tables
+# and the tenant's objects -- so a later tenant reusing the id starts empty.
+# Idempotent; returns non-zero if anything could not be deleted.
 delete_tenant_aws() {
-  local sid="$1" svc role table
+  local sid="$1" svc role table bucket rc=0
   for svc in "${BACKEND_SERVICES[@]}"; do
     role="$(tenant_role_name "${sid}" "${svc}")"
     aws iam get-role --role-name "${role}" >/dev/null 2>&1 || continue
+    for bucket in $(aws iam get-role-policy --role-name "${role}" --policy-name "${TENANT_ROLE_POLICY_NAME}" \
+        --query PolicyDocument --output json 2>/dev/null \
+        | jq -r --arg sfx "/tenants/${sid}/*" '[.Statement[]?.Resource[]? | select(startswith("arn:aws:s3:::") and endswith($sfx))
+            | ltrimstr("arn:aws:s3:::") | split("/")[0]] | unique[]'); do
+      if aws s3 rm "s3://${bucket}/tenants/${sid}/" --recursive --region "${AWS_REGION}" >/dev/null; then
+        log "  S3: emptied s3://${bucket}/tenants/${sid}/"
+      else
+        warn "  failed to empty s3://${bucket}/tenants/${sid}/"; rc=1
+      fi
+    done
     aws iam delete-role-policy --role-name "${role}" --policy-name "${TENANT_ROLE_POLICY_NAME}" >/dev/null 2>&1 || true
-    if aws iam delete-role --role-name "${role}" >/dev/null; then log "  IRSA: deleted ${role}"; else warn "  failed to delete ${role}"; fi
+    if aws iam delete-role --role-name "${role}" >/dev/null; then log "  IRSA: deleted ${role}"; else warn "  failed to delete ${role}"; rc=1; fi
   done
   for table in $(aws dynamodb list-tables --region "${AWS_REGION}" --output json 2>/dev/null \
       | jq -r --arg p "${TENANT_AWS_PREFIX}${sid}." '.TableNames[]? | select(startswith($p))'); do
     if aws dynamodb delete-table --table-name "${table}" --region "${AWS_REGION}" >/dev/null; then
       log "  DynamoDB: deleted ${table}"
     else
-      warn "  failed to delete ${table}"
+      warn "  failed to delete ${table}"; rc=1
     fi
   done
+  return "${rc}"
 }
 
 # Turn a per-tenant DB name (otterworks_a01) into an RFC-1123 fragment usable in
