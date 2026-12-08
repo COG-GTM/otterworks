@@ -94,6 +94,9 @@ func main() {
 		ProtectedPrefixPath: routePrefixes(routes),
 	}))
 
+	// Reject malformed document-list filters before they reach document-service.
+	r.Use(middleware.DocumentListQueryValidation)
+
 	// Health check
 	r.Get("/health", health.Handler())
 
