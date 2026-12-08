@@ -7,6 +7,7 @@ import { cdCheckoutError } from "@/lib/cd";
 import { isCdSession } from "@/lib/session";
 import {
   branchAllowedForTenant,
+  branchTenantId,
   isNeverTtl,
   isValidId,
   randomIdSuffix,
@@ -21,15 +22,19 @@ export const dynamic = "force-dynamic";
 export const POST = withSession(async (req: NextRequest, { actor, session }) => {
   const body = (await req.json().catch(() => ({}))) as CheckoutRequest;
 
-  const rawId = typeof body.id === "string" && body.id.trim() ? body.id : `a${randomIdSuffix()}`;
+  const bodyBranch = typeof body.branch === "string" && body.branch.trim() ? body.branch.trim() : undefined;
+  // No id but a branch: the tenant is the one that branch owns.
+  const rawId =
+    typeof body.id === "string" && body.id.trim()
+      ? body.id
+      : (bodyBranch && branchTenantId(bodyBranch)) || `a${randomIdSuffix()}`;
   const id = sanitizeId(rawId);
   if (!isValidId(id)) return error(400, "invalid tenant id");
 
   const cd = isCdSession(session) ? session : null;
   // A CD session cannot choose who the tenant belongs to.
   const owner = cd ? cd.sub : typeof body.owner === "string" && body.owner.trim() ? body.owner.trim() : actor;
-  const branch =
-    typeof body.branch === "string" && body.branch.trim() ? body.branch.trim() : `workshop-${id}`;
+  const branch = bodyBranch ?? `workshop-${id}`;
   if (
     !branchAllowedForTenant(branch, id, {
       perpetualIds: env.perpetualTenantIds,
