@@ -2,6 +2,7 @@ import { Server as SocketIOServer, Socket } from 'socket.io';
 import type { Logger } from 'pino';
 import * as Y from 'yjs';
 import { DocumentStore } from '../services/document-store';
+import type { DocumentAccess } from '../services/document-access';
 import { AwarenessService, type CursorPosition } from '../services/awareness';
 import { extractUserFromSocket } from '../middleware/auth';
 import { MetricsCollector } from '../metrics';
@@ -24,6 +25,7 @@ export interface CollaborationDeps {
   documentStore: DocumentStore;
   awareness: AwarenessService;
   presenceHandler: PresenceHandler;
+  documentAccess: DocumentAccess;
   metrics: MetricsCollector;
   logger: Logger;
   persistIntervalMs: number;
@@ -89,16 +91,63 @@ export class CollaborationManager {
   }
 
   private registerSocketHandlers(socket: Socket): void {
-    socket.on('join-document', (data, ack) => this.handleJoinDocument(socket, data, ack));
+    const allowedDocuments = new Set<string>();
+    socket.data.allowedDocuments = allowedDocuments;
+
+    // Events about a document are only handled once join-document has
+    // confirmed with document-service that this user may access it.
+    const onDocumentEvent = <T extends { documentId: string }>(
+      event: string,
+      handler: (data: T) => unknown,
+    ) => {
+      socket.on(event, (data: T) => {
+        const documentId = data?.documentId;
+        if (!allowedDocuments.has(documentId)) {
+          this.deps.logger.warn(
+            { event, documentId, socketId: socket.id },
+            'document_event_rejected: access denied',
+          );
+          socket.emit('access-denied', { event, documentId });
+          return;
+        }
+        handler(data);
+      });
+    };
+
+    socket.on('join-document', (data, ack) =>
+      this.handleJoinDocument(socket, data, typeof ack === 'function' ? ack : undefined),
+    );
     socket.on('leave-document', (data) => this.handleLeaveDocument(socket, data));
-    socket.on('document-update', (data) => this.handleDocumentUpdate(socket, data));
-    socket.on('cursor-update', (data) => this.handleCursorUpdate(socket, data));
-    socket.on('typing-indicator', (data) => this.handleTypingIndicator(socket, data));
-    socket.on('comment-add', (data) => this.handleCommentAdd(socket, data));
-    socket.on('comment-update', (data) => this.handleCommentUpdate(socket, data));
-    socket.on('comment-delete', (data) => this.handleCommentDelete(socket, data));
-    socket.on('request-snapshot', (data) => this.handleRequestSnapshot(socket, data));
-    socket.on('request-history', (data) => this.handleRequestHistory(socket, data));
+    onDocumentEvent('document-update', (data: { documentId: string; update: unknown }) =>
+      this.handleDocumentUpdate(socket, data),
+    );
+    onDocumentEvent(
+      'cursor-update',
+      (data: Parameters<typeof this.handleCursorUpdate>[1]) =>
+        this.handleCursorUpdate(socket, data),
+    );
+    onDocumentEvent(
+      'typing-indicator',
+      (data: { documentId: string; isTyping: boolean }) =>
+        this.handleTypingIndicator(socket, data),
+    );
+    onDocumentEvent('comment-add', (data: Parameters<typeof this.handleCommentAdd>[1]) =>
+      this.handleCommentAdd(socket, data),
+    );
+    onDocumentEvent(
+      'comment-update',
+      (data: Parameters<typeof this.handleCommentUpdate>[1]) =>
+        this.handleCommentUpdate(socket, data),
+    );
+    onDocumentEvent('comment-delete', (data: { documentId: string; commentId: string }) =>
+      this.handleCommentDelete(socket, data),
+    );
+    onDocumentEvent('request-snapshot', (data: { documentId: string; label?: string }) =>
+      this.handleRequestSnapshot(socket, data),
+    );
+    onDocumentEvent('request-history', (data: { documentId: string; limit?: number }) =>
+      this.handleRequestHistory(socket, data),
+    );
   }
 
   private async handleJoinDocument(
@@ -106,10 +155,27 @@ export class CollaborationManager {
     data: { documentId: string },
     ack?: (response: { success: boolean; error?: string }) => void,
   ): Promise<void> {
-    const { documentId } = data;
-    const { io, awareness, presenceHandler, metrics, logger } = this.deps;
+    const documentId = data?.documentId;
+    const { io, awareness, presenceHandler, documentAccess, metrics, logger } = this.deps;
     const user = extractUserFromSocket(socket);
     const room = `doc:${documentId}`;
+
+    const allowedDocuments: Set<string> = socket.data.allowedDocuments;
+    const allowed =
+      typeof documentId === 'string' &&
+      (await documentAccess.canAccess(socket.data.accessToken, user.userId, documentId));
+    if (!socket.connected) return;
+    if (!allowed) {
+      allowedDocuments.delete(documentId);
+      logger.warn(
+        { documentId, userId: user.userId, socketId: socket.id },
+        'join_document_rejected: access denied',
+      );
+      metrics.connectionErrors.inc({ reason: 'access_denied' });
+      if (ack) ack({ success: false, error: 'Access denied' });
+      return;
+    }
+    allowedDocuments.add(documentId);
 
     try {
       // If socket is already in another document, leave it first
@@ -117,6 +183,7 @@ export class CollaborationManager {
       if (oldDocId && oldDocId !== documentId) {
         const oldRoom = `doc:${oldDocId}`;
         socket.leave(oldRoom);
+        allowedDocuments.delete(oldDocId);
         awareness.removeUser(socket.id);
         socket.to(oldRoom).emit('user-left', {
           socketId: socket.id,
@@ -189,6 +256,7 @@ export class CollaborationManager {
     const room = `doc:${trackedDocId}`;
 
     socket.leave(room);
+    (socket.data.allowedDocuments as Set<string>).delete(trackedDocId);
 
     if (mapping) {
       socket.to(room).emit('user-left', { socketId: socket.id, userId: mapping.userId });
@@ -572,6 +640,7 @@ export function setupCollaborationHandlers(
   documentStore: DocumentStore,
   awareness: AwarenessService,
   presenceHandler: PresenceHandler,
+  documentAccess: DocumentAccess,
   metrics: MetricsCollector,
   logger: Logger,
   persistIntervalMs = 30000,
@@ -582,6 +651,7 @@ export function setupCollaborationHandlers(
     documentStore,
     awareness,
     presenceHandler,
+    documentAccess,
     metrics,
     logger,
     persistIntervalMs,

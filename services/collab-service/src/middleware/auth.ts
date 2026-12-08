@@ -45,6 +45,7 @@ export function createAuthMiddleware(jwtSecret: string, logger: Logger) {
         displayName: decoded.name || decoded.display_name || 'Anonymous',
         roles: decoded.roles || [],
       };
+      socket.data.accessToken = token;
 
       logger.debug(
         { socketId: socket.id, userId: decoded.sub },

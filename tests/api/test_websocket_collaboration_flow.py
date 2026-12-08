@@ -26,11 +26,10 @@ def test_socketio_rejects_missing_or_invalid_token(base_url):
         )
 
 
-def test_socketio_two_users_join_same_document_and_presence_updates(api_client, base_url):
-    user_a = api_client.register_user("ws-user-a")
-    user_b = api_client.register_user("ws-user-b")
+def test_socketio_owner_sessions_share_document_and_presence_updates(api_client, base_url):
+    owner = api_client.register_user("ws-owner")
     document = api_client.create_document(
-        user_a,
+        owner,
         title=f"WebSocket Document {api_client.run_id}",
         content="collaboration body",
     )
@@ -45,16 +44,15 @@ def test_socketio_two_users_join_same_document_and_presence_updates(api_client, 
         received_by_b.append(data)
 
     try:
-        client_a.connect(_collab_url(base_url), auth={"token": user_a.access_token}, transports=["websocket"])
-        client_b.connect(_collab_url(base_url), auth={"token": user_b.access_token}, transports=["websocket"])
+        client_a.connect(_collab_url(base_url), auth={"token": owner.access_token}, transports=["websocket"])
+        client_b.connect(_collab_url(base_url), auth={"token": owner.access_token}, transports=["websocket"])
 
-        client_a.emit("join-document", {"documentId": document_id})
-        client_b.emit("join-document", {"documentId": document_id})
-        time.sleep(0.5)
+        assert client_a.call("join-document", {"documentId": document_id}, timeout=5)["success"]
+        assert client_b.call("join-document", {"documentId": document_id}, timeout=5)["success"]
 
         presence_response = api_client.client.get(
             f"/api/v1/collab/documents/{document_id}/presence",
-            headers=user_a.auth_headers,
+            headers=owner.auth_headers,
         )
         assert presence_response.status_code == 200, presence_response.text
 
@@ -75,3 +73,33 @@ def test_socketio_two_users_join_same_document_and_presence_updates(api_client, 
             client_a.disconnect()
         if client_b.connected:
             client_b.disconnect()
+
+
+def test_socketio_refuses_document_owned_by_another_user(api_client, base_url):
+    owner = api_client.register_user("ws-victim")
+    intruder = api_client.register_user("ws-intruder")
+    document = api_client.create_document(
+        owner,
+        title=f"Private WebSocket Document {api_client.run_id}",
+        content="private body",
+    )
+    document_id = document["id"]
+    history: list[dict] = []
+
+    client = socketio.Client(reconnection=False, request_timeout=5)
+
+    @client.on("document-history")
+    def on_history(data):
+        history.append(data)
+
+    try:
+        client.connect(_collab_url(base_url), auth={"token": intruder.access_token}, transports=["websocket"])
+        ack = client.call("join-document", {"documentId": document_id}, timeout=5)
+        assert ack == {"success": False, "error": "Access denied"}
+
+        client.emit("request-history", {"documentId": document_id})
+        time.sleep(1)
+        assert history == []
+    finally:
+        if client.connected:
+            client.disconnect()
