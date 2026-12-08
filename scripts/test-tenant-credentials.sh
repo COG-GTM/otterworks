@@ -122,6 +122,38 @@ if declare -F run_master_sql_job >/dev/null; then
   check "Job names for the longest tenant ids fit Kubernetes' 63-character label" \
     "$(awk 'length > 63' <<<"${jobs}" | wc -l | tr -d ' ')" 0
   check "...and stay unique" "$(wc -l <<<"${jobs}" | tr -d ' ')" 2
+  # A shorter id whose plain Job name spells out a long id's hashed one.
+  : > "${WORK}/kubectl.log"
+  run_master_sql_job otterworks-system "tenant-db-init-otterworks-${long_id}" 1s "SELECT 1" "otterworks_${long_id}" pw >/dev/null 2>&1
+  hashed="$(awk '$1 == "delete" && $2 == "job" {print $3; exit}' "${WORK}/kubectl.log")"
+  crafted="otterworks_${hashed#tenant-db-init-otterworks-}"
+  run_master_sql_job otterworks-system "tenant-db-init-$(k8s_name_fragment "${crafted}")" 1s "SELECT 1" "${crafted}" pw >/dev/null 2>&1
+  check "a crafted shorter id cannot take a long id's Job name" \
+    "$(awk '$1 == "delete" && $2 == "job" {print $3}' "${WORK}/kubectl.log" | sort -u | wc -l | tr -d ' ')" 2
+fi
+
+if declare -F stale_secret_deploys >/dev/null; then
+  (
+    kubectl() {
+      case "$*" in
+        *"get secrets"*) echo '{"items":[
+          {"metadata":{"name":"api-gateway-secrets","creationTimestamp":"2026-01-01T00:00:00Z","managedFields":[{"time":"2026-01-02T00:00:10Z"}]}},
+          {"metadata":{"name":"auth-service-secrets","creationTimestamp":"2026-01-01T00:00:00Z","managedFields":[{"time":"2026-01-02T00:00:10Z"}]}},
+          {"metadata":{"name":"web-app-secrets","creationTimestamp":"2026-01-01T00:00:00Z"}}]}' ;;
+        *"get pods"*) echo '{"items":[
+          {"metadata":{"creationTimestamp":"2026-01-01T12:00:00Z","ownerReferences":[{"kind":"ReplicaSet","name":"api-gateway-7d9f8"}]},
+           "spec":{"containers":[{"envFrom":[{"configMapRef":{"name":"api-gateway-config"}},{"secretRef":{"name":"api-gateway-secrets"}}]}]}},
+          {"metadata":{"creationTimestamp":"2026-01-02T00:00:20Z","ownerReferences":[{"kind":"ReplicaSet","name":"auth-service-5c6b7"}]},
+           "spec":{"containers":[{"envFrom":[{"secretRef":{"name":"auth-service-secrets"}}]}]}},
+          {"metadata":{"creationTimestamp":"2026-01-01T12:00:00Z","ownerReferences":[{"kind":"ReplicaSet","name":"web-app-6f7c8"}]},
+           "spec":{"containers":[{"envFrom":[{"secretRef":{"name":"web-app-secrets"}}]}]}},
+          {"metadata":{"creationTimestamp":"2026-01-01T12:00:00Z","ownerReferences":[{"kind":"ReplicaSet","name":"redis-8a9b0"}]},
+           "spec":{"containers":[{}]}}]}' ;;
+      esac
+    }
+    stale_secret_deploys otterworks-a | paste -sd, -
+  ) > "${WORK}/stale"
+  check "only deployments with a pod older than its Secret's last write are restarted" "$(cat "${WORK}/stale")" "api-gateway"
 fi
 
 echo "helm wiring"

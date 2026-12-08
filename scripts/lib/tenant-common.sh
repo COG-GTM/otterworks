@@ -193,6 +193,21 @@ resolve_db_endpoint() {
   DB_SESSION_PORT=6433
 }
 
+# Deployments in <ns> with a pod started before one of its envFrom Secrets was
+# last written: those pods still hold the old values (e.g. the platform keys or
+# master login of a deploy that predates per-tenant credentials) because the
+# Secret name, and so the pod template, did not change. Pods restarted after the
+# write are newer, so a redeploy that changes nothing lists nothing.
+stale_secret_deploys() {
+  local ns="$1" written
+  written="$(kubectl -n "${ns}" get secrets -o json 2>/dev/null | jq -c '[.items[] | {key: .metadata.name,
+    value: ([.metadata.creationTimestamp, .metadata.managedFields[]?.time] | map(select(. != null)) | max)}] | from_entries')" || return 0
+  kubectl -n "${ns}" get pods -o json 2>/dev/null | jq -r --argjson w "${written:-{\}}" '
+    .items[] | .metadata.creationTimestamp as $born
+    | select([.spec.containers[].envFrom[]?.secretRef.name // empty | $w[.] // empty] | any(. >= $born))
+    | .metadata.ownerReferences[]? | select(.kind == "ReplicaSet") | .name | sub("-[a-z0-9]+$"; "")' | sort -u
+}
+
 irsa_arn() { echo "${IRSA_JSON:-{}}" | jq -r --arg s "$1" '.[$s] // empty' 2>/dev/null; }
 
 # Turn a per-tenant DB name (otterworks_a01) into an RFC-1123 fragment usable in

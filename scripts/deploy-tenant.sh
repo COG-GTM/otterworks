@@ -430,19 +430,10 @@ FAILED=()
 for service in "${TENANT_SERVICES[@]}"; do
   deploy_service "${service}" || FAILED+=("${service}")
 done
-# Service Secrets are mounted by stable name, so a pod started before the tenant's
-# credentials existed keeps the platform keys / master login until restarted.
-# Restart every deployment with such a pod (also covers a retry after a failed
-# first attempt; pods restarted here are newer, so a redeploy restarts nothing).
-CRED_SINCE="$(kubectl -n "${NS}" get secret "${TENANT_DB_SECRET}" -o jsonpath='{.metadata.creationTimestamp}' 2>/dev/null || true)"
-RESTART_DEPLOYS=()
-if [ -n "${CRED_SINCE}" ]; then
-  mapfile -t RESTART_DEPLOYS < <(
-    kubectl -n "${NS}" get pods -o json 2>/dev/null | jq -r --arg since "${CRED_SINCE}" '
-      .items[] | select(.metadata.creationTimestamp < $since)
-      | .metadata.ownerReferences[]? | select(.kind == "ReplicaSet") | .name | sub("-[a-z0-9]+$"; "")' \
-      | sort -u | grep -vxE 'redis|meilisearch' || true)
-fi
+# Service Secrets are mounted by stable name, so pods started before Helm wrote
+# the per-tenant keys/login into them (an earlier deploy, a failed first attempt,
+# or a pod replaced mid-deploy) keep the old values until restarted.
+mapfile -t RESTART_DEPLOYS < <(stale_secret_deploys "${NS}")
 if [ "${#RESTART_DEPLOYS[@]}" -gt 0 ]; then
   log "Restarting pods that predate the per-tenant credentials: ${RESTART_DEPLOYS[*]}"
   if kubectl -n "${NS}" rollout restart deploy "${RESTART_DEPLOYS[@]}" >/dev/null; then
