@@ -771,7 +771,9 @@ pub async fn remove_share(
         .map_err(|e| ServiceError::BadRequest(format!("invalid user id: {e}")))?;
 
     // Owners may remove any share; a recipient may only remove their own.
-    if user_id != caller {
+    if user_id == caller {
+        meta.get_file(&file_id).await?;
+    } else {
         authorize_file(&meta, &file_id, &caller, FileAccess::Owner).await?;
     }
 
