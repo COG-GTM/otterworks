@@ -411,11 +411,13 @@ SELECT format('ALTER DATABASE %I SET search_path = public, analytics', :'db') \g
 
 -- PUBLIC holds CONNECT on every database by default, which is all a tenant role
 -- would need to open the golden database or another tenant's. Close it on every
--- database the master administers; owners keep their own access, so the golden
--- app and the other tenants are unaffected.
+-- database the master administers (postgres and template1 included; copying a
+-- template needs no CONNECT); owners keep their own access, so the golden app and
+-- the other tenants are unaffected. Databases owned by a superuser (rdsadmin) are
+-- out of the master's reach and hold no tenant data.
 SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', datname)
   FROM pg_database
- WHERE NOT datistemplate AND datallowconn AND pg_has_role(current_user, datdba, 'USAGE') \gexec
+ WHERE datallowconn AND pg_has_role(current_user, datdba, 'USAGE') \gexec
 
 -- Tenants deployed before per-tenant roles hold objects the master created;
 -- hand them to the role so its migrations can alter them. Sequences owned by a

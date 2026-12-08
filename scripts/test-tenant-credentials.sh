@@ -160,6 +160,10 @@ else
 CREATE ROLE otterworks_admin LOGIN CREATEDB CREATEROLE PASSWORD '${MASTER_PW}';
 CREATE DATABASE otterworks OWNER otterworks_admin;
 CREATE DATABASE otterworks_old OWNER otterworks_admin;
+-- Stand-in for a superuser-owned database (rdsadmin on RDS): out of the master's reach.
+CREATE DATABASE rdsadmin_like;
+ALTER DATABASE postgres OWNER TO otterworks_admin;
+ALTER DATABASE template1 OWNER TO otterworks_admin;
 SQL
   docker exec -e PGPASSWORD="${MASTER_PW}" "${PG}" psql -qX "host=${PG} user=otterworks_admin dbname=otterworks_old" \
     -c "CREATE TABLE docs (id int); INSERT INTO docs VALUES (1)" >/dev/null
@@ -185,6 +189,8 @@ SQL
   check "role a logs in to its own database" "$(login otterworks_a_app "${PW_A}" otterworks_a)" "otterworks_a_app"
   check "role a cannot open the golden database" "$(login otterworks_a_app "${PW_A}" otterworks)" ""
   check "role a cannot open tenant b's database" "$(login otterworks_a_app "${PW_A}" otterworks_b)" ""
+  check "role a cannot open the master's postgres database" "$(login otterworks_a_app "${PW_A}" postgres)" ""
+  check "role a cannot open template1" "$(login otterworks_a_app "${PW_A}" template1)" ""
   check "role a cannot use tenant b's password" "$(login otterworks_a_app "${PW_B}" otterworks_a)" ""
   check "role a has no elevated attributes" \
     "$(su_sql -c "SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = 'otterworks_a_app'")" f
