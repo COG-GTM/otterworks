@@ -194,6 +194,13 @@ def test_file_and_folder_endpoints_enforce_caller_ownership(api_client):
     )
     assert attacker_upload.status_code == 201, attacker_upload.text
     attacker_file_id = attacker_upload.json()["file"]["id"]
+    upload_into_victim = api_client.client.post(
+        "/api/v1/files/upload",
+        headers=attacker.auth_headers,
+        data={"folder_id": folder["id"]},
+        files={"file": ("mine.txt", b"attacker file", "text/plain")},
+    )
+    assert upload_into_victim.status_code == 404, upload_into_victim.text
     move_into_victim = api_client.client.put(
         f"/api/v1/files/{attacker_file_id}/move",
         headers=attacker.auth_headers,
