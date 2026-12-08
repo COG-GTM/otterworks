@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
+from app.models.document import Document
 from app.schemas.document import (
     DocumentCreate,
     DocumentFromTemplate,
@@ -101,9 +102,24 @@ def _require_user_id(request: Request) -> UUID:
     return user_id
 
 
-def _ensure_owner(document: object, user_id: UUID) -> None:
-    if getattr(document, "owner_id", None) != user_id:
+async def get_owned_document(
+    service: DocumentService,
+    document_id: UUID,
+    request: Request,
+    not_found_detail: str = "Document not found",
+) -> Document:
+    """Return the document only when the authenticated caller owns it.
+
+    Every route that reads or changes one document, or its comments, goes through
+    this: 401 without an identity, 404 when the document is missing, 403 otherwise.
+    """
+    user_id = _require_user_id(request)
+    document = await service.get(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail=not_found_detail)
+    if document.owner_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
+    return document
 
 
 async def _do_create_document(
@@ -155,15 +171,17 @@ async def create_document_no_slash(
 
 @router.get("/search", response_model=DocumentListResponse)
 async def search_documents(
+    request: Request,
     q: str = Query(..., min_length=1),
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """Search documents by title or content."""
+    """Search the caller's documents by title or content."""
     await _maybe_inject_latency()
+    user_id = _require_user_id(request)
     service = DocumentService(db)
-    items, total = await service.search(q, page=page, size=size)
+    items, total = await service.search(q, owner_id=user_id, page=page, size=size)
     return DocumentListResponse(
         items=items,
         total=total,
@@ -199,7 +217,7 @@ async def get_shared_document(
 
 
 async def _do_list_documents(
-    owner_id: UUID | None,
+    owner_id: UUID,
     folder_id: UUID | None,
     page: int,
     size: int,
@@ -220,7 +238,7 @@ async def _do_list_documents(
 
 
 async def _do_filter_documents(
-    owner_id: UUID | None,
+    owner_id: UUID,
     folder_id: UUID | None,
     title: str | None,
     content_type: str | None,
@@ -233,7 +251,7 @@ async def _do_filter_documents(
     await _maybe_inject_latency()
     repo = DocumentQueryRepository(db)
     filters = {
-        "owner_id": str(owner_id) if owner_id else None,
+        "owner_id": str(owner_id),
         "title_contains": title,
         "content_type": content_type,
         "folder_id": str(folder_id) if folder_id else None,
@@ -277,7 +295,6 @@ def _is_filtered(
 @router.get("/", response_model=DocumentListResponse)
 async def list_documents(
     request: Request,
-    owner_id: UUID | None = None,
     folder_id: UUID | None = None,
     title: str | None = None,
     content_type: str | None = None,
@@ -287,8 +304,8 @@ async def list_documents(
     size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
 ):
-    """List documents with optional filtering and pagination."""
-    effective_owner = owner_id or _extract_user_id(request)
+    """List the caller's documents with optional filtering and pagination."""
+    effective_owner = _require_user_id(request)
     if _is_filtered(title, content_type, sort, direction):
         return await _do_filter_documents(
             effective_owner,
@@ -311,7 +328,6 @@ async def list_documents(
 )
 async def list_documents_no_slash(
     request: Request,
-    owner_id: UUID | None = None,
     folder_id: UUID | None = None,
     title: str | None = None,
     content_type: str | None = None,
@@ -322,7 +338,7 @@ async def list_documents_no_slash(
     db: AsyncSession = Depends(get_db),
 ):
     """List documents (no trailing slash)."""
-    effective_owner = owner_id or _extract_user_id(request)
+    effective_owner = _require_user_id(request)
     if _is_filtered(title, content_type, sort, direction):
         return await _do_filter_documents(
             effective_owner,
@@ -346,12 +362,8 @@ async def get_document(
 ):
     """Get a document by ID."""
     await _maybe_inject_latency()
-    user_id = _require_user_id(request)
     service = DocumentService(db)
-    document = await service.get(document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    _ensure_owner(document, user_id)
+    document = await get_owned_document(service, document_id, request)
     return document
 
 
@@ -364,12 +376,8 @@ async def update_document(
 ):
     """Full replace of a document."""
     await _maybe_inject_latency()
-    user_id = _require_user_id(request)
     service = DocumentService(db)
-    existing = await service.get(document_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Document not found")
-    _ensure_owner(existing, user_id)
+    await get_owned_document(service, document_id, request)
     document = await service.update(document_id, body)
     logger.info("document_updated", document_id=str(document_id))
     return document
@@ -384,12 +392,8 @@ async def patch_document(
 ):
     """Partial update of a document."""
     await _maybe_inject_latency()
-    user_id = _require_user_id(request)
     service = DocumentService(db)
-    existing = await service.get(document_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Document not found")
-    _ensure_owner(existing, user_id)
+    await get_owned_document(service, document_id, request)
     document = await service.patch(document_id, body)
     logger.info("document_patched", document_id=str(document_id))
     return document
@@ -403,12 +407,8 @@ async def delete_document(
 ):
     """Delete a document (soft delete)."""
     await _maybe_inject_latency()
-    user_id = _require_user_id(request)
     service = DocumentService(db)
-    existing = await service.get(document_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Document not found")
-    _ensure_owner(existing, user_id)
+    await get_owned_document(service, document_id, request)
     await service.delete(document_id)
     logger.info("document_deleted", document_id=str(document_id))
 
@@ -420,12 +420,8 @@ async def list_versions(
     db: AsyncSession = Depends(get_db),
 ):
     """List document versions."""
-    user_id = _require_user_id(request)
     service = DocumentService(db)
-    document = await service.get(document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    _ensure_owner(document, user_id)
+    await get_owned_document(service, document_id, request)
     versions = await service.list_versions(document_id)
     return versions
 
@@ -441,12 +437,10 @@ async def restore_version(
     db: AsyncSession = Depends(get_db),
 ):
     """Restore a document to a previous version."""
-    user_id = _require_user_id(request)
     service = DocumentService(db)
-    existing = await service.get(document_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Document or version not found")
-    _ensure_owner(existing, user_id)
+    await get_owned_document(
+        service, document_id, request, not_found_detail="Document or version not found"
+    )
     document = await service.restore_version(document_id, version_id)
     if not document:
         raise HTTPException(
@@ -467,12 +461,8 @@ async def create_share_link(
     db: AsyncSession = Depends(get_db),
 ):
     """Mint a read-only share link for a document."""
-    user_id = _require_user_id(request)
     service = DocumentService(db)
-    document = await service.get(document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    _ensure_owner(document, user_id)
+    await get_owned_document(service, document_id, request)
     token = ShareLinkService().mint_token(str(document_id))
     logger.info("share_link_created", document_id=str(document_id))
     return {"document_id": str(document_id), "token": token}
@@ -486,12 +476,8 @@ async def export_document(
     db: AsyncSession = Depends(get_db),
 ):
     """Export a document in the requested format."""
-    user_id = _require_user_id(request)
     service = DocumentService(db)
-    document = await service.get(document_id)
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    _ensure_owner(document, user_id)
+    document = await get_owned_document(service, document_id, request)
 
     body, content_type = service.export_document(document, format)
     return PlainTextResponse(content=body, media_type=content_type)

@@ -21,6 +21,27 @@ TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 TEST_JWT_SECRET = "test-jwt-secret-for-unit-tests-pad32"  # noqa: S105
 os.environ.setdefault("JWT_SECRET", TEST_JWT_SECRET)
 
+
+
+def _store_uuids_hyphenated() -> None:
+    """Store uuids on SQLite in the text form Postgres renders.
+
+    SQLAlchemy stores bare hex on SQLite, but the raw-SQL filter path compares the
+    owner id as hyphenated text (as on Postgres), so owner-scoped filters would
+    never match. The equivalence emitter applies the same binding.
+    """
+    from sqlalchemy import Uuid
+
+    def bind_processor(self, dialect):  # noqa: ANN001, ANN202 - SQLAlchemy hook
+        def process(value):  # noqa: ANN001, ANN202
+            return None if value is None else str(value)
+
+        return process
+
+    Uuid.bind_processor = bind_processor
+
+
+_store_uuids_hyphenated()
 engine = create_async_engine(TEST_DATABASE_URL, echo=False)
 TestingSessionLocal = async_sessionmaker(
     engine, class_=AsyncSession, expire_on_commit=False

@@ -3,9 +3,10 @@
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.documents import get_owned_document
 from app.db.session import get_db
 from app.schemas.document import CommentCreate, CommentResponse
 from app.services.document_service import DocumentService
@@ -22,11 +23,13 @@ router = APIRouter()
 async def add_comment(
     document_id: UUID,
     body: CommentCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Add a comment to a document."""
+    """Add a comment to a document, authored by the caller."""
     service = DocumentService(db)
-    comment = await service.add_comment(document_id, body)
+    document = await get_owned_document(service, document_id, request)
+    comment = await service.add_comment(document_id, body, author_id=document.owner_id)
     if not comment:
         raise HTTPException(status_code=404, detail="Document not found")
     logger.info("comment_added", document_id=str(document_id), comment_id=str(comment.id))
@@ -36,10 +39,12 @@ async def add_comment(
 @router.get("/{document_id}/comments", response_model=list[CommentResponse])
 async def list_comments(
     document_id: UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """List comments for a document."""
     service = DocumentService(db)
+    await get_owned_document(service, document_id, request)
     return await service.list_comments(document_id)
 
 
@@ -50,10 +55,12 @@ async def list_comments(
 async def delete_comment(
     document_id: UUID,
     comment_id: UUID,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """Delete a comment."""
     service = DocumentService(db)
+    await get_owned_document(service, document_id, request)
     deleted = await service.delete_comment(document_id, comment_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Comment not found")

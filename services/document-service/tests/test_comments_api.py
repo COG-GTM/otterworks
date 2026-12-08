@@ -13,16 +13,15 @@ async def test_add_comment(client: AsyncClient, owner_id: uuid.UUID):
         json={"title": "Commented Doc", "content": "", "owner_id": str(owner_id)},
     )
     doc_id = create_resp.json()["id"]
-    author_id = str(uuid.uuid4())
 
     resp = await client.post(
         f"/api/v1/documents/{doc_id}/comments",
-        json={"author_id": author_id, "content": "Great document!"},
+        json={"content": "Great document!"},
     )
     assert resp.status_code == 201
     data = resp.json()
     assert data["content"] == "Great document!"
-    assert data["author_id"] == author_id
+    assert data["author_id"] == str(owner_id)
     assert data["document_id"] == doc_id
 
 
@@ -30,7 +29,7 @@ async def test_add_comment(client: AsyncClient, owner_id: uuid.UUID):
 async def test_add_comment_document_not_found(client: AsyncClient):
     resp = await client.post(
         f"/api/v1/documents/{uuid.uuid4()}/comments",
-        json={"author_id": str(uuid.uuid4()), "content": "Orphan comment"},
+        json={"content": "Orphan comment"},
     )
     assert resp.status_code == 404
 
@@ -46,7 +45,7 @@ async def test_list_comments(client: AsyncClient, owner_id: uuid.UUID):
     for i in range(3):
         await client.post(
             f"/api/v1/documents/{doc_id}/comments",
-            json={"author_id": str(uuid.uuid4()), "content": f"Comment {i}"},
+            json={"content": f"Comment {i}"},
         )
 
     resp = await client.get(f"/api/v1/documents/{doc_id}/comments")
@@ -64,7 +63,7 @@ async def test_delete_comment(client: AsyncClient, owner_id: uuid.UUID):
 
     comment_resp = await client.post(
         f"/api/v1/documents/{doc_id}/comments",
-        json={"author_id": str(uuid.uuid4()), "content": "To delete"},
+        json={"content": "To delete"},
     )
     comment_id = comment_resp.json()["id"]
 

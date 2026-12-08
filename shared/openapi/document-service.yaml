@@ -19,15 +19,9 @@ paths:
       operationId: listDocuments
       summary: List documents with optional filtering and pagination
       description: |
-        Returns a paginated list of documents. If no owner_id is specified,
-        the user is extracted from the JWT token.
+        Returns a paginated list of the authenticated caller's documents. The
+        owner is always taken from the JWT; there is no owner_id parameter.
       parameters:
-        - name: owner_id
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
         - name: folder_id
           in: query
           required: false
@@ -102,7 +96,9 @@ paths:
   /api/v1/documents/search:
     get:
       operationId: searchDocuments
-      summary: Search documents by title or content
+      summary: Search the caller's documents by title or content
+      security:
+        - bearerAuth: []
       parameters:
         - name: q
           in: query
@@ -461,6 +457,8 @@ paths:
     get:
       operationId: listComments
       summary: List comments for a document
+      security:
+        - bearerAuth: []
       parameters:
         - name: document_id
           in: path
@@ -480,6 +478,8 @@ paths:
     post:
       operationId: addComment
       summary: Add a comment to a document
+      security:
+        - bearerAuth: []
       parameters:
         - name: document_id
           in: path
@@ -494,7 +494,6 @@ paths:
             schema:
               $ref: "#/components/schemas/CommentCreate"
             example:
-              author_id: "550e8400-e29b-41d4-a716-446655440000"
               content: "Great work on this section!"
       responses:
         "201":
@@ -522,6 +521,8 @@ paths:
     delete:
       operationId: deleteComment
       summary: Delete a comment
+      security:
+        - bearerAuth: []
       parameters:
         - name: document_id
           in: path
@@ -866,13 +867,10 @@ components:
 
     CommentCreate:
       type: object
+      description: The comment author is always the authenticated caller.
       required:
-        - author_id
         - content
       properties:
-        author_id:
-          type: string
-          format: uuid
         content:
           type: string
           minLength: 1
