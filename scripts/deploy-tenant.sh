@@ -445,8 +445,16 @@ if [ -n "${CRED_SINCE}" ]; then
 fi
 if [ "${#RESTART_DEPLOYS[@]}" -gt 0 ]; then
   log "Restarting pods that predate the per-tenant credentials: ${RESTART_DEPLOYS[*]}"
-  kubectl -n "${NS}" rollout restart deploy "${RESTART_DEPLOYS[@]}" >/dev/null \
-    || warn "rollout restart failed; restart ${NS} manually so pods pick up the per-tenant credentials"
+  if kubectl -n "${NS}" rollout restart deploy "${RESTART_DEPLOYS[@]}" >/dev/null; then
+    # Wait so the old pods are gone before the tenant is reported ready (and a
+    # quick redeploy does not see them and restart again).
+    for d in "${RESTART_DEPLOYS[@]}"; do
+      kubectl -n "${NS}" rollout status "deployment/${d}" --timeout=240s >/dev/null 2>&1 \
+        || warn "${d} did not finish restarting; it may still run with the previous credentials"
+    done
+  else
+    warn "rollout restart failed; restart ${NS} manually so pods pick up the per-tenant credentials"
+  fi
 fi
 
 # ---------- Shared ingress (host/path routing, ONE shared ALB/NLB) ----------
