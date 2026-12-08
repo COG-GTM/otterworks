@@ -255,6 +255,6 @@ public class ExcelReportGenerator {
 
     private String buildFileName(Report report, String extension) {
         String safeName = report.getReportName().replaceAll("[^a-zA-Z0-9]", "_").toLowerCase();
-        return safeName + "_" + ReportDateUtils.toFileNameString(new Date()) + "." + extension;
+        return safeName + "_" + report.getId() + "_" + ReportDateUtils.toFileNameString(new Date()) + "." + extension;
     }
 }

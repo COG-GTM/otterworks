@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * JPA repository for Report entities.
@@ -25,6 +26,10 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
     List<Report> findByRequestedByOrderByCreatedAtDesc(String requestedBy);
 
     List<Report> findByStatusOrderByCreatedAtAsc(ReportStatus status);
+
+    List<Report> findByRequestedByAndStatusOrderByCreatedAtDesc(String requestedBy, ReportStatus status);
+
+    Optional<Report> findByIdAndRequestedBy(Long id, String requestedBy);
 
     List<Report> findByCategoryAndStatusOrderByCreatedAtDesc(ReportCategory category, ReportStatus status);
 

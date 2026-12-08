@@ -4,12 +4,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.otterworks.report.model.ReportCategory;
 import com.otterworks.report.model.ReportRequest;
 import com.otterworks.report.model.ReportType;
+import com.otterworks.report.security.TestJwt;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.junit4.SpringRunner;
@@ -20,6 +22,7 @@ import java.util.Date;
 
 import static org.junit.Assert.assertEquals;
 import static org.hamcrest.Matchers.anyOf;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
@@ -48,6 +51,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 public class ReportControllerIntegrationTest {
 
+    private static final String OWNER = "integration-owner";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -62,6 +67,7 @@ public class ReportControllerIntegrationTest {
                 ReportCategory.USAGE_ANALYTICS, ReportType.PDF, "integration-user-1");
 
         mockMvc.perform(post("/api/v1/reports")
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(request.getRequestedBy(), "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isAccepted())
@@ -81,6 +87,7 @@ public class ReportControllerIntegrationTest {
                 ReportCategory.AUDIT_LOG, ReportType.CSV, "integration-user-2");
 
         mockMvc.perform(post("/api/v1/reports")
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(request.getRequestedBy(), "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isAccepted())
@@ -94,6 +101,7 @@ public class ReportControllerIntegrationTest {
                 ReportCategory.STORAGE_SUMMARY, ReportType.EXCEL, "integration-user-3");
 
         mockMvc.perform(post("/api/v1/reports")
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(request.getRequestedBy(), "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isAccepted())
@@ -109,6 +117,7 @@ public class ReportControllerIntegrationTest {
         request.setRequestedBy("integration-user-4");
 
         mockMvc.perform(post("/api/v1/reports")
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(request.getRequestedBy(), "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
@@ -122,6 +131,7 @@ public class ReportControllerIntegrationTest {
         request.setRequestedBy("integration-user-5");
 
         mockMvc.perform(post("/api/v1/reports")
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(request.getRequestedBy(), "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
@@ -135,6 +145,7 @@ public class ReportControllerIntegrationTest {
         request.setRequestedBy("integration-user-6");
 
         mockMvc.perform(post("/api/v1/reports")
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(request.getRequestedBy(), "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
@@ -145,9 +156,9 @@ public class ReportControllerIntegrationTest {
     @Test
     public void getReportByIdReturnsCreatedReport() throws Exception {
         Long id = createReportAndReturnId("Fetch By Id Report",
-                ReportCategory.SYSTEM_HEALTH, ReportType.PDF, "integration-user-7");
+                ReportCategory.SYSTEM_HEALTH, ReportType.PDF, OWNER);
 
-        mockMvc.perform(get("/api/v1/reports/" + id))
+        mockMvc.perform(get("/api/v1/reports/" + id).header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id", is(id.intValue())))
                 .andExpect(jsonPath("$.reportName", is("Fetch By Id Report")))
@@ -156,7 +167,7 @@ public class ReportControllerIntegrationTest {
 
     @Test
     public void getNonExistentReportReturns404() throws Exception {
-        mockMvc.perform(get("/api/v1/reports/999999"))
+        mockMvc.perform(get("/api/v1/reports/999999").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andExpect(status().isNotFound());
     }
 
@@ -165,21 +176,21 @@ public class ReportControllerIntegrationTest {
     @Test
     public void listReportsByUserIdReturnsArray() throws Exception {
         String userId = "list-test-user-" + System.currentTimeMillis();
-        createReportAndReturnId("List Test 1", ReportCategory.AUDIT_LOG,
+        createReportAndReturnId("List Test 1", ReportCategory.USAGE_ANALYTICS,
                 ReportType.CSV, userId);
-        createReportAndReturnId("List Test 2", ReportCategory.AUDIT_LOG,
+        createReportAndReturnId("List Test 2", ReportCategory.USAGE_ANALYTICS,
                 ReportType.PDF, userId);
 
-        mockMvc.perform(get("/api/v1/reports").param("userId", userId))
+        mockMvc.perform(get("/api/v1/reports").param("userId", userId).header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(userId)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reports").isArray())
-                .andExpect(jsonPath("$.total").isNumber());
+                .andExpect(jsonPath("$.reports", hasSize(2)))
+                .andExpect(jsonPath("$.total", is(2)));
     }
 
     @Test
     public void listReportsForUnknownUserReturnsEmptyArray() throws Exception {
         mockMvc.perform(get("/api/v1/reports")
-                        .param("userId", "nonexistent-user-xyz"))
+                        .param("userId", "nonexistent-user-xyz").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer("nonexistent-user-xyz")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reports").isArray())
                 .andExpect(jsonPath("$.total", is(0)));
@@ -187,7 +198,7 @@ public class ReportControllerIntegrationTest {
 
     @Test
     public void listReportsByStatusReturnsArray() throws Exception {
-        mockMvc.perform(get("/api/v1/reports").param("status", "COMPLETED"))
+        mockMvc.perform(get("/api/v1/reports").param("status", "COMPLETED").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reports").isArray());
     }
@@ -196,22 +207,22 @@ public class ReportControllerIntegrationTest {
 
     @Test
     public void downloadNonExistentReportReturns404() throws Exception {
-        mockMvc.perform(get("/api/v1/reports/999999/download"))
+        mockMvc.perform(get("/api/v1/reports/999999/download").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     public void downloadPendingReportReturns409() throws Exception {
         Long id = createReportAndReturnId("Download Pending Report",
-                ReportCategory.USAGE_ANALYTICS, ReportType.PDF, "integration-user-8");
+                ReportCategory.USAGE_ANALYTICS, ReportType.PDF, OWNER);
 
-        MvcResult download = mockMvc.perform(get("/api/v1/reports/" + id + "/download"))
+        MvcResult download = mockMvc.perform(get("/api/v1/reports/" + id + "/download").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andReturn();
 
         // Status is read after the download so it cannot go stale in the wrong direction:
         // generation only moves forward, so a report still pending here was pending during
         // the download too.
-        MvcResult result = mockMvc.perform(get("/api/v1/reports/" + id))
+        MvcResult result = mockMvc.perform(get("/api/v1/reports/" + id).header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andReturn();
         String statusVal = objectMapper.readTree(
                 result.getResponse().getContentAsString()).get("status").asText();
@@ -226,18 +237,18 @@ public class ReportControllerIntegrationTest {
     @Test
     public void deleteExistingReportReturns204() throws Exception {
         Long id = createReportAndReturnId("Delete Me Report",
-                ReportCategory.COLLABORATION_METRICS, ReportType.CSV, "integration-user-9");
+                ReportCategory.COLLABORATION_METRICS, ReportType.CSV, OWNER);
 
-        mockMvc.perform(delete("/api/v1/reports/" + id))
+        mockMvc.perform(delete("/api/v1/reports/" + id).header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/api/v1/reports/" + id))
+        mockMvc.perform(get("/api/v1/reports/" + id).header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     public void deleteNonExistentReportReturns404() throws Exception {
-        mockMvc.perform(delete("/api/v1/reports/999999"))
+        mockMvc.perform(delete("/api/v1/reports/999999").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(OWNER)))
                 .andExpect(status().isNotFound());
     }
 
@@ -270,6 +281,7 @@ public class ReportControllerIntegrationTest {
                                          ReportType type, String requestedBy) throws Exception {
         ReportRequest request = buildRequest(name, category, type, requestedBy);
         MvcResult result = mockMvc.perform(post("/api/v1/reports")
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(request.getRequestedBy(), "ADMIN"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isAccepted())

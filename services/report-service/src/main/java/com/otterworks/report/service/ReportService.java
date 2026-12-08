@@ -20,6 +20,7 @@ import java.io.File;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Core report orchestration service.
@@ -56,12 +57,15 @@ public class ReportService {
      * Create a new report request and start async generation.
      */
     @Transactional
-    public Report createReport(ReportRequest request) {
+    public Report createReport(ReportRequest request, String callerId, boolean callerIsAdmin) {
+        if (request.getCategory() != null && request.getCategory().isAdminOnly() && !callerIsAdmin) {
+            throw new ReportAccessDeniedException("Only admins may generate " + request.getCategory() + " reports");
+        }
         Report report = new Report();
         report.setReportName(request.getReportName());
         report.setCategory(request.getCategory());
         report.setReportType(request.getReportType());
-        report.setRequestedBy(request.getRequestedBy());
+        report.setRequestedBy(callerId);
         report.setStatus(ReportStatus.PENDING);
         report.setCreatedAt(new Date()); // LEGACY: new Date() instead of Instant.now()
 
@@ -97,24 +101,27 @@ public class ReportService {
     }
 
     /**
-     * Get a report by ID.
+     * Get a report by ID if it belongs to the caller. Other users' reports look the same as
+     * missing ones so ids cannot be probed. Non-admins also cannot reach admin-only reports they
+     * created before those categories were restricted.
      */
-    public Optional<Report> getReport(Long id) {
-        return reportRepository.findById(id);
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public Optional<Report> getReport(Long id, String callerId, boolean callerIsAdmin) {
+        return reportRepository.findByIdAndRequestedBy(id, callerId)
+                .filter(report -> callerIsAdmin || !report.getCategory().isAdminOnly());
     }
 
     /**
-     * List all reports for a user.
+     * List the caller's reports, optionally filtered by status.
      */
-    public List<Report> getReportsByUser(String userId) {
-        return reportRepository.findByRequestedByOrderByCreatedAtDesc(userId);
-    }
-
-    /**
-     * List reports by status.
-     */
-    public List<Report> getReportsByStatus(ReportStatus status) {
-        return reportRepository.findByStatusOrderByCreatedAtAsc(status);
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public List<Report> getReportsForCaller(String callerId, ReportStatus status, boolean callerIsAdmin) {
+        List<Report> reports = status == null
+                ? reportRepository.findByRequestedByOrderByCreatedAtDesc(callerId)
+                : reportRepository.findByRequestedByAndStatusOrderByCreatedAtDesc(callerId, status);
+        return reports.stream()
+                .filter(report -> callerIsAdmin || !report.getCategory().isAdminOnly())
+                .collect(Collectors.toList());
     }
 
     /**
@@ -122,8 +129,9 @@ public class ReportService {
      * File deletion is deferred to afterCommit to avoid inconsistency on rollback.
      */
     @Transactional
-    public boolean deleteReport(Long id) {
-        Optional<Report> optReport = reportRepository.findById(id);
+    public boolean deleteReport(Long id, String callerId, boolean callerIsAdmin) {
+        Optional<Report> optReport = reportRepository.findByIdAndRequestedBy(id, callerId)
+                .filter(report -> callerIsAdmin || !report.getCategory().isAdminOnly());
         if (!optReport.isPresent()) {
             return false;
         }

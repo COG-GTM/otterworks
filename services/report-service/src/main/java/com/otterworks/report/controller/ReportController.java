@@ -4,6 +4,7 @@ import com.otterworks.report.model.Report;
 import com.otterworks.report.model.ReportRequest;
 import com.otterworks.report.model.ReportResponse;
 import com.otterworks.report.model.ReportStatus;
+import com.otterworks.report.service.ReportAccessDeniedException;
 import com.otterworks.report.service.ReportService;
 import io.swagger.annotations.Api;
 import io.swagger.annotations.ApiOperation;
@@ -19,6 +20,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,10 +33,13 @@ import org.springframework.web.bind.annotation.RestController;
 import javax.validation.Valid;
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -55,6 +60,7 @@ import java.util.stream.Collectors;
 public class ReportController {
 
     private static final Logger logger = LoggerFactory.getLogger(ReportController.class);
+    private static final Set<String> ADMIN_ROLES = new HashSet<>(Arrays.asList("ROLE_ADMIN", "ROLE_OWNER"));
 
     private final ReportService reportService;
 
@@ -66,16 +72,19 @@ public class ReportController {
     @ApiOperation(value = "Create a new report", notes = "Submits a report generation request. The report is generated asynchronously.")
     @ApiResponses({
             @ApiResponse(code = 202, message = "Report request accepted"),
-            @ApiResponse(code = 400, message = "Invalid request")
+            @ApiResponse(code = 400, message = "Invalid request"),
+            @ApiResponse(code = 403, message = "Category requires the admin role")
     })
     public ResponseEntity<ReportResponse> createReport(
-            @Valid @RequestBody ReportRequest request) {
+            @Valid @RequestBody ReportRequest request,
+            Authentication caller) {
 
         logger.info("Report request: name={}, category={}, type={}, by={}",
                 request.getReportName(), request.getCategory(),
-                request.getReportType(), request.getRequestedBy());
+                request.getReportType(), caller.getName());
 
-        Report report = reportService.createReport(request);
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        Report report = reportService.createReport(request, caller.getName(), isAdmin);
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(ReportResponse.fromEntity(report));
     }
@@ -88,9 +97,11 @@ public class ReportController {
     })
     public ResponseEntity<ReportResponse> getReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            Authentication caller) {
 
-        Optional<Report> report = reportService.getReport(id);
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        Optional<Report> report = reportService.getReport(id, caller.getName(), isAdmin);
         if (!report.isPresent()) { // LEGACY: !isPresent() instead of isEmpty()
             return ResponseEntity.notFound().build();
         }
@@ -98,21 +109,22 @@ public class ReportController {
     }
 
     @GetMapping
-    @ApiOperation(value = "List reports", notes = "List reports filtered by user ID or status")
+    @ApiOperation(value = "List reports", notes = "List the caller's reports, optionally filtered by status")
     public ResponseEntity<Map<String, Object>> listReports(
-            @ApiParam(value = "Filter by user ID")
+            @ApiParam(value = "Must be the caller's own user ID if given")
             @RequestParam(required = false) String userId,
             @ApiParam(value = "Filter by status")
-            @RequestParam(required = false) ReportStatus status) {
+            @RequestParam(required = false) ReportStatus status,
+            Authentication caller) {
 
-        List<Report> reports;
-        if (userId != null) {
-            reports = reportService.getReportsByUser(userId);
-        } else if (status != null) {
-            reports = reportService.getReportsByStatus(status);
-        } else {
-            reports = reportService.getReportsByStatus(ReportStatus.COMPLETED);
+        if (userId != null && !userId.equals(caller.getName())) {
+            throw new ReportAccessDeniedException("Cannot list another user's reports");
         }
+        if (userId == null && status == null) {
+            status = ReportStatus.COMPLETED;
+        }
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        List<Report> reports = reportService.getReportsForCaller(caller.getName(), status, isAdmin);
 
         List<ReportResponse> responses = reports.stream()
                 .map(ReportResponse::fromEntity)
@@ -135,9 +147,11 @@ public class ReportController {
     })
     public ResponseEntity<Resource> downloadReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            Authentication caller) {
 
-        Optional<Report> optReport = reportService.getReport(id);
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        Optional<Report> optReport = reportService.getReport(id, caller.getName(), isAdmin);
         if (!optReport.isPresent()) {
             return ResponseEntity.notFound().build();
         }
@@ -187,9 +201,11 @@ public class ReportController {
     })
     public ResponseEntity<Void> deleteReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            Authentication caller) {
 
-        boolean deleted = reportService.deleteReport(id);
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        boolean deleted = reportService.deleteReport(id, caller.getName(), isAdmin);
         if (!deleted) {
             return ResponseEntity.notFound().build();
         }
