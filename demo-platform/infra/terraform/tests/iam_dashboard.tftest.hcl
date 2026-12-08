@@ -177,6 +177,24 @@ run "platform_role_names_are_rejected" {
   expect_failures = [var.tenant_irsa_services]
 }
 
+run "trust_follows_the_irsa_role_environment_not_the_control_plane" {
+  command = apply
+
+  variables {
+    environment = "prod"
+  }
+
+  assert {
+    condition = alltrue([
+      for r in flatten([
+        for s in jsondecode(data.aws_iam_policy_document.dashboard.json).Statement :
+        s.Resource if s.Sid == "TenantIrsaTrust"
+      ]) : endswith(r, "-dev")
+    ])
+    error_message = "TenantIrsaTrust must name the -dev roles deploy-tenant.sh/teardown-tenant.sh edit, whatever the control plane's environment."
+  }
+}
+
 run "wildcards_are_rejected" {
   command = plan
 

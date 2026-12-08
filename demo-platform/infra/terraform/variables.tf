@@ -47,6 +47,21 @@ variable "tenant_irsa_services" {
   }
 }
 
+# Environment of the shared per-service IRSA roles, which is independent of this
+# control plane's own var.environment. Must match the role names
+# scripts/deploy-tenant.sh and scripts/teardown-tenant.sh edit
+# (otterworks-<svc>-dev).
+variable "tenant_irsa_environment" {
+  description = "Environment suffix of the shared per-service IRSA roles whose trust the control plane may edit."
+  type        = string
+  default     = "dev"
+
+  validation {
+    condition     = can(regex("^[a-z0-9]+$", var.tenant_irsa_environment))
+    error_message = "tenant_irsa_environment must be a plain environment name (lowercase letters and digits, no wildcards)."
+  }
+}
+
 variable "control_table_name" {
   type    = string
   default = "otterworks-demo-control"

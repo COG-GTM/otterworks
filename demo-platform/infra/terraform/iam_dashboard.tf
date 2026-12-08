@@ -38,7 +38,7 @@ locals {
   # names them: otterworks-<service account>-<environment>.
   tenant_irsa_role_arns = [
     for svc in var.tenant_irsa_services :
-    "arn:aws:iam::${local.account_id}:role/otterworks-${svc}-${var.environment}"
+    "arn:aws:iam::${local.account_id}:role/otterworks-${svc}-${var.tenant_irsa_environment}"
   ]
 }
 
