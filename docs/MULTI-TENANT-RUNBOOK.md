@@ -15,7 +15,7 @@ cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 |---|---|
 | `scripts/tenant-platform-baseline.sh` | **Run once.** Installs the SHARED ingress-nginx (one NLB) and the namespace TTL reaper CronJob. |
 | `scripts/deploy-tenant.sh <ID> [--tier A\|B] [--image-tag TAG] [--ttl 8h] [--host-suffix DOMAIN]` | Deploy/redeploy one tenant. |
-| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-trust]` | Delete one tenant (namespace + per-tenant DB + IRSA roles/tables). |
+| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-aws]` | Delete one tenant (namespace + per-tenant DB + IRSA roles, DynamoDB tables and `tenants/<ID>/` objects). |
 | `scripts/inject-bug.sh <ID> <list\|reset\|scenario>` | Inject/clear a per-tenant bug (chaos flag / config / image). |
 | `scripts/tenant-scale.sh <ID> <up\|down>` | Scale a tenant's compute to zero (or back) between sessions. |
 | `scripts/bug-catalog.yaml` | The demo-scenario → variant registry. |
@@ -137,9 +137,10 @@ autoscaler) rather than per-tenant node groups.
 
 ## Known limitations / honest gaps
 
-- **Tier B DynamoDB** is documented but not enabled by default (IAM policy is
-  ARN-pinned to the dev tables — see above). Postgres isolation via per-tenant DB
-  is fully implemented.
+- **AWS data is per tenant, not migrated.** Every tenant gets its own DynamoDB
+  tables and `tenants/<ID>/` S3 prefix, reachable only through its own IRSA
+  roles. Data a tenant wrote to the shared tables or `files/...` keys before
+  this model is not carried over.
 - **Shared SNS/SQS eventing is left unwired for tenants** (`T_WIRE_EVENTING=false`)
   to avoid competing-consumer cross-talk on the shared queue. notification/search
   event pipelines are therefore inert per tenant; the request/response paths work.
