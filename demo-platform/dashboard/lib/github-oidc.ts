@@ -68,9 +68,22 @@ function decodeSegment(seg: string): Record<string, unknown> {
 }
 
 // IAM StringLike semantics for the trust patterns (`*` matches anything).
+// Matched without building a RegExp from config, so no pattern can backtrack.
 function globMatch(pattern: string, value: string): boolean {
-  const re = pattern.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
-  return new RegExp(`^${re}$`).test(value);
+  const parts = pattern.split("*");
+  const first = parts[0] ?? "";
+  const last = parts[parts.length - 1] ?? "";
+  if (parts.length === 1) return value === pattern;
+  if (value.length < first.length + last.length) return false;
+  if (!value.startsWith(first) || !value.endsWith(last)) return false;
+  let pos = first.length;
+  const end = value.length - last.length;
+  for (const part of parts.slice(1, -1)) {
+    const at = value.indexOf(part, pos);
+    if (at < 0 || at + part.length > end) return false;
+    pos = at + part.length;
+  }
+  return true;
 }
 
 /**
