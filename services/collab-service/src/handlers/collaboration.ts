@@ -161,13 +161,10 @@ export class CollaborationManager {
     const allowedDocuments: Set<string> = socket.data.allowedDocuments;
     const allowed =
       typeof documentId === 'string' &&
-      (allowedDocuments.has(documentId) ||
-        (await documentAccess.canAccess(
-          socket.data.accessToken,
-          user.userId,
-          documentId,
-        )));
+      (await documentAccess.canAccess(socket.data.accessToken, user.userId, documentId));
+    if (!socket.connected) return;
     if (!allowed) {
+      allowedDocuments.delete(documentId);
       logger.warn(
         { documentId, userId: user.userId, socketId: socket.id },
         'join_document_rejected: access denied',
@@ -184,6 +181,7 @@ export class CollaborationManager {
       if (oldDocId && oldDocId !== documentId) {
         const oldRoom = `doc:${oldDocId}`;
         socket.leave(oldRoom);
+        allowedDocuments.delete(oldDocId);
         awareness.removeUser(socket.id);
         socket.to(oldRoom).emit('user-left', {
           socketId: socket.id,
@@ -256,6 +254,7 @@ export class CollaborationManager {
     const room = `doc:${trackedDocId}`;
 
     socket.leave(room);
+    (socket.data.allowedDocuments as Set<string>).delete(trackedDocId);
 
     if (mapping) {
       socket.to(room).emit('user-left', { socketId: socket.id, userId: mapping.userId });
