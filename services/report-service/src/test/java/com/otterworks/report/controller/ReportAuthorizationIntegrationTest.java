@@ -12,6 +12,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.junit.runner.RunWith;
+import io.jsonwebtoken.CompressionCodecs;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -93,6 +96,28 @@ public class ReportAuthorizationIntegrationTest {
         mockMvc.perform(get("/api/v1/reports").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/reports").header(HttpHeaders.AUTHORIZATION, "Bearer " + refresh))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    public void bearerSchemeIsCaseInsensitive() throws Exception {
+        String token = TestJwt.bearer(alice, "USER").substring("Bearer ".length());
+
+        mockMvc.perform(get("/api/v1/reports").header(HttpHeaders.AUTHORIZATION, "bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    public void compressedTokensAreRejectedBeforeInflation() throws Exception {
+        String compressed = Jwts.builder()
+                .setSubject(alice)
+                .claim("type", "access")
+                .setExpiration(new Date(System.currentTimeMillis() + 600_000L))
+                .compressWith(CompressionCodecs.DEFLATE)
+                .signWith(Keys.hmacShaKeyFor(TestJwt.SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        mockMvc.perform(get("/api/v1/reports").header(HttpHeaders.AUTHORIZATION, "Bearer " + compressed))
                 .andExpect(status().isUnauthorized());
     }
 

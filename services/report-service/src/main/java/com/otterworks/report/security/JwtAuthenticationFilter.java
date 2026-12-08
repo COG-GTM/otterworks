@@ -1,5 +1,7 @@
 package com.otterworks.report.security;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.JwtParser;
@@ -19,6 +21,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -32,7 +35,8 @@ import java.util.stream.Collectors;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Logger logger = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
-    private static final String BEARER_PREFIX = "Bearer ";
+    private static final String BEARER_SCHEME = "bearer ";
+    private static final ObjectMapper HEADER_READER = new ObjectMapper();
 
     private final JwtParser parser;
 
@@ -57,9 +61,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (parser != null && header != null && header.startsWith(BEARER_PREFIX)) {
+        if (parser != null && header != null
+                && header.regionMatches(true, 0, BEARER_SCHEME, 0, BEARER_SCHEME.length())) {
             try {
-                Claims claims = parser.parseClaimsJws(header.substring(BEARER_PREFIX.length()).trim()).getBody();
+                String token = header.substring(BEARER_SCHEME.length()).trim();
+                // JJWT inflates compressed claims before checking the signature; auth-service never
+                // compresses, so refuse those tokens up front instead of decompressing untrusted input.
+                String encodedHeader = token.substring(0, Math.max(token.indexOf('.'), 0));
+                JsonNode jwtHeader = HEADER_READER.readTree(Base64.getUrlDecoder().decode(encodedHeader));
+                if (jwtHeader != null && jwtHeader.has("zip")) {
+                    throw new IllegalArgumentException("compressed tokens are not accepted");
+                }
+                Claims claims = parser.parseClaimsJws(token).getBody();
                 String userId = claims.getSubject();
                 if (userId != null && !userId.isEmpty() && "access".equals(claims.get("type", String.class))) {
                     List<SimpleGrantedAuthority> authorities = rolesOf(claims).stream()
@@ -68,7 +81,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     SecurityContextHolder.getContext().setAuthentication(
                             new UsernamePasswordAuthenticationToken(userId, null, authorities));
                 }
-            } catch (JwtException | IllegalArgumentException e) {
+            } catch (JwtException | IllegalArgumentException | IOException e) {
                 logger.debug("Rejected report-service token: {}", e.getMessage());
             }
         }
