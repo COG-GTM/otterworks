@@ -197,10 +197,12 @@ declare -A TENANT_ROLE_ARNS=()
 # The "_" marker keeps hashed names out of the literal-id space (sanitize_id
 # never emits "_"), so no tenant id can name another tenant's role.
 tenant_role_name() {
-  local sid="$1" svc="$2" name
+  local sid="$1" svc="$2" name h
   name="${TENANT_AWS_PREFIX}${sid}.${svc}"
   if [ "${#name}" -gt 64 ]; then
-    name="${TENANT_AWS_PREFIX}_$(printf '%s' "${sid}" | sha256sum | cut -c1-16).${svc}"
+    h="$(printf '%s' "${sid}" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"
+    [ "${#h}" -eq 16 ] || { err "no sha256sum/shasum to name the role of tenant ${sid}"; return 1; }
+    name="${TENANT_AWS_PREFIX}_${h}.${svc}"
   fi
   printf '%s' "${name}"
 }
@@ -297,7 +299,7 @@ ensure_tenant_aws() {
       ensure_tenant_table "${table#"${TENANT_AWS_PREFIX}${sid}."}" "${table}" "${sid}" || return 1
     done
 
-    role="$(tenant_role_name "${sid}" "${svc}")"
+    role="$(tenant_role_name "${sid}" "${svc}")" || return 1
     trust="$(tenant_trust_policy "${oidc_arn}" "${oidc_url}" "${ns}" "${svc}")"
     if aws iam get-role --role-name "${role}" >/dev/null 2>&1; then
       aws iam update-assume-role-policy --role-name "${role}" --policy-document "${trust}" >/dev/null || return 1
@@ -321,7 +323,7 @@ delete_tenant_aws() {
   local sid="$1" svc role table bucket doc tables purged errf rc=0
   errf="$(mktemp)"
   for svc in "${BACKEND_SERVICES[@]}"; do
-    role="$(tenant_role_name "${sid}" "${svc}")"
+    role="$(tenant_role_name "${sid}" "${svc}")" || { rc=1; continue; }
     if ! aws iam get-role --role-name "${role}" >/dev/null 2>"${errf}"; then
       grep -q NoSuchEntity "${errf}" || { warn "  cannot look up ${role}: $(cat "${errf}")"; rc=1; }
       continue

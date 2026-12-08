@@ -160,6 +160,9 @@ check "long ids hash stably" "$(tenant_role_name "${LONG}" file-service)" "$(ten
 HASHED="$(tenant_role_name "${LONG}" file-service)"; HASH="${HASHED#otterworks-tenant-_}"; HASH="${HASH%%.*}"
 check "no literal id can name a hashed tenant's role" \
   "$( [ "$(tenant_role_name "${HASH}" file-service)" != "${HASHED}" ] && [ "$(tenant_role_name "$(sanitize_id "_${HASH}")" file-service)" != "${HASHED}" ] && echo distinct)" "distinct"
+# shellcheck disable=SC2329 # the stubs shadow the real hash tools
+check "without a sha256 tool, long ids fail instead of sharing one role name" \
+  "$( ( sha256sum() { return 127; }; shasum() { return 127; }; tenant_role_name "${LONG}" file-service ) >/dev/null 2>&1 || echo failed)" "failed"
 
 echo "deploy dry run (ensure_tenant_aws + build_helm_args)"
 
