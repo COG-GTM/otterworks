@@ -26,7 +26,9 @@ builder.Host.UseSerilog();
 
 // Configuration
 var awsSection = builder.Configuration.GetSection("Aws");
+var tenantId = TenantResolver.Resolve(builder.Configuration);
 builder.Services.Configure<AwsSettings>(awsSection);
+builder.Services.PostConfigure<AwsSettings>(s => s.TenantId = tenantId);
 var awsSettings = awsSection.Get<AwsSettings>() ?? new AwsSettings();
 
 // AWS SDK clients

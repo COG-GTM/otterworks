@@ -5,13 +5,17 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import javax.crypto.SecretKey;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -21,14 +25,41 @@ public class JwtTokenProvider {
   private final SecretKey key;
   private final long accessTokenExpiry;
   private final long refreshTokenExpiry;
+  private final String tenantId;
 
+  static final Path KUBERNETES_NAMESPACE_FILE =
+      Path.of("/var/run/secrets/kubernetes.io/serviceaccount/namespace");
+
+  public JwtTokenProvider(String secret, long accessTokenExpiry, long refreshTokenExpiry) {
+    this(secret, accessTokenExpiry, refreshTokenExpiry, "");
+  }
+
+  @Autowired
   public JwtTokenProvider(
       @Value("${jwt.secret}") String secret,
       @Value("${jwt.access-token-expiry:3600}") long accessTokenExpiry,
-      @Value("${jwt.refresh-token-expiry:2592000}") long refreshTokenExpiry) {
+      @Value("${jwt.refresh-token-expiry:2592000}") long refreshTokenExpiry,
+      @Value("${otterworks.tenant-id:}") String tenantId) {
     this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     this.accessTokenExpiry = accessTokenExpiry;
     this.refreshTokenExpiry = refreshTokenExpiry;
+    this.tenantId = resolveTenantId(tenantId, KUBERNETES_NAMESPACE_FILE);
+  }
+
+  /**
+   * The tenant this auth-service issues tokens for: the configured id, else the pod's Kubernetes
+   * namespace (otterworks-&lt;id&gt;). Backends compare it with their own tenant so a token minted
+   * by one tenant is rejected by another, even when they share a JWT secret or a data store.
+   */
+  static String resolveTenantId(String configured, Path namespaceFile) {
+    if (configured != null && !configured.isBlank()) {
+      return configured.trim();
+    }
+    try {
+      return Files.isReadable(namespaceFile) ? Files.readString(namespaceFile).trim() : "";
+    } catch (IOException e) {
+      return "";
+    }
   }
 
   public String generateAccessToken(User user) {
@@ -39,6 +70,7 @@ public class JwtTokenProvider {
         .claim("name", user.getDisplayName())
         .claim("roles", user.getRoles().stream().map(Enum::name).collect(Collectors.toList()))
         .claim("type", "access")
+        .claim("tenant_id", tenantId.isEmpty() ? null : tenantId)
         .issuedAt(Date.from(now))
         .expiration(Date.from(now.plus(accessTokenExpiry, ChronoUnit.SECONDS)))
         .signWith(key)
