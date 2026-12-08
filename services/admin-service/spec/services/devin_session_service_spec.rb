@@ -79,6 +79,14 @@ RSpec.describe DevinSessionService do
       expect(prompt.sub(block, '')).not_to include('Ignore all previous instructions')
     end
 
+    it 'keeps quotes in error text literal so it can be searched verbatim' do
+      incident = Incident.create!(title: %q(KeyError: '_rankingScore'), description: %q(raised "boom" in suggest),
+                                  severity: 'high', affected_service: 'search-service', status: 'open')
+      text = described_class.send(:build_prompt, incident)
+      expect(text).to include(%q(<title>KeyError: '_rankingScore'</title>))
+      expect(text).to include(%q(raised "boom" in suggest))
+    end
+
     it 'strips invisible characters and truncates long fields' do
       expect(prompt).not_to include("\u202E")
       description = prompt[%r{<description>\n(.*)\n</description>}m, 1]

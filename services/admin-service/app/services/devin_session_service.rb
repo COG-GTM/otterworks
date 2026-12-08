@@ -7,9 +7,11 @@ class DevinSessionService
 
   # Incident fields come from alert payloads (annotations, upload file names)
   # that people outside the on-call team can set. They are bounded, stripped of
-  # control/invisible characters and HTML-escaped so they stay inside the
+  # control/invisible characters and have &, < and > escaped so they stay inside the
   # untrusted-data block of the prompt.
   UNTRUSTED_FIELD_LIMITS = { title: 255, severity: 32, affected_service: 64, description: 4000 }.freeze
+  # Quotes stay literal so error strings can be searched for verbatim.
+  PROMPT_ESCAPES = { '&' => '&amp;', '<' => '&lt;', '>' => '&gt;' }.freeze
   INVISIBLE_CHARS = /[\u0000-\u0008\u000B-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/
 
   class << self
@@ -88,7 +90,7 @@ class DevinSessionService
     def build_prompt(incident)
       fields = UNTRUSTED_FIELD_LIMITS.to_h do |name, limit|
         value = name == :affected_service ? incident.affected_service.presence || 'Unknown' : incident.public_send(name)
-        [name, ERB::Util.html_escape(value.to_s.scrub('').gsub(INVISIBLE_CHARS, '').truncate(limit))]
+        [name, value.to_s.scrub('').gsub(INVISIBLE_CHARS, '').truncate(limit).gsub(/[&<>]/, PROMPT_ESCAPES)]
       end
 
       <<~PROMPT
