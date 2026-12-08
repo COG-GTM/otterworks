@@ -478,8 +478,9 @@ SQL
 # Requires load_infra_outputs (RDS_HOST/RDS_PORT/DB_USER) and DB_PASSWORD.
 run_master_sql_job() {
   local run_ns="$1" job="$2" timeout="$3" sql="$4" db="$5" tenant_pw="${6:-}" rc=1
-  # Job names land in a 63-character label; keep long tenant ids unique.
-  if [ "${#job}" -gt 63 ]; then
+  # Job names land in a 63-character label; keep long tenant ids unique. Hashed
+  # names are 62-63 characters, so no name left as-is (<= 54) can equal one.
+  if [ "${#job}" -gt 54 ]; then
     job="$(printf '%s' "${job:0:54}" | sed 's/-*$//')-$(printf '%s' "${job}" | sha256sum | cut -c1-8)"
   fi
   kubectl -n "${run_ns}" delete job "${job}" --ignore-not-found >/dev/null 2>&1 || true
