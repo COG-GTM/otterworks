@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -68,7 +69,20 @@ func newProxyHandler(route Route, cfg RouterConfig) http.HandlerFunc {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.Host = pr.In.Host
-			pr.SetXForwarded()
+			// Keep the X-Forwarded-* headers set by the ingress, appending the
+			// peer address when it carries a port, as the Director-based proxy did.
+			for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"} {
+				if v := pr.In.Header.Values(h); len(v) > 0 {
+					pr.Out.Header[h] = v
+				}
+			}
+			if clientIP, _, err := net.SplitHostPort(pr.In.RemoteAddr); err == nil {
+				xff := clientIP
+				if prior := pr.Out.Header.Values("X-Forwarded-For"); len(prior) > 0 {
+					xff = strings.Join(prior, ", ") + ", " + clientIP
+				}
+				pr.Out.Header.Set("X-Forwarded-For", xff)
+			}
 			// Identity headers are derived from the validated JWT only;
 			// client-supplied values must never reach the backends.
 			pr.Out.Header.Del("X-User-ID")

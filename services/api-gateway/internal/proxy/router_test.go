@@ -203,3 +203,36 @@ func TestProxyIdentityHeadersSurviveConnectionHeaderStripping(t *testing.T) {
 	assert.Equal(t, "otterworks-acme", gotTenant)
 	assert.NotEmpty(t, gotForwardedFor)
 }
+
+func TestProxyPreservesIngressForwardedHeadersWhenRemoteAddrHasNoPort(t *testing.T) {
+	var gotFor, gotProto string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotFor = r.Header.Get("X-Forwarded-For")
+		gotProto = r.Header.Get("X-Forwarded-Proto")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	handler := newTestRouter(t, backend.URL)
+
+	claims := middleware.JWTClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+			Subject:   "user-123",
+		},
+	}
+	tokenStr, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(routerTestSecret))
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/list", nil)
+	req.RemoteAddr = "203.0.113.7" // chi RealIP strips the port
+	req.Header.Set("Authorization", "Bearer "+tokenStr)
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "203.0.113.7", gotFor)
+	assert.Equal(t, "https", gotProto)
+}
