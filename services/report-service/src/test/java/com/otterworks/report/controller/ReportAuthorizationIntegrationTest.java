@@ -233,6 +233,9 @@ public class ReportAuthorizationIntegrationTest {
         mockMvc.perform(get("/api/v1/reports/" + legacy.getId())
                         .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(mallory, "USER", "ADMIN")))
                 .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/reports/" + legacy.getId())
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(mallory, "USER", "ADMIN")))
+                .andExpect(status().isNoContent());
     }
 
     @Test
