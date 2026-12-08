@@ -9,7 +9,7 @@
 # See infra/terraform/iam_provisioner.tf for the credential this expects
 # (`de-demo-provisioner`).
 #
-# Inside GitHub Actions (CD) it signs in with the run's OIDC token instead
+# Inside GitHub Actions (CD), `sync` signs in with the run's OIDC token instead
 # (needs `permissions: id-token: write`). The dashboard maps that token to the
 # one tenant the branch owns, so `sync` is all such a session can do; CD never
 # holds the passcode, which would let an attendee-editable workflow drive every
@@ -94,7 +94,9 @@ login() {
   local passcode
   passcode="${DASHBOARD_PASSCODE:-}"
 
-  if [ -z "${passcode}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+  # Only `sync` is open to an OIDC session; every other command keeps the
+  # provisioner's passcode login even when it runs inside Actions.
+  if [ -z "${passcode}" ] && [ "${cmd}" = "sync" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
     login_github_oidc
     return 0
   fi
