@@ -20,7 +20,12 @@ const JWT_SECRET = randomBytes(32).toString('hex');
 const ALICE = 'aaaaaaaa-0000-4000-8000-000000000001';
 const MALLORY = 'bbbbbbbb-0000-4000-8000-000000000002';
 const ALICE_DOC = '11111111-2222-4333-8444-555555555555';
-const DOC_OWNERS: Record<string, string> = { [ALICE_DOC]: ALICE };
+// Answered after Engine.IO's 1 s upgrade timeout, like a slow document-service.
+const ALICE_SLOW_DOC = '22222222-3333-4444-8555-666666666666';
+const DOC_OWNERS: Record<string, string> = {
+  [ALICE_DOC]: ALICE,
+  [ALICE_SLOW_DOC]: ALICE,
+};
 
 function tokenFor(userId: string): string {
   return jwt.sign({ sub: userId, name: userId }, JWT_SECRET, { expiresIn: '1h' });
@@ -67,13 +72,18 @@ function startFakeDocumentService(): Promise<Server> {
       res.writeHead(404).end();
       return;
     }
+    let status = 401;
     try {
       const token = (req.headers.authorization || '').replace('Bearer ', '');
       const { sub } = jwt.verify(token, JWT_SECRET) as { sub: string };
-      res.writeHead(sub === owner ? 200 : 403).end();
+      status = sub === owner ? 200 : 403;
     } catch {
-      res.writeHead(401).end();
+      // invalid token
     }
+    setTimeout(
+      () => res.writeHead(status).end(),
+      match![1] === ALICE_SLOW_DOC ? 1500 : 0,
+    );
   });
   return new Promise((resolve) => server.listen(0, () => resolve(server)));
 }
@@ -109,7 +119,7 @@ describe('document authorization', () => {
     );
 
     collabServer = createServer();
-    io = new SocketIOServer(collabServer);
+    io = new SocketIOServer(collabServer, { destroyUpgrade: false });
     io.use(createAuthMiddleware(JWT_SECRET, mockLogger));
 
     const awareness = new AwarenessService(mockLogger);
@@ -234,6 +244,19 @@ describe('document authorization', () => {
       expect(await aliceReceived).toBeNull();
     });
 
+    it('survives a denied join whose ack is not a function', async () => {
+      const rejections: unknown[] = [];
+      const onRejection = (reason: unknown) => rejections.push(reason);
+      process.on('unhandledRejection', onRejection);
+      try {
+        mallory.emit('join-document', { documentId: ALICE_DOC }, 5);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      } finally {
+        process.off('unhandledRejection', onRejection);
+      }
+      expect(rejections).toEqual([]);
+    });
+
     it('still lets the owner read history', async () => {
       const history = nextEvent(alice, 'document-history');
       alice.emit('request-history', { documentId: ALICE_DOC });
@@ -267,5 +290,13 @@ describe('document authorization', () => {
     it("lets the owner open their document's room", async () => {
       expect(await openYws(`/document-${ALICE_DOC}`, ALICE)).toBe('connected');
     });
+
+    it('keeps the owner connection when authorization takes over a second', async () => {
+      expect(await openYws(`/document-${ALICE_SLOW_DOC}`, ALICE)).toBe('connected');
+    }, 10000);
+
+    it('rejects upgrades on paths Socket.IO does not serve', async () => {
+      expect(await openYws(`/socket.io-x/document-${ALICE_DOC}`, MALLORY)).toBe(403);
+    }, 10000);
   });
 });

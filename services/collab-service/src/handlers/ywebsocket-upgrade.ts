@@ -31,7 +31,7 @@ export function createYWebsocketUpgradeHandler(deps: YWebsocketUpgradeDeps) {
     socket: Duplex,
     head: Buffer,
   ): Promise<void> => {
-    if (request.url?.startsWith('/socket.io')) {
+    if (request.url?.startsWith('/socket.io/')) {
       // Socket.IO handles its own upgrades via its internal listener
       return;
     }
@@ -40,7 +40,15 @@ export function createYWebsocketUpgradeHandler(deps: YWebsocketUpgradeDeps) {
     const onSocketError = () => socket.destroy();
     socket.on('error', onSocketError);
 
-    const url = new URL(request.url || '', `http://${request.headers.host}`);
+    let url: URL;
+    try {
+      url = new URL(request.url || '', `http://${request.headers.host}`);
+    } catch {
+      // The parse error carries the raw URL, which includes the token.
+      logger.warn('y-websocket_connection_rejected: malformed url');
+      reject(socket, '400 Bad Request');
+      return;
+    }
     const token =
       url.searchParams.get('token') ||
       request.headers.authorization?.replace('Bearer ', '');
