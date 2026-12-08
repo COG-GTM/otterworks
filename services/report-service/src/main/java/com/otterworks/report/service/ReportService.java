@@ -129,8 +129,9 @@ public class ReportService {
      * File deletion is deferred to afterCommit to avoid inconsistency on rollback.
      */
     @Transactional
-    public boolean deleteReport(Long id, String callerId) {
-        Optional<Report> optReport = reportRepository.findByIdAndRequestedBy(id, callerId);
+    public boolean deleteReport(Long id, String callerId, boolean callerIsAdmin) {
+        Optional<Report> optReport = reportRepository.findByIdAndRequestedBy(id, callerId)
+                .filter(report -> callerIsAdmin || !report.getCategory().isAdminOnly());
         if (!optReport.isPresent()) {
             return false;
         }

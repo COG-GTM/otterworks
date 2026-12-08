@@ -24,9 +24,12 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.junit4.SpringRunner;
 import org.springframework.test.web.servlet.MockMvc;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Base64;
 import java.util.Date;
 import java.util.UUID;
 
@@ -122,6 +125,27 @@ public class ReportAuthorizationIntegrationTest {
     }
 
     @Test
+    public void legacyCompressionHeaderIsRejectedBeforeInflation() throws Exception {
+        String zipped = Jwts.builder()
+                .setSubject(alice)
+                .claim("type", "access")
+                .setExpiration(new Date(System.currentTimeMillis() + 600_000L))
+                .compressWith(CompressionCodecs.DEFLATE)
+                .signWith(Keys.hmacShaKeyFor(TestJwt.SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+        String header = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"alg\":\"HS256\",\"calg\":\"DEF\"}".getBytes(StandardCharsets.UTF_8));
+        String signingInput = header + "." + zipped.split("\\.")[1];
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(TestJwt.SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String signature = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(mac.doFinal(signingInput.getBytes(StandardCharsets.UTF_8)));
+
+        mockMvc.perform(get("/api/v1/reports").header(HttpHeaders.AUTHORIZATION, "Bearer " + signingInput + "." + signature))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     public void otherUserCannotReadDownloadOrDeleteReport() throws Exception {
         Report report = completedReportOwnedBy(alice, ReportCategory.USAGE_ANALYTICS);
         String asMallory = TestJwt.bearer(mallory, "USER");
@@ -204,6 +228,8 @@ public class ReportAuthorizationIntegrationTest {
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/v1/reports").header(HttpHeaders.AUTHORIZATION, asMallory))
                 .andExpect(jsonPath("$.reports", hasSize(0)));
+        mockMvc.perform(delete("/api/v1/reports/" + legacy.getId()).header(HttpHeaders.AUTHORIZATION, asMallory))
+                .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/v1/reports/" + legacy.getId())
                         .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(mallory, "USER", "ADMIN")))
                 .andExpect(status().isOk());

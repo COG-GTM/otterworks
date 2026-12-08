@@ -201,7 +201,8 @@ public class ReportController {
             @PathVariable Long id,
             Authentication caller) {
 
-        boolean deleted = reportService.deleteReport(id, caller.getName());
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        boolean deleted = reportService.deleteReport(id, caller.getName(), isAdmin);
         if (!deleted) {
             return ResponseEntity.notFound().build();
         }
