@@ -15,8 +15,8 @@
 #   2. scan TENANT#*/META; for every tenant with expires_at + grace_seconds < now
 #      run a full, idempotent teardown of ALL its resources:
 #        (a) namespace otterworks-<id>          -> via scripts/teardown-tenant.sh
-#        (b) RDS database otterworks_<id>        -> via scripts/teardown-tenant.sh
-#                                                   (reuses drop_tenant_db)
+#        (b) RDS database otterworks_<id> and   -> via scripts/teardown-tenant.sh
+#            its role otterworks_<id>_app          (reuses drop_tenant_db)
 #        (c) tenant S3 object prefix in shared buckets
 #        (d) tenant DynamoDB items in shared app tables
 #        (e) legacy exact-match IRSA trust       -> via scripts/teardown-tenant.sh

@@ -84,8 +84,12 @@ nodes or IPs.
 - **Fallback:** if the pooler is not installed the deploy scripts wire straight to RDS and warn
   — a tenant pointed at a Service that does not exist would fail every query, which is worse
   than using more connections than intended.
-- Per-tenant restricted DB users remain future hardening (see `plan-B-consolidation.md`); today
-  every service authenticates as the one master user, so the per-user cap is a global cap.
+- **Per-tenant DB roles:** each tenant's services log in as `otterworks_<id>_app`, which owns
+  only `otterworks_<id>`; the master credential stays in the runner. The pooler resolves those
+  roles with `auth_query` (SCRAM verifiers in the master-only `pgbouncer.tenant_credentials`
+  table, SCRAM pass-through to RDS), so `max_user_connections` is now a per-tenant cap (5 + 5);
+  the master keeps 25 + 15 via `[users]`. Re-run `install-pgbouncer.sh` after upgrading: until
+  the pooler has `auth_query`, `deploy-tenant.sh` wires tenants straight to RDS and warns.
 
 ## 4. Ingress / DNS — see architecture.md §6
 One ingress-nginx + one NLB handles many Ingress objects fine. Move tenants to **host-based**

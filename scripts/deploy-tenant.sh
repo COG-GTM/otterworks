@@ -17,11 +17,13 @@
 #
 # Usage:
 #   ./scripts/deploy-tenant.sh <ATTENDEE_ID> [--tier A|B] [--image-tag TAG] \
-#       [--ttl 8h] [--host-suffix demo.example.com] [--skip-db] \
+#       [--ttl 8h] [--host-suffix demo.example.com] \
 #       [--profile core|full]
 #
-# Required env: AWS creds (exported), DB_PASSWORD. Stable JWT_SECRET /
-#   SECRET_KEY_BASE recommended across redeploys (auto-generated if unset).
+# Required env: AWS creds (exported), DB_PASSWORD (the RDS master; used only
+#   by the database provisioning Job, never handed to tenant services).
+#   JWT_SECRET / SECRET_KEY_BASE / the tenant's DB role password are generated
+#   per tenant and kept in Secrets in its namespace; inherited values are ignored.
 # ------------------------------------------------------------------------------
 set -euo pipefail
 
@@ -37,7 +39,6 @@ IMAGE_TAG_OVERRIDE=""
 TENANT_BRANCH_ARG=""
 TTL="8h"
 HOST_SUFFIX="${HOST_SUFFIX:-}"
-SKIP_DB=false
 # Deploy only the services the lab needs. At 100 tenants the difference between
 # "core" and "full" is roughly 100 vCPU of requests. Defaults to "full" so no
 # existing lab loses a service; see profile_services in lib/tenant-common.sh.
@@ -50,7 +51,7 @@ while [ $# -gt 0 ]; do
     --ttl)         TTL="$2"; shift 2 ;;
     --host-suffix) HOST_SUFFIX="$2"; shift 2 ;;
     --profile)     PROFILE="$2"; shift 2 ;;
-    --skip-db)     SKIP_DB=true; shift ;;
+    --skip-db)     err "--skip-db is no longer supported: tenant services only get their own database role, which cannot open the shared database."; exit 1 ;;
     -*)            err "Unknown flag: $1"; exit 1 ;;
     *)             if [ -z "${ATTENDEE_ID}" ]; then ATTENDEE_ID="$1"; else err "Unexpected arg: $1"; exit 1; fi; shift ;;
   esac
@@ -66,8 +67,10 @@ AWS_ACCOUNT_ID="${AWS_ACCOUNT_ID:-$(aws sts get-caller-identity --query Account 
 [ -n "${AWS_ACCOUNT_ID}" ] || { err "Unable to resolve AWS account (are creds exported?)"; exit 1; }
 ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 DB_PASSWORD="${DB_PASSWORD:?ERROR: DB_PASSWORD must be set}"
-JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32)}"
-SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(openssl rand -hex 64)}"
+# The platform signing keys would be shared by every tenant; drop them so no
+# helm/kubectl child process can see them. ensure_tenant_credentials sets the
+# tenant's own below.
+unset JWT_SECRET SECRET_KEY_BASE
 
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
 T_DB_NAME="$(tenant_db_name "${ATTENDEE_ID}")"
@@ -248,67 +251,32 @@ EOF
 log "Ensuring shared IRSA roles trust the tenant namespace service accounts..."
 ensure_irsa_trust
 
-# ---------- Per-tenant RDS database (Postgres data isolation) ----------
-create_tenant_database() {
-  [ -n "${RDS_HOST}" ] || { warn "RDS endpoint unknown; skipping per-tenant DB (services will share the default DB)"; return 0; }
-  log "Ensuring per-tenant database ${T_DB_NAME} exists on shared RDS (in-cluster job)..."
-  kubectl -n "${NS}" delete job tenant-db-init --ignore-not-found >/dev/null 2>&1 || true
-  apply_db_admin_secret "${NS}"
-  kubectl apply -n "${NS}" -f - <<YAML
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: tenant-db-init
-spec:
-  backoffLimit: 2
-  ttlSecondsAfterFinished: 120
-  template:
-    spec:
-      restartPolicy: Never
-      containers:
-        - name: psql
-          image: postgres:16-alpine
-          env:
-            - name: PGPASSWORD
-              valueFrom: { secretKeyRef: { name: tenant-db-admin, key: PGPASSWORD } }
-          command: ["/bin/sh","-c"]
-          args:
-            - |
-              set -e
-              CONN="host=${RDS_HOST} port=${RDS_PORT} dbname=otterworks user=${DB_USER} sslmode=prefer connect_timeout=10"
-              if psql "\$CONN" -tAc "SELECT 1 FROM pg_database WHERE datname='${T_DB_NAME}'" | grep -q 1; then
-                echo "database ${T_DB_NAME} already exists"
-              else
-                psql "\$CONN" -c "CREATE DATABASE \"${T_DB_NAME}\""
-                echo "created database ${T_DB_NAME}"
-              fi
-              # analytics-service keeps its tables in an \`analytics\` schema and
-              # asks for it with the JDBC \`currentSchema\` option, which the
-              # driver sends as a search_path startup parameter. PgBouncer never
-              # forwards that parameter to the server, so through the pooler the
-              # service would query \`public\` and find none of its own tables.
-              # A database-level default is applied by the server itself and so
-              # survives pooling. public stays first: everything else in this
-              # app, including the other services' migrations, lives there.
-              psql "\$CONN" -c 'ALTER DATABASE "${T_DB_NAME}" SET search_path = public, analytics'
-          resources:
-            requests: { cpu: 50m, memory: 64Mi }
-            limits: { cpu: 200m, memory: 128Mi }
-YAML
-  if kubectl -n "${NS}" wait --for=condition=complete job/tenant-db-init --timeout=120s >/dev/null 2>&1; then
-    log "  per-tenant database ready."
-  else
-    warn "  per-tenant DB init did not complete; check: kubectl -n ${NS} logs job/tenant-db-init"
-    kubectl -n "${NS}" logs job/tenant-db-init 2>/dev/null | tail -5 || true
-  fi
-  kubectl -n "${NS}" delete secret tenant-db-admin --ignore-not-found >/dev/null 2>&1 || true
-}
-if [ "${SKIP_DB}" = true ]; then
-  warn "--skip-db set: using the shared default database (no Postgres data isolation)."
-  T_DB_NAME="otterworks"
-else
-  create_tenant_database
+# ---------- Per-tenant credentials ----------
+# Signing keys and the DB role password live in Secrets in the tenant namespace
+# (created on first deploy, reused after), never inherited from the runner.
+log "Resolving per-tenant credentials (secrets ${TENANT_APP_SECRET}, ${TENANT_DB_SECRET})..."
+ensure_tenant_credentials "${NS}" "${T_DB_NAME}" || { err "could not resolve per-tenant credentials"; exit 1; }
+# Pods from an earlier deploy still hold the previous keys/credential; restart
+# them after the Helm upgrades even when their spec is otherwise unchanged.
+RESTART_DEPLOYS=()
+if [ "${TENANT_CREDENTIALS_CREATED}" = true ]; then
+  mapfile -t RESTART_DEPLOYS < <(kubectl -n "${NS}" get deploy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | grep -vxE 'redis|meilisearch' || true)
 fi
+
+# ---------- Per-tenant RDS database + role (Postgres data isolation) ----------
+# The Job runs as the RDS master in ${SYSTEM_NAMESPACE}, so the master password
+# is never written to the tenant namespace. Services only get ${T_DB_USER}.
+create_tenant_database() {
+  [ -n "${RDS_HOST}" ] || { warn "RDS endpoint unknown; skipping per-tenant DB + role"; return 0; }
+  log "Ensuring per-tenant database ${T_DB_NAME} and role ${T_DB_USER} on shared RDS (job in ${SYSTEM_NAMESPACE})..."
+  kubectl get ns "${SYSTEM_NAMESPACE}" >/dev/null 2>&1 || kubectl create ns "${SYSTEM_NAMESPACE}" >/dev/null
+  run_master_sql_job "${SYSTEM_NAMESPACE}" "tenant-db-init-$(k8s_name_fragment "${T_DB_NAME}")" 180s \
+    "$(tenant_db_provision_sql)" "${T_DB_NAME}" "${T_DB_PASSWORD}" || return 1
+  log "  per-tenant database and role ready."
+}
+# Services cannot log in without the role, so a failure here stops the deploy
+# before anything is marked active.
+create_tenant_database || { err "per-tenant DB provisioning failed; not deploying services."; exit 1; }
 
 # ---------- Per-tenant Redis + MeiliSearch ----------
 log "Deploying per-tenant Redis + MeiliSearch..."
@@ -468,6 +436,11 @@ FAILED=()
 for service in "${TENANT_SERVICES[@]}"; do
   deploy_service "${service}" || FAILED+=("${service}")
 done
+if [ "${#RESTART_DEPLOYS[@]}" -gt 0 ]; then
+  log "Restarting pods that predate the per-tenant credentials: ${RESTART_DEPLOYS[*]}"
+  kubectl -n "${NS}" rollout restart deploy "${RESTART_DEPLOYS[@]}" >/dev/null \
+    || warn "rollout restart failed; restart ${NS} manually so pods pick up the per-tenant credentials"
+fi
 
 # ---------- Shared ingress (host/path routing, ONE shared ALB/NLB) ----------
 apply_ingress() {
