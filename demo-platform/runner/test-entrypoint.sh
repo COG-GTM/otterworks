@@ -92,11 +92,13 @@ run_runner() {
 }
 
 expect_bundled() {
-  local name="$1" out="$2" want="$3"
+  local name="$1" out="$2" want="$3" rc="$4"
   if printf '%s' "${out}" | grep -q 'ATTACKER'; then
     fail "${name}: attacker-controlled code ran: $(printf '%s' "${out}" | grep ATTACKER | head -n1)"
   elif ! printf '%s' "${out}" | grep -q "BUNDLED:${want}"; then
     fail "${name}: bundled ${want} did not run. Output:"; printf '%s\n' "${out}" | sed 's/^/        /'
+  elif [ "${rc}" -ne 0 ]; then
+    fail "${name}: entrypoint exited ${rc}. Output:"; printf '%s\n' "${out}" | sed 's/^/        /'
   else
     pass "${name}"
   fi
@@ -104,28 +106,28 @@ expect_bundled() {
 
 echo "runner entrypoint"
 
-out="$(run_runner OP=deploy TENANT_ID=mallory TENANT_BRANCH=workshop-mallory || true)"
-expect_bundled "deploy from a hostile workshop branch runs the image's deploy-tenant.sh" "${out}" deploy-tenant
+out="$(run_runner OP=deploy TENANT_ID=mallory TENANT_BRANCH=workshop-mallory)" && rc=0 || rc=$?
+expect_bundled "deploy from a hostile workshop branch runs the image's deploy-tenant.sh" "${out}" deploy-tenant "${rc}"
 if printf '%s' "${out}" | grep -q 'BUNDLED:deploy-tenant mallory .*--branch workshop-mallory'; then
   pass "deploy still passes the branch to deploy-tenant.sh as data"
 else
   fail "deploy did not pass --branch workshop-mallory"
 fi
 
-out="$(run_runner OP=inject TENANT_ID=mallory TENANT_BRANCH=workshop-mallory SCENARIO=s3-outage || true)"
-expect_bundled "inject from a hostile workshop branch runs the image's inject-bug.sh" "${out}" inject-bug
+out="$(run_runner OP=inject TENANT_ID=mallory TENANT_BRANCH=workshop-mallory SCENARIO=s3-outage)" && rc=0 || rc=$?
+expect_bundled "inject from a hostile workshop branch runs the image's inject-bug.sh" "${out}" inject-bug "${rc}"
 
-out="$(run_runner OP=reset TENANT_ID=mallory TENANT_BRANCH=workshop-mallory || true)"
-expect_bundled "reset from a hostile workshop branch runs the image's inject-bug.sh" "${out}" inject-bug
+out="$(run_runner OP=reset TENANT_ID=mallory TENANT_BRANCH=workshop-mallory)" && rc=0 || rc=$?
+expect_bundled "reset from a hostile workshop branch runs the image's inject-bug.sh" "${out}" inject-bug "${rc}"
 
-out="$(run_runner OP=teardown TENANT_ID=mallory TENANT_BRANCH=workshop-mallory || true)"
-expect_bundled "teardown from a hostile workshop branch runs the image's teardown-tenant.sh" "${out}" teardown-tenant
+out="$(run_runner OP=teardown TENANT_ID=mallory TENANT_BRANCH=workshop-mallory)" && rc=0 || rc=$?
+expect_bundled "teardown from a hostile workshop branch runs the image's teardown-tenant.sh" "${out}" teardown-tenant "${rc}"
 
-out="$(run_runner OP=deploy TENANT_ID=mallory REPO_DIR="${HOSTILE}" || true)"
-expect_bundled "REPO_DIR pointing at another tree is ignored" "${out}" deploy-tenant
+out="$(run_runner OP=deploy TENANT_ID=mallory REPO_DIR="${HOSTILE}")" && rc=0 || rc=$?
+expect_bundled "REPO_DIR pointing at another tree is ignored" "${out}" deploy-tenant "${rc}"
 
-out="$(run_runner OP=reap REPO_DIR="${HOSTILE}" || true)"
-expect_bundled "reap runs the image's reaper" "${out}" reaper
+out="$(run_runner OP=reap REPO_DIR="${HOSTILE}")" && rc=0 || rc=$?
+expect_bundled "reap runs the image's reaper" "${out}" reaper "${rc}"
 
 if [ "$(git -C "${IMAGE}" rev-parse --abbrev-ref HEAD)" = "main" ] &&
    git -C "${IMAGE}" diff --quiet HEAD -- && [ ! -f "${WORK}/git-cred-helper.sh" ]; then
