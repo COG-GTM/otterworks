@@ -56,12 +56,15 @@ public class ReportService {
      * Create a new report request and start async generation.
      */
     @Transactional
-    public Report createReport(ReportRequest request) {
+    public Report createReport(ReportRequest request, String callerId, boolean callerIsAdmin) {
+        if (request.getCategory() != null && request.getCategory().isAdminOnly() && !callerIsAdmin) {
+            throw new ReportAccessDeniedException("Only admins may generate " + request.getCategory() + " reports");
+        }
         Report report = new Report();
         report.setReportName(request.getReportName());
         report.setCategory(request.getCategory());
         report.setReportType(request.getReportType());
-        report.setRequestedBy(request.getRequestedBy());
+        report.setRequestedBy(callerId);
         report.setStatus(ReportStatus.PENDING);
         report.setCreatedAt(new Date()); // LEGACY: new Date() instead of Instant.now()
 
@@ -97,24 +100,21 @@ public class ReportService {
     }
 
     /**
-     * Get a report by ID.
+     * Get a report by ID if it belongs to the caller. Other users' reports look the same as
+     * missing ones so ids cannot be probed.
      */
-    public Optional<Report> getReport(Long id) {
-        return reportRepository.findById(id);
+    public Optional<Report> getReport(Long id, String callerId) {
+        return reportRepository.findByIdAndRequestedBy(id, callerId);
     }
 
     /**
-     * List all reports for a user.
+     * List the caller's reports, optionally filtered by status.
      */
-    public List<Report> getReportsByUser(String userId) {
-        return reportRepository.findByRequestedByOrderByCreatedAtDesc(userId);
-    }
-
-    /**
-     * List reports by status.
-     */
-    public List<Report> getReportsByStatus(ReportStatus status) {
-        return reportRepository.findByStatusOrderByCreatedAtAsc(status);
+    public List<Report> getReportsForCaller(String callerId, ReportStatus status) {
+        if (status == null) {
+            return reportRepository.findByRequestedByOrderByCreatedAtDesc(callerId);
+        }
+        return reportRepository.findByRequestedByAndStatusOrderByCreatedAtDesc(callerId, status);
     }
 
     /**
@@ -122,8 +122,8 @@ public class ReportService {
      * File deletion is deferred to afterCommit to avoid inconsistency on rollback.
      */
     @Transactional
-    public boolean deleteReport(Long id) {
-        Optional<Report> optReport = reportRepository.findById(id);
+    public boolean deleteReport(Long id, String callerId) {
+        Optional<Report> optReport = reportRepository.findByIdAndRequestedBy(id, callerId);
         if (!optReport.isPresent()) {
             return false;
         }

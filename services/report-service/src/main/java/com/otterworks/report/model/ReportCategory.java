@@ -17,5 +17,12 @@ public enum ReportCategory {
     /** System health and performance */
     SYSTEM_HEALTH,
     /** Compliance and regulatory */
-    COMPLIANCE
+    COMPLIANCE;
+
+    /**
+     * Categories whose data spans every user on the platform; only admins may generate them.
+     */
+    public boolean isAdminOnly() {
+        return this == AUDIT_LOG || this == USER_ACTIVITY || this == COMPLIANCE;
+    }
 }

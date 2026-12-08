@@ -157,7 +157,26 @@ def test_report_generation_lifecycle_and_gateway_route(api_client):
     assert create_response.status_code == 202, create_response.text
     report = create_response.json()
     report_id = report["id"]
-    api_client.created_reports.append(report_id)
+    api_client.created_reports.append((report_id, user.auth_headers))
+
+    other_user = api_client.register_user("report-flow-other")
+    for method, path in (
+        ("GET", f"/api/v1/reports/{report_id}"),
+        ("GET", f"/api/v1/reports/{report_id}/download"),
+        ("DELETE", f"/api/v1/reports/{report_id}"),
+    ):
+        response = api_client.client.request(method, path, headers=other_user.auth_headers)
+        assert response.status_code in {403, 404}, f"{method} {path}: {response.status_code} {response.text}"
+    other_list = api_client.client.get(
+        "/api/v1/reports", headers=other_user.auth_headers, params={"userId": user.id}
+    )
+    assert other_list.status_code == 403, other_list.text
+    audit_response = api_client.client.post(
+        "/api/v1/reports",
+        headers=other_user.auth_headers,
+        json={"reportName": "Audit export", "category": "AUDIT_LOG", "reportType": "CSV"},
+    )
+    assert audit_response.status_code == 403, audit_response.text
 
     get_response = api_client.client.get(f"/api/v1/reports/{report_id}", headers=user.auth_headers)
     assert get_response.status_code == 200, get_response.text
@@ -177,7 +196,7 @@ def test_report_generation_lifecycle_and_gateway_route(api_client):
 
     delete_response = api_client.client.delete(f"/api/v1/reports/{report_id}", headers=user.auth_headers)
     assert delete_response.status_code == 204, delete_response.text
-    api_client.created_reports.remove(report_id)
+    api_client.created_reports.remove((report_id, user.auth_headers))
 
     invalid_report = api_client.client.post(
         "/api/v1/reports",
