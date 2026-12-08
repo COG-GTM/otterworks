@@ -231,7 +231,7 @@ Until those targets are fixed, run the checks for the service you changed from i
 | Report Service | `services/report-service` | `mvn test` (Maven and JDK 8) |
 | Legacy Portal | `services/legacy-portal` | `./mvnw test` (JDK 11) |
 | Billing Service | `services/billing-service` | `uv sync --locked && uv run ruff check app scripts tests && uv run pytest` (run by `.github/workflows/procs-parity.yml`, not the main CI) |
-| Legacy Billing | repository root | Follow the verification loop in `services/legacy-billing/README.md` (needs Docker, `python3` and `uv`). Use a namespace you are not already running, such as `NS=check`, because `make procs-down` deletes that namespace's Postgres volumes |
+| Legacy Billing | repository root | Follow the verification loop in `services/legacy-billing/README.md` (needs Docker, `python3` and `uv`). That guide uses `NS=dev`, the same namespace as its local run; substitute a throwaway namespace such as `NS=check`, because `make procs-down` deletes that namespace's Postgres volumes even when the stack is stopped |
 | Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (needs a local Chrome for Karma's `ChromeHeadless`; the `getToken()` spec in `auth.service.spec.ts` currently fails, and CI ignores this job's test result) |
 
 ### Commit Guidelines
