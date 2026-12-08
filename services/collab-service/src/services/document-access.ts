@@ -29,6 +29,7 @@ export class DocumentAccessChecker implements DocumentAccess {
         headers: { Authorization: `Bearer ${token}`, 'X-User-ID': userId },
         signal: AbortSignal.timeout(this.timeoutMs),
       });
+      await response.body?.cancel();
       if (!response.ok) {
         this.logger.warn(
           { documentId, userId, status: response.status },
