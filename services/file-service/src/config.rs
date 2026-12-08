@@ -27,6 +27,9 @@ pub struct AwsConfig {
     pub region: String,
     pub endpoint_url: Option<String>,
     pub s3_bucket: String,
+    /// Prepended to every object key (e.g. `tenants/<id>/`). A demo tenant's
+    /// IRSA role can only reach its own prefix of the shared bucket.
+    pub s3_key_prefix: String,
     pub dynamodb_table: String,
     pub dynamodb_folders_table: String,
     pub dynamodb_versions_table: String,
@@ -90,6 +93,7 @@ impl AwsConfig {
             region: env::var("AWS_REGION").unwrap_or_else(|_| "us-east-1".into()),
             endpoint_url: env::var("AWS_ENDPOINT_URL").ok(),
             s3_bucket: env::var("S3_BUCKET").unwrap_or_else(|_| "otterworks-files".into()),
+            s3_key_prefix: normalize_key_prefix(&env::var("S3_KEY_PREFIX").unwrap_or_default()),
             dynamodb_table: env::var("DYNAMODB_TABLE")
                 .unwrap_or_else(|_| "otterworks-file-metadata".into()),
             dynamodb_folders_table: env::var("DYNAMODB_FOLDERS_TABLE")
@@ -99,6 +103,15 @@ impl AwsConfig {
             dynamodb_shares_table: env::var("DYNAMODB_SHARES_TABLE")
                 .unwrap_or_else(|_| "otterworks-file-shares".into()),
         }
+    }
+}
+
+fn normalize_key_prefix(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        format!("{trimmed}/")
     }
 }
 
@@ -115,7 +128,15 @@ impl SnsConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_bool, parse_bool_env};
+    use super::{normalize_key_prefix, parse_bool, parse_bool_env};
+
+    #[test]
+    fn key_prefix_is_normalized_to_one_trailing_slash() {
+        assert_eq!(normalize_key_prefix(""), "");
+        assert_eq!(normalize_key_prefix("  "), "");
+        assert_eq!(normalize_key_prefix("tenants/alice"), "tenants/alice/");
+        assert_eq!(normalize_key_prefix("/tenants/alice/"), "tenants/alice/");
+    }
 
     #[test]
     fn parse_bool_accepts_true_and_one() {

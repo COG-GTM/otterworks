@@ -23,18 +23,15 @@ data "aws_iam_policy_document" "assume_role" {
       identifiers = [var.oidc_provider_arn]
     }
 
-    # Trust the golden namespace AND every per-tenant demo namespace
-    # (otterworks-<ATTENDEE_ID>) so multi-tenant demos can reuse the shared
-    # per-service role in dev. StringLike is required for the wildcard; the
-    # exact golden value is matched literally. See docs/MULTI-TENANT-DEMO-PLAN.md
-    # §2 (IRSA: shared per-service role in dev) and scripts/deploy-tenant.sh.
+    # Trust ONLY this service's account in the namespace the role belongs to.
+    # Tenant namespaces (otterworks-<ATTENDEE_ID>) run code from workshop-*/
+    # demo-* branches and must never assume these roles, whose policies reach
+    # the whole shared buckets and tables. Tenants get their own scoped roles
+    # from scripts/deploy-tenant.sh instead.
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "${replace(var.oidc_provider_url, "https://", "")}:sub"
-      values = [
-        "system:serviceaccount:${var.namespace}:${each.key}",
-        "system:serviceaccount:${var.namespace}-*:${each.key}",
-      ]
+      values   = ["system:serviceaccount:${var.namespace}:${each.key}"]
     }
 
     condition {

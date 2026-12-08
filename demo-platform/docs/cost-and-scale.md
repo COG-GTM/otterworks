@@ -210,10 +210,11 @@ connections track concurrent queries rather than tenant count, capped globally a
 without complaint, so the isolation model itself scales; the constraint is
 connections, not databases.
 
-**IAM trust-policy churn.** Editing shared role trust policies on every
-deploy/teardown races and throttles under concurrent tenant operations. The
-`otterworks-*` wildcard trust rule already covers every tenant namespace, so
-per-tenant trust edits are unnecessary and are skipped.
+**IAM roles.** Each tenant gets its own roles (one per AWS-using service,
+`otterworks-tenant-<id>.<svc>`) instead of editing the shared roles' trust, so
+concurrent deploys never race on one trust document. The default account quota
+is 1,000 roles, about 200 full tenants; the shared roles trust only the golden
+namespace.
 
 **Control-plane state.** Tenant state lives in a DynamoDB table that is
 independent of the cluster, so a cluster rebuild does not lose the tenant
@@ -227,14 +228,17 @@ exist in order to spot what should not.
 | Compute | EKS cluster, Karpenter node pools | namespace `otterworks-<id>`, `ResourceQuota`, `LimitRange`, `NetworkPolicy` |
 | Ingress | ingress-nginx + **one** NLB, wildcard TLS cert, external-dns | `Ingress` for `t-<id>` / `api-t-<id>` |
 | Database | one RDS instance, PgBouncer | database `otterworks_<id>` |
-| Object/NoSQL | S3 buckets, DynamoDB tables | key prefix `tenants/<id>/`, hash-key partition `<id>#…` |
+| Object/NoSQL | S3 buckets | key prefix `tenants/<id>/`, DynamoDB tables `otterworks-tenant-<id>.<table>` |
+| AWS identity | IRSA roles of the golden namespace | IRSA roles `otterworks-tenant-<id>.<svc>` (exact service-account trust, tenant boundary) |
 | Search/cache | — | in-cluster Redis + MeiliSearch (asleep when the tenant is) |
 | Control plane | DynamoDB control table, ops dashboard, reaper | `TENANT#<id>` item, branch mapping, TTL |
 
-The rule that keeps this honest: **a tenant may never cause an AWS resource to
-be created.** Everything a tenant needs either already exists (shared) or lives
-inside Kubernetes and dies with the namespace. That is what makes teardown
-total, and orphans impossible by construction rather than by cleanup.
+The rule that keeps this honest: **only the control plane creates a tenant's
+AWS resources, and only under the `otterworks-tenant-<id>` names.** Its IRSA
+roles and DynamoDB tables are made by `deploy-tenant.sh` and removed, with the
+tenant's S3 prefix, by `teardown-tenant.sh`; everything else either already
+exists (shared) or lives inside Kubernetes and dies with the namespace.
+Teardown fails loudly rather than free an id whose AWS resources survive.
 
 ## 6. Guardrails
 
