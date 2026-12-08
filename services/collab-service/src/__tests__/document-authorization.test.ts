@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { createServer, type Server } from 'http';
 import type { AddressInfo } from 'net';
 import { Server as SocketIOServer } from 'socket.io';
@@ -15,14 +16,14 @@ import { MetricsCollector } from '../metrics';
 import { createAuthMiddleware } from '../middleware/auth';
 import { RedisAdapter } from '../services/redis-adapter';
 
-const JWT_SECRET = 'test-secret-key-for-authz-tests';
+const JWT_SECRET = randomBytes(32).toString('hex');
 const ALICE = 'aaaaaaaa-0000-4000-8000-000000000001';
 const MALLORY = 'bbbbbbbb-0000-4000-8000-000000000002';
 const ALICE_DOC = '11111111-2222-4333-8444-555555555555';
 const DOC_OWNERS: Record<string, string> = { [ALICE_DOC]: ALICE };
 
 function tokenFor(userId: string): string {
-  return jwt.sign({ sub: userId, name: userId }, JWT_SECRET, { expiresIn: '1h' }); // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret
+  return jwt.sign({ sub: userId, name: userId }, JWT_SECRET, { expiresIn: '1h' });
 }
 
 const mockLogger = {
