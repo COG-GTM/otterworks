@@ -64,6 +64,10 @@ jobs:
             demo-platform:
               - 'demo-platform/**'
               - 'scripts/**'
+              # demo-platform/infra/terraform tests check the IRSA trust allowlist
+              # against these declarations.
+              - 'infrastructure/terraform/main.tf'
+              - 'infrastructure/terraform/modules/irsa/**'
             infrastructure:
               - 'infrastructure/**'
             report-service:
