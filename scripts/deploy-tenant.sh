@@ -215,7 +215,7 @@ resolve_oidc_url() {
 }
 OIDC_URL="$(resolve_oidc_url)"
 if [ -z "${OIDC_URL}" ]; then
-  warn "OIDC provider URL unavailable; services in ${NS} deploy without AWS credentials"
+  err "OIDC provider URL unavailable; cannot give ${NS} its scoped AWS roles"; exit 1
 else
   log "Ensuring tenant-scoped IRSA roles and DynamoDB tables for ${NS}..."
   ensure_tenant_aws "${T_SID}" "${NS}" "${OIDC_URL}" "${TENANT_SERVICES[@]}" \
