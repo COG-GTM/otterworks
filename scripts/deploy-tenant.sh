@@ -433,7 +433,7 @@ done
 # Service Secrets are mounted by stable name, so pods started before Helm wrote
 # the per-tenant keys/login into them (an earlier deploy, a failed first attempt,
 # or a pod replaced mid-deploy) keep the old values until restarted.
-mapfile -t RESTART_DEPLOYS < <(stale_secret_deploys "${NS}")
+mapfile -t RESTART_DEPLOYS < <(stale_secret_deploys "${NS}" | grep -vxE 'redis|meilisearch' || true)
 if [ "${#RESTART_DEPLOYS[@]}" -gt 0 ]; then
   log "Restarting pods that predate the per-tenant credentials: ${RESTART_DEPLOYS[*]}"
   if kubectl -n "${NS}" rollout restart deploy "${RESTART_DEPLOYS[@]}" >/dev/null; then

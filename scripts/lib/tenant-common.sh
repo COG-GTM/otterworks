@@ -200,7 +200,7 @@ resolve_db_endpoint() {
 # write are newer, so a redeploy that changes nothing lists nothing.
 stale_secret_deploys() {
   local ns="$1" written
-  written="$(kubectl -n "${ns}" get secrets -o json 2>/dev/null | jq -c '[.items[] | {key: .metadata.name,
+  written="$(kubectl -n "${ns}" get secrets -o json --show-managed-fields 2>/dev/null | jq -c '[.items[] | {key: .metadata.name,
     value: ([.metadata.creationTimestamp, .metadata.managedFields[]?.time] | map(select(. != null)) | max)}] | from_entries')" || return 0
   kubectl -n "${ns}" get pods -o json 2>/dev/null | jq -r --argjson w "${written:-{\}}" '
     .items[] | .metadata.creationTimestamp as $born
