@@ -20,6 +20,7 @@ PASS=$(aws secretsmanager get-secret-value --secret-id otterworks/dev/dashboard/
   --query SecretString --output text)
 PASSCODE="$PASS" jq -nc '{passcode: env.PASSCODE}' | curl -s -c "$JAR" \
   -X POST https://ops.otterworks.app/api/auth/login \
+  -H 'origin: https://ops.otterworks.app' \
   -H 'content-type: application/json' --data-binary @-
 curl -s -b "$JAR" https://ops.otterworks.app/api/tenants/<id> | jq '{
   status, live, pods: [.pods[] | {name, phase, ready, restarts}]}'
