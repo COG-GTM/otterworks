@@ -186,6 +186,13 @@ public class ReportAuthorizationIntegrationTest {
     }
 
     @Test
+    public void reportTokensDoNotUnlockHealthDetails() throws Exception {
+        mockMvc.perform(get("/actuator/health").header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(mallory, "USER")))
+                .andExpect(jsonPath("$.status").exists())
+                .andExpect(jsonPath("$.components").doesNotExist());
+    }
+
+    @Test
     public void listingIsScopedToCaller() throws Exception {
         completedReportOwnedBy(alice, ReportCategory.USAGE_ANALYTICS);
         Report failed = completedReportOwnedBy(alice, ReportCategory.COLLABORATION_METRICS);
