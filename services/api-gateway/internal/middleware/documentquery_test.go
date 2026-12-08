@@ -34,6 +34,7 @@ func TestDocumentListQueryValidation_AllowsValidFilters(t *testing.T) {
 		{"title": {strings.Repeat("a", DocumentListMaxTitleLength)}},
 		{"title": {""}},
 		{"content_type": {"text/markdown"}},
+		{"content_type": {"text/html; charset=utf-8"}},
 		{"content_type": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}},
 		{"sort": {"title"}, "direction": {"asc"}},
 		{"sort": {" Updated_At "}, "direction": {" DESC "}},
@@ -76,7 +77,8 @@ func TestDocumentListQueryValidation_RejectsInvalidFilters(t *testing.T) {
 		{url.Values{"title": {"\xff"}}, "invalid title"},
 		{url.Values{"content_type": {"text/markdown' OR '1'='1"}}, "invalid content_type"},
 		{url.Values{"content_type": {"text"}}, "invalid content_type"},
-		{url.Values{"content_type": {"text/html; charset=utf-8"}}, "invalid content_type"},
+		{url.Values{"content_type": {"text/html; charset='utf-8' OR '1'='1"}}, "invalid content_type"},
+		{url.Values{"content_type": {"text/html;"}}, "invalid content_type"},
 	}
 	for _, path := range []string{"/api/v1/documents", "/api/v1/documents/"} {
 		for _, tc := range cases {

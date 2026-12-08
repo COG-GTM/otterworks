@@ -22,7 +22,8 @@ var documentSortColumns = map[string]bool{
 }
 
 var contentTypePattern = regexp.MustCompile(
-	`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$`,
+	`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}` +
+		`(\s*;\s*[A-Za-z0-9!#$&^_.+-]{1,127}=[A-Za-z0-9!#$&^_.+-]{1,127}){0,4}$`,
 )
 
 // DocumentListQueryValidation rejects malformed filter parameters on
