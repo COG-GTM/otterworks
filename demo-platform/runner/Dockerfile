@@ -58,8 +58,10 @@ RUN curl -fsSL -o /tmp/terraform.zip \
   && chmod +x /usr/local/bin/terraform \
   && terraform version
 
-# The repo (scripts/ + demo-platform/) — the runner checks out the requested
-# branch at runtime via entrypoint.sh (TENANT_BRANCH).
+# The repo (scripts/ + demo-platform/). This baked-in copy is the only tooling
+# the runner ever executes: entrypoint.sh resolves every script relative to its
+# own path and never checks out a participant branch, because the runner holds
+# platform-wide credentials and those branches are writable by attendees.
 WORKDIR /workspace
 COPY . /workspace
 
@@ -78,7 +80,6 @@ RUN addgroup -S runner \
 USER runner
 
 ENV HOME=/home/runner \
-    REPO_DIR=/workspace \
     CONTROL_TABLE=otterworks-demo-control \
     AWS_REGION=us-east-1 \
     EKS_CLUSTER=otterworks-dev \

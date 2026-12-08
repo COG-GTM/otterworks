@@ -18,7 +18,9 @@ name: Deploy tenant environment
 # its variant branches rebuilds every service and redeploys unconditionally.
 # Deployment goes through the ops dashboard API, never straight at the cluster:
 # the dashboard runs the work as a runner Job under its own IRSA role, so this
-# workflow needs no EKS access.
+# workflow needs no EKS access -- and no dashboard passcode either. It signs in
+# with this run's GitHub OIDC token, which the dashboard only accepts for the
+# tenant this branch owns.
 
 on:
   push:
@@ -380,12 +382,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
       # Creates the tenant with a 72h TTL if the branch has none, otherwise
       # redeploys it in place. `main` is the perpetual tenant and must already
       # exist -- CD deliberately cannot create a perpetual environment (see
@@ -394,5 +390,7 @@ jobs:
       - name: Sync tenant environment
         env:
           TENANT_PREFIX: ${{ vars.TENANT_PREFIX }}
+          # Must match the dashboard's cdOidc.audience; tenant.sh defaults it.
+          OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
           PIN_TAG: ${{ needs.plan.outputs.pin == 'true' && needs.plan.outputs.image_tag || '' }}
         run: demo-platform/scripts/tenant.sh sync "${GITHUB_REF_NAME}" ${PIN_TAG:+"${PIN_TAG}"}

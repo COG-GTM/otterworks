@@ -4,12 +4,24 @@ import { env } from "@/lib/env";
 
 export const SESSION_COOKIE = "ow_ops_session";
 
-interface SessionPayload {
-  // Subject — a stable, non-identifying label for a passcode holder.
+export interface SessionPayload {
+  // Subject — a stable, non-identifying label for a passcode holder, or
+  // `ci:<owner/repo>` for a CD session.
   sub: string;
   // Issued-at / expiry, epoch seconds.
   iat: number;
   exp: number;
+  // Absent for a facilitator. "cd" for a GitHub Actions run signed in with its
+  // OIDC token: limited to deploying `tenant` from `branch` (lib/cd.ts).
+  scope?: "cd";
+  tenant?: string;
+  branch?: string;
+}
+
+export type CdSession = SessionPayload & { scope: "cd"; tenant: string; branch: string };
+
+export function isCdSession(s: SessionPayload): s is CdSession {
+  return s.scope === "cd";
 }
 
 function b64url(buf: Buffer): string {
@@ -32,10 +44,16 @@ export function constantTimeEqual(a: string, b: string): boolean {
 }
 
 /** Create a signed session token: base64url(payload).base64url(hmac). */
-export function signSession(sub: string, secret: string): { token: string; exp: number } {
+export function signSession(
+  sub: string,
+  secret: string,
+  cd?: { tenant: string; branch: string; ttlSeconds: number },
+): { token: string; exp: number } {
   const now = Math.floor(Date.now() / 1000);
-  const exp = now + env.sessionTtlSeconds;
-  const payload: SessionPayload = { sub, iat: now, exp };
+  const exp = now + (cd ? cd.ttlSeconds : env.sessionTtlSeconds);
+  const payload: SessionPayload = cd
+    ? { sub, iat: now, exp, scope: "cd", tenant: cd.tenant, branch: cd.branch }
+    : { sub, iat: now, exp };
   const body = b64url(Buffer.from(JSON.stringify(payload), "utf8"));
   const sig = b64url(hmac(secret, body));
   return { token: `${body}.${sig}`, exp };
@@ -62,6 +80,13 @@ export function verifySession(token: string | undefined, secret: string): Sessio
   if (typeof payload.exp !== "number" || payload.exp < Math.floor(Date.now() / 1000)) {
     return null;
   }
+  if (payload.scope !== undefined) {
+    // Fail closed on any scope this code does not understand, and on a CD
+    // session that does not say which tenant it is for.
+    if (payload.scope !== "cd" || typeof payload.tenant !== "string" || typeof payload.branch !== "string") {
+      return null;
+    }
+  }
   return payload;
 }
 
@@ -75,7 +100,7 @@ export interface SessionCookieOptions {
   maxAge: number;
 }
 
-export function sessionCookie(token: string): SessionCookieOptions {
+export function sessionCookie(token: string, maxAge = env.sessionTtlSeconds): SessionCookieOptions {
   return {
     name: SESSION_COOKIE,
     value: token,
@@ -83,7 +108,7 @@ export function sessionCookie(token: string): SessionCookieOptions {
     secure: true,
     sameSite: "strict",
     path: "/",
-    maxAge: env.sessionTtlSeconds,
+    maxAge,
   };
 }
 

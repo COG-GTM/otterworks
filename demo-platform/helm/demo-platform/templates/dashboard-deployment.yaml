@@ -53,9 +53,11 @@ spec:
               value: {{ .Values.perpetualTenantIds | quote }}
             - name: PERPETUAL_HOST_SUFFIX
               value: {{ .Values.perpetualHostSuffix | quote }}
-            {{- if .Values.repoHttpsUrl }}
-            - name: REPO_HTTPS_URL
-              value: {{ .Values.repoHttpsUrl | quote }}
+            {{- with .Values.cdOidc }}
+            - name: CD_OIDC_AUDIENCE
+              value: {{ .audience | quote }}
+            - name: CD_OIDC_TRUST
+              value: {{ .trust | toJson | quote }}
             {{- end }}
           readinessProbe:
             httpGet:

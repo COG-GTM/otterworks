@@ -56,11 +56,36 @@ export const env = {
   get perpetualHostSuffix(): string {
     return process.env.PERPETUAL_HOST_SUFFIX || "otterworks.app";
   },
-  // HTTPS clone URL passed to runner Jobs so they can fetch participant branches
-  // (workshop-<id>) with GITHUB_TOKEN. Empty -> runner uses the image's bundled
-  // tree (golden app) and code-level variants rely on --image-tag instead.
-  get repoHttpsUrl(): string {
-    return process.env.REPO_HTTPS_URL || "";
+  // GitHub Actions CD signs in with the workflow run's OIDC token instead of the
+  // passcode (POST /api/auth/github-oidc). JSON map of "owner/repo" to the
+  // branch patterns (IAM StringLike style, `*` only) whose runs may sign in,
+  // plus the TENANT_PREFIX that repository's CD derives tenant ids with:
+  //   {"owner/repo": {"branches": ["workshop-*", "demo-*"], "tenantPrefix": ""}}
+  // Unset or invalid -> no repository is trusted and CD sign-in is refused.
+  get cdOidcTrust(): Record<string, CdTrustEntry> {
+    return parseCdTrust(process.env.CD_OIDC_TRUST);
+  },
+  // TENANT_PREFIXes in use by trusted repositories' CD, so a facilitator
+  // checkout of a prefixed tenant can name its branch too.
+  get tenantPrefixes(): string[] {
+    return Object.values(parseCdTrust(process.env.CD_OIDC_TRUST)).map((t) => t.tenantPrefix);
+  },
+  // `aud` the dashboard requires on CD tokens; tenant.sh requests the same.
+  get cdOidcAudience(): string {
+    return process.env.CD_OIDC_AUDIENCE || "otterworks-demo-ops";
+  },
+  // Overridable only so a local stack can serve its own keys; the issuer the
+  // tokens must carry is fixed (lib/github-oidc.ts).
+  get cdOidcJwksUrl(): string {
+    return process.env.CD_OIDC_JWKS_URL || "https://token.actions.githubusercontent.com/.well-known/jwks";
+  },
+  // A CD session covers one sync: short, and never renewed.
+  get cdSessionTtlSeconds(): number {
+    return 15 * 60;
+  },
+  // Longest TTL a CD session may give a tenant it creates (tenant.sh uses 72h).
+  get cdMaxTtlSeconds(): number {
+    return 72 * 3600;
   },
   // Services that are crash-looping BY DESIGN on the golden app (planted
   // workshop bugs, e.g. admin-service's Rails logger bug). A tenant whose only
@@ -80,6 +105,33 @@ export const env = {
     return Number.isFinite(n) && n > 0 ? n : 8 * 60 * 60; // ~8h
   },
 } as const;
+
+export interface CdTrustEntry {
+  branches: string[];
+  tenantPrefix: string;
+}
+
+function parseCdTrust(raw: string | undefined): Record<string, CdTrustEntry> {
+  if (!raw) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  const out: Record<string, CdTrustEntry> = {};
+  for (const [repo, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !value || typeof value !== "object") continue;
+    const { branches, tenantPrefix } = value as { branches?: unknown; tenantPrefix?: unknown };
+    if (!Array.isArray(branches)) continue;
+    out[repo] = {
+      branches: branches.filter((b): b is string => typeof b === "string" && b.length > 0),
+      tenantPrefix: typeof tenantPrefix === "string" ? tenantPrefix : "",
+    };
+  }
+  return out;
+}
 
 export const TENANT_LABEL = "demo/tenant";
 export const TTL_LABEL = "demo/expires-at";

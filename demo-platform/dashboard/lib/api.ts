@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireSession, UnauthorizedError } from "@/lib/session";
+import { isCdSession, requireSession, UnauthorizedError, type SessionPayload } from "@/lib/session";
 import { env } from "@/lib/env";
 
 export function json<T>(data: T, init?: number | ResponseInit): NextResponse {
@@ -11,30 +11,40 @@ export function error(status: number, message: string): NextResponse {
   return NextResponse.json({ error: message }, { status });
 }
 
+export interface SessionContext {
+  actor: string;
+  session: SessionPayload;
+  params?: Record<string, string>;
+}
+
 /**
  * Wrap an authenticated /api route handler. Enforces requireSession() (defense
  * in depth alongside middleware) and translates known errors to status codes.
  * The `actor` passed to the handler comes only from the signed session.
+ *
+ * CD sessions (GitHub Actions, scope "cd") are refused unless the route opts in
+ * with `allowCd`, and a route that does must apply the lib/cd.ts checks itself.
  */
 export function withSession(
-  handler: (req: NextRequest, ctx: { actor: string; params?: Record<string, string> }) => Promise<NextResponse>,
+  handler: (req: NextRequest, ctx: SessionContext) => Promise<NextResponse>,
+  opts: { allowCd?: boolean } = {},
 ) {
   return async (
     req: NextRequest,
     routeCtx: { params: Promise<Record<string, string>> },
   ) => {
-    let actor: string;
+    let session: SessionPayload;
     try {
-      const session = requireSession(req);
-      actor = session.sub;
+      session = requireSession(req);
     } catch (err) {
       if (err instanceof UnauthorizedError) return error(401, "unauthorized");
       throw err;
     }
+    if (isCdSession(session) && !opts.allowCd) return error(403, "not permitted for a CD session");
 
     try {
       const params = routeCtx?.params ? await routeCtx.params : undefined;
-      return await handler(req, { actor, params });
+      return await handler(req, { actor: session.sub, session, params });
     } catch (err) {
       return translateError(err);
     }

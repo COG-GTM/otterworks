@@ -16,10 +16,17 @@ function base64urlToBytes(input: string): Uint8Array {
   return bytes;
 }
 
-async function verifyToken(token: string | undefined, secret: string): Promise<boolean> {
-  if (!token) return false;
+interface TokenClaims {
+  exp?: number;
+  scope?: string;
+  tenant?: string;
+}
+
+// Returns the verified claims, or null.
+async function verifyToken(token: string | undefined, secret: string): Promise<TokenClaims | null> {
+  if (!token) return null;
   const dot = token.indexOf(".");
-  if (dot <= 0) return false;
+  if (dot <= 0) return null;
   const body = token.slice(0, dot);
   const sig = token.slice(dot + 1);
 
@@ -27,7 +34,7 @@ async function verifyToken(token: string | undefined, secret: string): Promise<b
   try {
     sigBytes = base64urlToBytes(sig);
   } catch {
-    return false;
+    return null;
   }
 
   const enc = new TextEncoder();
@@ -44,18 +51,18 @@ async function verifyToken(token: string | undefined, secret: string): Promise<b
     sigBytes as unknown as ArrayBuffer,
     enc.encode(body) as unknown as ArrayBuffer,
   );
-  if (!valid) return false;
+  if (!valid) return null;
 
   try {
     const json = new TextDecoder().decode(base64urlToBytes(body));
-    const payload = JSON.parse(json) as { exp?: number };
+    const payload = JSON.parse(json) as TokenClaims;
     if (typeof payload.exp !== "number" || payload.exp < Math.floor(Date.now() / 1000)) {
-      return false;
+      return null;
     }
+    return payload;
   } catch {
-    return false;
+    return null;
   }
-  return true;
 }
 
 // Paths allowed without a session.
@@ -63,8 +70,20 @@ function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/login" ||
     pathname === "/api/auth/login" ||
+    pathname === "/api/auth/github-oidc" ||
     pathname === "/api/health" ||
     pathname === "/favicon.ico"
+  );
+}
+
+// A CD session (GitHub Actions) may reach only what `tenant.sh sync` uses, and
+// only for its own tenant. The routes re-check this (lib/cd.ts).
+function cdMayAccess(method: string, pathname: string, tenant: string | undefined): boolean {
+  if (!tenant) return false;
+  const own = `/api/tenants/${encodeURIComponent(tenant)}`;
+  return (
+    (method === "GET" && pathname === own) ||
+    (method === "POST" && (pathname === "/api/tenants/checkout" || pathname === `${own}/redeploy`))
   );
 }
 
@@ -74,8 +93,12 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
 
   const secret = process.env.SESSION_SECRET;
   const token = req.cookies.get(SESSION_COOKIE)?.value;
-  const ok = secret ? await verifyToken(token, secret) : false;
-  if (ok) return NextResponse.next();
+  const claims = secret ? await verifyToken(token, secret) : null;
+  if (claims && claims.scope === undefined) return NextResponse.next();
+  if (claims?.scope === "cd") {
+    if (cdMayAccess(req.method, pathname, claims.tenant)) return NextResponse.next();
+    return NextResponse.json({ error: "not permitted for a CD session" }, { status: 403 });
+  }
 
   // Unauthenticated API calls get a 401; page navigations redirect to login.
   if (pathname.startsWith("/api/")) {

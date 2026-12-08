@@ -9,6 +9,12 @@
 # See infra/terraform/iam_provisioner.tf for the credential this expects
 # (`de-demo-provisioner`).
 #
+# Inside GitHub Actions (CD), `sync` signs in with the run's OIDC token instead
+# (needs `permissions: id-token: write`). The dashboard maps that token to the
+# one tenant the branch owns, so `sync` is all such a session can do; CD never
+# holds the passcode, which would let an attendee-editable workflow drive every
+# tenant. OIDC_AUDIENCE must match the dashboard's cdOidc.audience.
+#
 # The passcode comes from Secrets Manager, or from DASHBOARD_PASSCODE if it is
 # already in the environment. It is never passed on a process argv -- not to
 # curl, and not to the jq that builds the login body: /proc/<pid>/cmdline is
@@ -40,6 +46,7 @@ set -euo pipefail
 OPS_HOST="${OPS_HOST:-https://ops.otterworks.app}"
 AWS_REGION="${AWS_REGION:-us-east-1}"
 PASSCODE_SECRET_ID="${PASSCODE_SECRET_ID:-otterworks/dev/dashboard/passcode}"
+OIDC_AUDIENCE="${OIDC_AUDIENCE:-otterworks-demo-ops}"
 DEFAULT_TTL="${DEFAULT_TTL:-8h}"
 # What CD gives a tenant it creates for a branch nobody checked out by hand.
 # Long enough to span a few days' work, short enough that an abandoned branch
@@ -60,9 +67,39 @@ trap cleanup EXIT
 
 # ------------------------------------------------------------------------------
 
+# GitHub Actions: exchange the run's OIDC token for a tenant-scoped session.
+# The request token goes to curl on stdin (-K -), never on argv, and the OIDC
+# token reaches the login body through the environment, as the passcode does.
+login_github_oidc() {
+  local token code
+  token="$(printf 'header = "Authorization: bearer %s"\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?}" |
+             curl -sSf -K - "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${OIDC_AUDIENCE}" |
+             jq -r '.value // empty')" ||
+    fail "could not get a GitHub OIDC token -- does the job have 'permissions: id-token: write'?"
+  [ -n "${token}" ] || fail "GitHub returned an empty OIDC token"
+
+  code="$(OIDC_TOKEN="${token}" jq -nc '{token: env.OIDC_TOKEN}' |
+            curl -sS -o /dev/null -w '%{http_code}' \
+                 -c "${JAR}" -X POST "${OPS_HOST}/api/auth/github-oidc" \
+                 -H 'content-type: application/json' --data-binary @-)"
+
+  case "${code}" in
+    200|204) ;;
+    401) fail "${OPS_HOST} rejected this run's OIDC token -- is the repository and branch in the dashboard's cdOidc.trust?" ;;
+    *)   fail "OIDC login to ${OPS_HOST} returned HTTP ${code}" ;;
+  esac
+}
+
 login() {
   local passcode
   passcode="${DASHBOARD_PASSCODE:-}"
+
+  # Only `sync` is open to an OIDC session; every other command keeps the
+  # provisioner's passcode login even when it runs inside Actions.
+  if [ -z "${passcode}" ] && [ "${cmd}" = "sync" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+    login_github_oidc
+    return 0
+  fi
 
   if [ -z "${passcode}" ]; then
     command -v aws >/dev/null 2>&1 ||

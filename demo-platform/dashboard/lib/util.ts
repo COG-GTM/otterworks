@@ -14,6 +14,40 @@ export function isValidId(id: string): boolean {
   return /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id);
 }
 
+// Participant branches as CD and tenant.sh name them. Branch names reach the
+// runner's argv and the audit log, so anything outside this shape is refused.
+const TENANT_BRANCH_RE = /^(?:workshop|demo)[-/]([A-Za-z0-9][A-Za-z0-9._/-]{0,99})$/;
+
+// Tenant id a participant branch owns, derived exactly as `tenant.sh sync` and
+// branch_tenant_id() in scripts/lib/tenant-common.sh derive it. Null for a
+// branch that is not workshop-<x> / demo-<x>.
+export function branchTenantId(branch: string, tenantPrefix = ""): string | null {
+  const m = TENANT_BRANCH_RE.exec(branch);
+  if (!m?.[1] || branch.includes("..")) return null;
+  return sanitizeId(tenantPrefix ? `${tenantPrefix}-${m[1]}` : m[1]);
+}
+
+// Whether `branch` may be deployed into tenant `id`: the tenant's own
+// workshop-/demo- branch (under any configured TENANT_PREFIX), or `main` for a
+// perpetual tenant. Stops a caller from pointing one tenant at another
+// attendee's branch, or at an arbitrary ref.
+export function branchAllowedForTenant(
+  branch: string,
+  id: string,
+  opts: { perpetualIds: Set<string>; tenantPrefixes: Iterable<string> },
+): boolean {
+  if (branch === "main") return opts.perpetualIds.has(id);
+  for (const prefix of new Set(["", ...opts.tenantPrefixes])) {
+    if (branchTenantId(branch, prefix) === id) return true;
+  }
+  return false;
+}
+
+// Docker tag grammar; image tags end up as Helm --set values in the runner.
+export function isValidImageTag(tag: string): boolean {
+  return /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(tag);
+}
+
 // A perpetual tenant still carries a real expires_at, ten years out. The
 // reaper skips it on `persistent`, so this is only a second line of defence:
 // if that check ever regresses, the tenant survives rather than being torn

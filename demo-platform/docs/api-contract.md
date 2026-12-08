@@ -10,6 +10,12 @@ The dashboard is a **Next.js** app (server + UI in one deployable) in namespace
   env `DASHBOARD_PASSCODE` (mounted from the `demo-ops-dashboard` Secret). **Rate-limit**:
   max 5 attempts / IP / 15 min, exponential backoff, audit `login_ok`/`login_fail`.
 - `POST /api/auth/logout` → clears cookie.
+- `POST /api/auth/github-oidc` `{ token }` → CD sign-in with a GitHub Actions OIDC token
+  (RS256, issuer `https://token.actions.githubusercontent.com`, `aud` = `CD_OIDC_AUDIENCE`,
+  repository and branch listed in `CD_OIDC_TRUST`). Sets a 15-minute session scoped to the one
+  tenant the branch owns: it may only `GET /api/tenants/:id`, `POST /api/tenants/checkout` and
+  `POST /api/tenants/:id/redeploy` for that tenant and branch (no perpetual tenant, TTL ≤ 72h,
+  owner forced to `ci:<owner/repo>`). Every other route returns 403 for it.
 - **Every** other `/api/*` handler calls `requireSession()` first (401 if missing/invalid).
   A Next.js `middleware.ts` also gates all non-login routes.
 
