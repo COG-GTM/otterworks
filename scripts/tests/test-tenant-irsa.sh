@@ -56,6 +56,8 @@ shared_policy() {
 CALLS=""
 EXISTING_ROLES=" "
 DELETING_TABLES=" "
+CREATING_TABLES=" "
+FAIL_WAIT=""
 DENY_POLICY_READ=""
 FAIL_DELETE=""
 FAIL_S3=""
@@ -92,7 +94,8 @@ aws() {
       local t; t="$(arg --table-name "$@")"
       [[ "${EXISTING_TABLES}" == *" ${t} "* ]] || return 254
       if [ "$(arg --query "$@")" = "Table.TableStatus" ]; then
-        if [[ "${DELETING_TABLES}" == *" ${t} "* ]]; then echo DELETING; else echo ACTIVE; fi
+        if [[ "${DELETING_TABLES}" == *" ${t} "* ]]; then echo DELETING
+        elif [[ "${CREATING_TABLES}" == *" ${t} "* ]]; then echo CREATING; else echo ACTIVE; fi
         return 0
       fi
       jq -nc --arg t "${t}" '{Table:{TableName:$t,KeySchema:[{AttributeName:"id",KeyType:"HASH"}],
@@ -100,6 +103,7 @@ aws() {
         GlobalSecondaryIndexes:[{IndexName:"owner-index",KeySchema:[{AttributeName:"owner_id",KeyType:"HASH"}],
           Projection:{ProjectionType:"ALL"},IndexStatus:"ACTIVE",ItemCount:3}],ItemCount:3,TableStatus:"ACTIVE"}}' ;;
     "dynamodb wait")
+      [ -z "${FAIL_WAIT}" ] || return 255
       if [ "$3" = "table-not-exists" ]; then
         t="$(arg --table-name "$@")"
         EXISTING_TABLES="${EXISTING_TABLES/ ${t} / }"; DELETING_TABLES="${DELETING_TABLES/ ${t} / }"
@@ -207,6 +211,19 @@ ensure_tenant_table otterworks-folders-dev otterworks-tenant-dave.otterworks-fol
 check "a table still being deleted is waited out and recreated, not reused" \
   "$(grep -oE '^aws dynamodb (wait table-not-exists|create-table)' <<<"${CALLS}" | tr '\n' ' ')" \
   "aws dynamodb wait table-not-exists aws dynamodb create-table "
+
+CREATING_TABLES=" otterworks-tenant-dave.otterworks-files-dev "
+EXISTING_TABLES+="otterworks-tenant-dave.otterworks-files-dev "
+FAIL_WAIT=1; CALLS=""
+ensure_tenant_table otterworks-files-dev otterworks-tenant-dave.otterworks-files-dev dave >/dev/null 2>&1
+RC=$?
+check "a table still CREATING is waited for, and a failed wait fails provisioning" \
+  "$( [ "${RC}" -ne 0 ] && echo failed) $(grep -cE '^aws dynamodb wait table-exists' <<<"${CALLS}")" "failed 1"
+CALLS=""
+ensure_tenant_table otterworks-files-dev otterworks-tenant-dave.otterworks-files-dev2 dave >/dev/null 2>&1
+RC=$?
+FAIL_WAIT=""; CREATING_TABLES=" "
+check "a new table whose readiness wait fails fails provisioning" "$( [ "${RC}" -ne 0 ] && echo failed)" "failed"
 
 CALLS=""
 ensure_tenant_aws alice otterworks-alice "${OIDC_URL}" file-service
