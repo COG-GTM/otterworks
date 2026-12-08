@@ -38,6 +38,7 @@
 set -euo pipefail
 
 OPS_HOST="${OPS_HOST:-https://ops.otterworks.app}"
+OPS_HOST="${OPS_HOST%/}"
 AWS_REGION="${AWS_REGION:-us-east-1}"
 PASSCODE_SECRET_ID="${PASSCODE_SECRET_ID:-otterworks/dev/dashboard/passcode}"
 DEFAULT_TTL="${DEFAULT_TTL:-8h}"
@@ -83,6 +84,7 @@ login() {
   code="$(PASSCODE="${passcode}" jq -nc '{passcode: env.PASSCODE}' |
             curl -sS -o /dev/null -w '%{http_code}' \
                  -c "${JAR}" -X POST "${OPS_HOST}/api/auth/login" \
+                 -H "origin: ${OPS_HOST}" \
                  -H 'content-type: application/json' --data-binary @-)"
 
   case "${code}" in
@@ -99,12 +101,16 @@ api() {
   local method="$1" path="$2" body="${3:-}"
   local out code
 
+  # The dashboard refuses a mutation without its own Origin and a JSON content
+  # type, even a bodyless one (its CSRF gate, lib/csrf.ts).
   if [ -n "${body}" ]; then
     out="$(printf '%s' "${body}" |
              curl -sS -w '\n%{http_code}' -b "${JAR}" -X "${method}" "${OPS_HOST}${path}" \
+                  -H "origin: ${OPS_HOST}" \
                   -H 'content-type: application/json' --data-binary @-)"
   else
-    out="$(curl -sS -w '\n%{http_code}' -b "${JAR}" -X "${method}" "${OPS_HOST}${path}")"
+    out="$(curl -sS -w '\n%{http_code}' -b "${JAR}" -X "${method}" "${OPS_HOST}${path}" \
+                -H "origin: ${OPS_HOST}" -H 'content-type: application/json')"
   fi
 
   code="$(printf '%s' "${out}" | tail -n1)"

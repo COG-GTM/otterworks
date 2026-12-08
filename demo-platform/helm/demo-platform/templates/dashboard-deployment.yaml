@@ -49,6 +49,9 @@ spec:
               value: {{ .Values.runnerImage | quote }}
             - name: HOST_SUFFIX
               value: {{ .Values.hostSuffix | quote }}
+            # The only origin allowed to send state-changing requests (CSRF gate).
+            - name: DASHBOARD_ORIGIN
+              value: {{ printf "https://%s" (.Values.dashboard.host | default "ops.otterworks.app") | quote }}
             - name: PERPETUAL_TENANT_IDS
               value: {{ .Values.perpetualTenantIds | quote }}
             - name: PERPETUAL_HOST_SUFFIX

@@ -74,6 +74,17 @@ export const env = {
       .filter(Boolean);
     return new Set(list);
   },
+  // Origins (scheme://host[:port]) allowed to send state-changing requests,
+  // comma-separated, e.g. `https://ops.otterworks.app`. Unset falls back to
+  // requiring the Origin's host to equal the request's own Host (lib/csrf.ts).
+  get dashboardOrigins(): Set<string> {
+    return new Set(
+      (process.env.DASHBOARD_ORIGIN ?? "")
+        .split(",")
+        .map((s) => s.trim().toLowerCase().replace(/\/+$/, ""))
+        .filter(Boolean),
+    );
+  },
   get sessionTtlSeconds(): number {
     const raw = process.env.SESSION_TTL_SECONDS;
     const n = raw ? Number(raw) : NaN;
