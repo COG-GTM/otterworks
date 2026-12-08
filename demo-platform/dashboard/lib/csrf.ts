@@ -13,16 +13,19 @@ import { env } from "@/lib/env";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 function originAllowed(origin: string, headers: Headers): boolean {
-  const allowed = env.dashboardOrigins;
-  if (allowed.size > 0) return allowed.has(origin.toLowerCase());
-  // DASHBOARD_ORIGIN unset (local dev): the Origin must name the host the
-  // request was sent to. `null` and malformed origins never parse to a host.
-  let host: string;
+  // Parsing drops a default port (`https://ops.otterworks.app:443`) and
+  // lowercases; `null` and malformed origins never parse.
+  let url: URL;
   try {
-    host = new URL(origin).host.toLowerCase();
+    url = new URL(origin);
   } catch {
     return false;
   }
+  const allowed = env.dashboardOrigins;
+  if (allowed.size > 0) return allowed.has(url.origin);
+  // DASHBOARD_ORIGIN unset (local dev): the Origin must name the host the
+  // request was sent to.
+  const host = url.host;
   const forwarded = headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   return host !== "" && host === (forwarded || headers.get("host") || "").toLowerCase();
 }

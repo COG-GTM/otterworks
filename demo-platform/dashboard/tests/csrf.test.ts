@@ -60,6 +60,11 @@ test("DASHBOARD_ORIGIN accepts a comma-separated list, case- and slash-insensiti
   assert.equal(check("POST", { ...ok, origin: "https://t-main.otterworks.app" }, list)?.status, 403);
 });
 
+test("an explicit default port matches the configured origin", () => {
+  assert.equal(check("POST", { ...ok, origin: "https://ops.otterworks.app:443" }), null);
+  assert.equal(check("POST", { ...ok, origin: "https://OPS.otterworks.app" }), null);
+});
+
 test("unconfigured: Origin must match the request's own Host", () => {
   const local = { ...ok, origin: "http://localhost:3000", host: "localhost:3000" };
   assert.equal(check("POST", local, ""), null);
