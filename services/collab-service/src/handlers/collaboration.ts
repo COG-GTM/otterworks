@@ -114,7 +114,9 @@ export class CollaborationManager {
       });
     };
 
-    socket.on('join-document', (data, ack) => this.handleJoinDocument(socket, data, ack));
+    socket.on('join-document', (data, ack) =>
+      this.handleJoinDocument(socket, data, typeof ack === 'function' ? ack : undefined),
+    );
     socket.on('leave-document', (data) => this.handleLeaveDocument(socket, data));
     onDocumentEvent('document-update', (data: { documentId: string; update: unknown }) =>
       this.handleDocumentUpdate(socket, data),
