@@ -138,3 +138,12 @@ async def test_export_endpoint_404s_for_traversal(client, monkeypatch, tmp_path,
     )
     assert control.status_code == 200
     assert control.text == "control\n"
+
+
+@pytest.mark.asyncio
+async def test_export_endpoint_rejects_overlong_name(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(tmp_path))
+
+    resp = await client.get("/api/v1/documents/exports", params={"name": "a/" * 4000})
+
+    assert resp.status_code == 422
