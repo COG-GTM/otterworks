@@ -166,3 +166,40 @@ func TestProxyStripsSpoofedRolesAndTenantHeaders(t *testing.T) {
 	assert.False(t, rolesPresent, "client-supplied X-User-Roles must not reach the backend")
 	assert.False(t, tenantPresent, "client-supplied X-Tenant-ID must not reach the backend")
 }
+
+func TestProxyIdentityHeadersSurviveConnectionHeaderStripping(t *testing.T) {
+	var gotUserID, gotRoles, gotTenant, gotForwardedFor string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUserID = r.Header.Get("X-User-ID")
+		gotRoles = r.Header.Get("X-User-Roles")
+		gotTenant = r.Header.Get("X-Tenant-ID")
+		gotForwardedFor = r.Header.Get("X-Forwarded-For")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	handler := newTestRouter(t, backend.URL)
+
+	claims := middleware.JWTClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+			Subject:   "user-123",
+		},
+		Roles:    []string{"USER"},
+		TenantID: "otterworks-acme",
+	}
+	tokenStr, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(routerTestSecret))
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/files/list", nil)
+	req.Header.Set("Authorization", "Bearer "+tokenStr)
+	req.Header.Set("Connection", "X-User-ID, X-User-Roles, X-Tenant-ID")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "user-123", gotUserID)
+	assert.Equal(t, "USER", gotRoles)
+	assert.Equal(t, "otterworks-acme", gotTenant)
+	assert.NotEmpty(t, gotForwardedFor)
+}
