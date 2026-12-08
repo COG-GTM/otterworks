@@ -69,7 +69,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // compresses, so refuse those tokens up front instead of decompressing untrusted input.
                 String encodedHeader = token.substring(0, Math.max(token.indexOf('.'), 0));
                 JsonNode jwtHeader = HEADER_READER.readTree(Base64.getUrlDecoder().decode(encodedHeader));
-                if (jwtHeader != null && jwtHeader.has("zip")) {
+                if (jwtHeader != null && (jwtHeader.has("zip") || jwtHeader.has("calg"))) {
                     throw new IllegalArgumentException("compressed tokens are not accepted");
                 }
                 Claims claims = parser.parseClaimsJws(token).getBody();
