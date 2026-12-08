@@ -82,7 +82,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             new UsernamePasswordAuthenticationToken(userId, null, authorities));
                 }
             } catch (JwtException | IllegalArgumentException | IOException e) {
-                logger.debug("Rejected report-service token: {}", e.getMessage());
+                logger.debug("Rejected report-service token: {}", e.getClass().getSimpleName());
             }
         }
         chain.doFilter(request, response);
