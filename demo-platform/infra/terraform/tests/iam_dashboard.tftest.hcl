@@ -165,6 +165,18 @@ run "trust_edits_are_limited_to_the_per_service_irsa_roles" {
     )))
     error_message = "tenant_irsa_services must match the service_accounts of module \"irsa\" in infrastructure/terraform/main.tf."
   }
+
+  # ...and the ARNs above only name those roles while the module keeps naming
+  # them otterworks-<svc>-<env> with the default "/" path.
+  assert {
+    condition = strcontains(
+      file("${path.module}/../../../infrastructure/terraform/modules/irsa/main.tf"),
+      "name               = \"$${var.project}-$${each.key}-$${var.environment}\""
+      ) && !can(regex("(?m)^\\s*path\\s*=",
+        file("${path.module}/../../../infrastructure/terraform/modules/irsa/main.tf")
+    ))
+    error_message = "The irsa module's role name or path changed; update local.tenant_irsa_role_arns to the ARNs it now creates."
+  }
 }
 
 run "platform_role_names_are_rejected" {
