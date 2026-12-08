@@ -223,7 +223,6 @@ async def _do_list_documents(
     size: int,
     db: AsyncSession,
 ) -> DocumentListResponse:
-    await _maybe_inject_latency()
     service = DocumentService(db)
     items, total = await service.list_documents(
         owner_id=owner_id, folder_id=folder_id, page=page, size=size
@@ -248,7 +247,6 @@ async def _do_filter_documents(
     size: int,
     db: AsyncSession,
 ) -> DocumentListResponse:
-    await _maybe_inject_latency()
     repo = DocumentQueryRepository(db)
     filters = {
         "owner_id": str(owner_id),
@@ -305,6 +303,7 @@ async def list_documents(
     db: AsyncSession = Depends(get_db),
 ):
     """List the caller's documents with optional filtering and pagination."""
+    await _maybe_inject_latency()
     effective_owner = _require_user_id(request)
     if _is_filtered(title, content_type, sort, direction):
         return await _do_filter_documents(
@@ -338,6 +337,7 @@ async def list_documents_no_slash(
     db: AsyncSession = Depends(get_db),
 ):
     """List documents (no trailing slash)."""
+    await _maybe_inject_latency()
     effective_owner = _require_user_id(request)
     if _is_filtered(title, content_type, sort, direction):
         return await _do_filter_documents(
