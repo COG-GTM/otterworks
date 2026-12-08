@@ -55,10 +55,11 @@ paths:
         - name: title
           in: query
           required: false
-          description: Case-insensitive substring match on the title (SQL LIKE).
+          description: >-
+            Case-insensitive substring match on the title (SQL LIKE). The api-gateway
+            rejects values longer than 200 characters before proxying.
           schema:
             type: string
-            maxLength: 200
         - name: content_type
           in: query
           required: false
