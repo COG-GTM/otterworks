@@ -3,7 +3,9 @@ import { withSession, json, error } from "@/lib/api";
 import { appendAudit, getTenant } from "@/lib/control";
 import { activeRunnerJob, createRunnerJob } from "@/lib/jobs";
 import { env } from "@/lib/env";
-import { secondsToTtl } from "@/lib/util";
+import { cdRedeployError } from "@/lib/cd";
+import { isCdSession } from "@/lib/session";
+import { branchAllowedForTenant, secondsToTtl } from "@/lib/util";
 import type { RedeployRequest } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -17,7 +19,7 @@ export const dynamic = "force-dynamic";
  * the same expiry the tenant already had. A push must never quietly extend an
  * environment's life, or nothing would ever be reaped while anyone was working.
  */
-export const POST = withSession(async (req: NextRequest, { actor, params }) => {
+export const POST = withSession(async (req: NextRequest, { actor, session, params }) => {
   const id = params?.id;
   if (!id) return error(400, "missing id");
 
@@ -41,6 +43,23 @@ export const POST = withSession(async (req: NextRequest, { actor, params }) => {
       409,
       `tenant '${id}' is deployed from '${tenant.branch ?? "(none)"}', not '${requestedBranch}'`,
     );
+  }
+
+  if (isCdSession(session)) {
+    const refusal = cdRedeployError(session, tenant, imageTag);
+    if (refusal) return error(403, refusal);
+  }
+
+  // Records written before branches were validated may name any ref; do not
+  // redeploy one of those until it is checked out again from its own branch.
+  if (
+    tenant.branch &&
+    !branchAllowedForTenant(tenant.branch, id, {
+      perpetualIds: env.perpetualTenantIds,
+      tenantPrefixes: env.tenantPrefixes,
+    })
+  ) {
+    return error(409, `tenant '${id}' records branch '${tenant.branch}', which does not belong to it; check it in and out again`);
   }
 
   // Not caught: if the cluster cannot be listed we do not know whether a deploy
@@ -85,7 +104,7 @@ export const POST = withSession(async (req: NextRequest, { actor, params }) => {
   });
 
   return json({ ok: true, job: jobName, branch: tenant.branch, imageTag, ttl });
-});
+}, { allowCd: true });
 
 // The tenant's own host, not the current default: the perpetual tenant lives on
 // a different suffix, and a redeploy that changed it would move the URL out

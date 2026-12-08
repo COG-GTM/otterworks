@@ -37,11 +37,25 @@ perpetualHostSuffix: otterworks.app
 # Placeholder — override at deploy: --set runnerImage=<registry>/otterworks/demo-runner:<tag>
 runnerImage: REGISTRY/otterworks/demo-runner:latest
 
-# Optional: HTTPS clone URL of this repo. When set (together with a githubToken
-# in the Secret), runner Jobs fetch the participant branch workshop-<id> for
-# code-level variants. Empty -> runner uses the image's bundled golden tree and
-# variants rely on --image-tag. Not committed with a real value on purpose.
-repoHttpsUrl: ""
+# Runner Jobs only ever execute the tooling baked into runnerImage; they never
+# check out a participant branch (anyone who can push workshop-*/demo-* would
+# otherwise run code with the runner's credentials). Code-level variants ship
+# as images: CD builds them and the deploy picks the tenant's tag.
+
+# GitHub Actions CD signs in with its OIDC token, not the passcode, and gets a
+# session that can only deploy the tenant its branch owns. `trust` lists the
+# repositories (and branch patterns, `*` wildcard) whose runs may sign in, plus
+# the TENANT_PREFIX each one's CD uses; keep it in step with
+# github_actions_trusted_repos in infra/terraform/variables.tf.
+cdOidc:
+  audience: otterworks-demo-ops
+  trust:
+    Cognition-Partner-Workshops/otterworks:
+      branches: ["main", "workshop-*", "demo-*"]
+      tenantPrefix: ""
+    COG-GTM/otterworks:
+      branches: ["workshop-*", "demo-*"]
+      tenantPrefix: ""
 
 serviceAccount:
   name: demo-ops-dashboard
@@ -109,6 +123,3 @@ secret:
   dbPassword: ""
   jwtSecret: ""
   secretKeyBase: ""
-  # Optional: token used by runner Jobs to fetch participant branches (needs
-  # repoHttpsUrl set). Scope to repo read-only. Omit to use the bundled tree.
-  githubToken: ""

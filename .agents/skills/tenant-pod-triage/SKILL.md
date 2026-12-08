@@ -67,8 +67,8 @@ and reuses the same cached tag.
 
 ## 3. The runner deploys its bundled tree, not your branch
 
-The dashboard runner Job cannot check out tenant branches (`GITHUB_TOKEN` /
-`REPO_HTTPS_URL` unset — its log says so explicitly and silently falls back). Therefore:
+The dashboard runner Job never checks out tenant branches: it always runs the tooling
+baked into the runner image, and uses the branch only to pick the tenant's image tags. Therefore:
 
 - **Helm chart / values / probe / resource changes on a demo branch never reach the
   tenant.** Only changes baked into a service's Docker image ship.
