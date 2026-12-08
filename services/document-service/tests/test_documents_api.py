@@ -281,3 +281,73 @@ async def test_create_document_no_auth_returns_401(client: AsyncClient):
         auth=None,  # opt out of the client fixture's default bearer token
     )
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/api/v1/documents/", "/api/v1/documents"])
+async def test_list_documents_scoped_to_caller(
+    client: AsyncClient, owner_id: uuid.UUID, path: str
+):
+    other_owner = uuid.uuid4()
+    for title, owner in (("Mine A", owner_id), ("Mine B", owner_id), ("Theirs", other_owner)):
+        resp = await client.post(
+            "/api/v1/documents/",
+            json={"title": title, "content": "", "owner_id": str(owner)},
+            auth=None,
+        )
+        assert resp.status_code == 201
+
+    implicit = await client.get(path)
+    explicit = await client.get(path, params={"owner_id": str(owner_id)})
+    assert implicit.status_code == explicit.status_code == 200
+    assert implicit.json() == explicit.json()
+    assert sorted(item["title"] for item in implicit.json()["items"]) == ["Mine A", "Mine B"]
+
+    foreign_params = (
+        {"owner_id": str(other_owner)},
+        {"owner_id": str(other_owner), "title": "Theirs"},
+    )
+    for params in foreign_params:
+        foreign = await client.get(path, params=params)
+        assert foreign.status_code == 403
+        assert foreign.json() == {"detail": "Cannot list another user's documents"}
+
+
+@pytest.mark.asyncio
+async def test_foreign_folder_id_does_not_leak_documents(
+    client: AsyncClient, owner_id: uuid.UUID
+):
+    other_owner, folder = uuid.uuid4(), uuid.uuid4()
+    resp = await client.post(
+        "/api/v1/documents/",
+        json={
+            "title": "Theirs",
+            "content": "",
+            "owner_id": str(other_owner),
+            "folder_id": str(folder),
+        },
+        auth=None,
+    )
+    assert resp.status_code == 201
+
+    for params in ({"folder_id": str(folder)}, {"folder_id": str(folder), "title": "Theirs"}):
+        listed = await client.get("/api/v1/documents/", params=params)
+        assert listed.status_code == 200
+        assert listed.json()["items"] == []
+
+
+def test_access_log_filter_strips_query_string():
+    import logging
+
+    from app.main import StripQueryFromAccessLog
+
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, __file__, 0, '%s - "%s %s HTTP/%s" %d',
+        ("10.0.0.1:5000", "GET", "/api/v1/documents?title=Confidential%20Plan", "1.1", 200),
+        None,
+    )
+    assert StripQueryFromAccessLog().filter(record) is True
+    assert record.getMessage() == '10.0.0.1:5000 - "GET /api/v1/documents HTTP/1.1" 200'
+    assert any(
+        isinstance(f, StripQueryFromAccessLog) for f in logging.getLogger("uvicorn.access").filters
+    )

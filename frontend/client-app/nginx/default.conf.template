@@ -3,8 +3,17 @@ map $http_upgrade $connection_upgrade {
     ''      close;
 }
 
+# Access log without the query string, so search terms sent to /api/v1/ are not logged.
+# The path comes from $request_uri so SPA routes are logged as requested, not as the index.html fallback.
+map $request_uri $request_path {
+    "~^(?<request_path_only>[^?]*)" $request_path_only;
+}
+log_format no_query '$remote_addr - $remote_user [$time_local] "$request_method $request_path $server_protocol" '
+                    '$status $body_bytes_sent "$http_user_agent"';
+
 server {
     listen 3000;
+    access_log /var/log/nginx/access.log no_query;
     server_name _;
 
     root /usr/share/nginx/html;

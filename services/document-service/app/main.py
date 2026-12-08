@@ -1,5 +1,6 @@
 """OtterWorks Document Service - FastAPI application."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -12,6 +13,19 @@ from app.config import settings
 from app.db.session import engine, init_db
 
 logger = structlog.get_logger()
+
+
+class StripQueryFromAccessLog(logging.Filter):
+    """Drop the query string from Uvicorn access-log lines so search terms are not logged."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            record.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(StripQueryFromAccessLog())
 
 structlog.configure(
     processors=[

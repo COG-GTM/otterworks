@@ -345,9 +345,13 @@ export const filesApi = {
 
 // ── Documents ─────────────────────────────────────────────────
 export const documentsApi = {
-  list: async (page = 1, pageSize = 50): Promise<PaginatedResponse<Document>> => {
+  list: async (
+    page = 1,
+    pageSize = 50,
+    title?: string
+  ): Promise<PaginatedResponse<Document>> => {
     const { data } = await apiClient.get<PaginatedResponse<Document>>("/documents", {
-      params: { page, pageSize },
+      params: title ? { page, pageSize, title } : { page, pageSize },
     });
     return data;
   },
