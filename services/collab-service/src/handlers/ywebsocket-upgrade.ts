@@ -36,6 +36,10 @@ export function createYWebsocketUpgradeHandler(deps: YWebsocketUpgradeDeps) {
       return;
     }
 
+    // Node drops its own socket error handling for upgrades; cover the await below.
+    const onSocketError = () => socket.destroy();
+    socket.on('error', onSocketError);
+
     const url = new URL(request.url || '', `http://${request.headers.host}`);
     const token =
       url.searchParams.get('token') ||
@@ -71,6 +75,7 @@ export function createYWebsocketUpgradeHandler(deps: YWebsocketUpgradeDeps) {
       return;
     }
 
+    socket.off('error', onSocketError);
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit('connection', ws, request);
     });

@@ -90,6 +90,8 @@ const io = new SocketIOServer(httpServer, {
   },
   pingInterval: 25000,
   pingTimeout: 20000,
+  // y-websocket upgrades are authorized asynchronously by our own upgrade listener.
+  destroyUpgrade: false,
 });
 
 // JWT auth middleware for WebSocket
