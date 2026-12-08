@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
@@ -36,7 +37,7 @@ func Logger(logger zerolog.Logger) func(http.Handler) http.Handler {
 				Str("request_id", requestID).
 				Str("method", r.Method).
 				Str("path", r.URL.Path).
-				Str("query", r.URL.RawQuery).
+				Str("query", redactQuery(r.URL.RawQuery)).
 				Int("status", status).
 				Int("bytes", ww.BytesWritten()).
 				Dur("latency_ms", duration).
@@ -46,6 +47,25 @@ func Logger(logger zerolog.Logger) func(http.Handler) http.Handler {
 				Msg("request completed")
 		})
 	}
+}
+
+// redactQuery keeps query parameter names but drops their values, so search
+// terms and other user input never reach the access log.
+func redactQuery(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return "REDACTED"
+	}
+	redacted := url.Values{}
+	for key, vals := range values {
+		for range vals {
+			redacted.Add(key, "REDACTED")
+		}
+	}
+	return redacted.Encode()
 }
 
 // SetLogLevel configures the global zerolog level.

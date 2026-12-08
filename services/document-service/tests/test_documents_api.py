@@ -335,3 +335,19 @@ async def test_foreign_folder_id_does_not_leak_documents(
         assert listed.status_code == 200
         assert listed.json()["items"] == []
 
+
+def test_access_log_filter_strips_query_string():
+    import logging
+
+    from app.main import StripQueryFromAccessLog
+
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, __file__, 0, '%s - "%s %s HTTP/%s" %d',
+        ("10.0.0.1:5000", "GET", "/api/v1/documents?title=Confidential%20Plan", "1.1", 200),
+        None,
+    )
+    assert StripQueryFromAccessLog().filter(record) is True
+    assert record.getMessage() == '10.0.0.1:5000 - "GET /api/v1/documents HTTP/1.1" 200'
+    assert any(
+        isinstance(f, StripQueryFromAccessLog) for f in logging.getLogger("uvicorn.access").filters
+    )
