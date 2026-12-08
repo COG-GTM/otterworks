@@ -149,7 +149,7 @@ module Api
           configured = ENV.fetch('ALERT_RUNBOOK_HOSTS', nil).to_s.split(',').map { |h| h.strip.downcase }.reject(&:empty?)
           hosts = configured.presence || DEFAULT_RUNBOOK_HOSTS
           hosts.include?(uri.host.to_s.downcase) ? uri.to_s : nil
-        rescue URI::InvalidURIError
+        rescue URI::Error
           nil
         end
 
