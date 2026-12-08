@@ -127,3 +127,101 @@ def test_file_validation_and_route_gaps(api_client):
         json={"name": "route probe", "owner_id": owner.id},
     )
     api_client.assert_gateway_route_available(folder_route_response, "/api/v1/folders")
+
+
+def test_file_and_folder_endpoints_enforce_caller_ownership(api_client):
+    owner = api_client.register_user("file-authz-owner")
+    attacker = api_client.register_user("file-authz-attacker")
+    viewer = api_client.register_user("file-authz-viewer")
+
+    folder_response = api_client.client.post(
+        "/api/v1/folders",
+        headers=owner.auth_headers,
+        json={"name": f"Private Folder {api_client.run_id}"},
+    )
+    assert folder_response.status_code == 201, folder_response.text
+    folder = folder_response.json()
+    api_client.created_folders.append(folder["id"])
+    assert folder["owner_id"] == owner.id
+
+    upload_response = api_client.client.post(
+        "/api/v1/files/upload",
+        headers=owner.auth_headers,
+        files={"file": ("private.txt", b"owner only", "text/plain")},
+    )
+    assert upload_response.status_code == 201, upload_response.text
+    file_id = upload_response.json()["file"]["id"]
+    api_client.created_files.append(file_id)
+
+    file_url = f"/api/v1/files/{file_id}"
+    folder_url = f"/api/v1/folders/{folder['id']}"
+    attacker_requests = [
+        ("GET", file_url, None),
+        ("GET", f"{file_url}/download", None),
+        ("GET", f"{file_url}/versions", None),
+        ("PATCH", f"{file_url}/rename", {"name": "pwned.txt"}),
+        ("PUT", f"{file_url}/move", {"folder_id": None}),
+        ("POST", f"{file_url}/trash", None),
+        ("POST", f"{file_url}/restore", None),
+        (
+            "POST",
+            f"{file_url}/share",
+            {"shared_with": attacker.id, "permission": "editor", "shared_by": owner.id},
+        ),
+        ("DELETE", f"{file_url}/share/{viewer.id}", None),
+        ("DELETE", file_url, None),
+        ("GET", folder_url, None),
+        ("PUT", folder_url, {"name": "pwned"}),
+        ("DELETE", folder_url, None),
+        ("POST", "/api/v1/folders", {"name": "inside victim", "parent_id": folder["id"]}),
+    ]
+    for method, url, body in attacker_requests:
+        response = api_client.client.request(method, url, headers=attacker.auth_headers, json=body)
+        assert response.status_code == 404, f"{method} {url}: {response.status_code} {response.text}"
+
+    shared_list = api_client.client.get("/api/v1/files/shared", headers=attacker.auth_headers)
+    assert shared_list.status_code == 200, shared_list.text
+    assert all(item["id"] != file_id for item in shared_list.json()["files"])
+
+    spoofed_folder = api_client.client.post(
+        "/api/v1/folders",
+        headers=attacker.auth_headers,
+        json={"name": f"Spoofed {api_client.run_id}", "owner_id": owner.id},
+    )
+    assert spoofed_folder.status_code == 201, spoofed_folder.text
+    assert spoofed_folder.json()["owner_id"] == attacker.id
+    api_client.client.delete(
+        f"/api/v1/folders/{spoofed_folder.json()['id']}", headers=attacker.auth_headers
+    )
+
+    share_response = api_client.client.post(
+        f"{file_url}/share",
+        headers=owner.auth_headers,
+        json={"shared_with": viewer.id, "permission": "viewer", "shared_by": attacker.id},
+    )
+    assert share_response.status_code == 201, share_response.text
+    assert share_response.json()["share"]["shared_by"] == owner.id
+
+    assert api_client.client.get(file_url, headers=viewer.auth_headers).status_code == 200
+    viewer_download = api_client.client.get(f"{file_url}/download", headers=viewer.auth_headers)
+    assert viewer_download.status_code == 200, viewer_download.text
+    viewer_rename = api_client.client.patch(
+        f"{file_url}/rename", headers=viewer.auth_headers, json={"name": "viewer.txt"}
+    )
+    assert viewer_rename.status_code == 403, viewer_rename.text
+    viewer_delete = api_client.client.delete(file_url, headers=viewer.auth_headers)
+    assert viewer_delete.status_code == 403, viewer_delete.text
+
+    owner_get = api_client.client.get(file_url, headers=owner.auth_headers)
+    assert owner_get.status_code == 200, owner_get.text
+    assert owner_get.json()["name"] == "private.txt"
+    assert owner_get.json()["is_trashed"] is False
+
+    leave_share = api_client.client.delete(f"{file_url}/share/{viewer.id}", headers=viewer.auth_headers)
+    assert leave_share.status_code == 204, leave_share.text
+    assert api_client.client.get(file_url, headers=viewer.auth_headers).status_code == 404
+
+    assert api_client.client.delete(file_url, headers=owner.auth_headers).status_code == 204
+    api_client.created_files.remove(file_id)
+    assert api_client.client.delete(folder_url, headers=owner.auth_headers).status_code == 204
+    api_client.created_folders.remove(folder["id"])

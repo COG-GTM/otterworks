@@ -20,8 +20,8 @@ use crate::models::{
     ActivityItem, ActivityQuery, ActivityResponse, CreateFolderRequest, DownloadResponse,
     FileDetailResponse, FileMetadata, FileShare, FileVersion, Folder, HealthResponse,
     ListFilesQuery, ListFilesResponse, ListFoldersQuery, ListFoldersResponse, ListVersionsResponse,
-    MoveFileRequest, RenameFileRequest, ShareFileRequest, ShareFileResponse, UpdateFolderRequest,
-    UploadResponse,
+    MoveFileRequest, RenameFileRequest, ShareFileRequest, ShareFileResponse, SharePermission,
+    UpdateFolderRequest, UploadResponse,
 };
 use crate::storage::S3Client;
 
@@ -39,6 +39,82 @@ pub async fn metrics() -> HttpResponse {
     HttpResponse::Ok()
         .content_type("text/plain; charset=utf-8")
         .body(middleware::render_metrics())
+}
+
+// -- Authorization --
+
+/// The caller's user id, set by the api-gateway from the validated JWT.
+fn caller_id(req: &HttpRequest) -> Result<Uuid, ServiceError> {
+    req.headers()
+        .get("X-User-ID")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<Uuid>().ok())
+        .ok_or_else(|| ServiceError::Unauthorized("missing caller identity".into()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum FileAccess {
+    Read,
+    Edit,
+    Owner,
+}
+
+/// Owners may do anything; a share grants read (viewer) or read + edit
+/// (editor). Callers with no relationship to the file get a 404 so file ids
+/// cannot be probed for existence.
+fn check_file_access(
+    file: &FileMetadata,
+    caller: &Uuid,
+    share: Option<&FileShare>,
+    access: FileAccess,
+) -> Result<(), ServiceError> {
+    if file.owner_id == *caller {
+        return Ok(());
+    }
+    let Some(share) = share.filter(|s| s.file_id == file.id && s.shared_with == *caller) else {
+        return Err(ServiceError::FileNotFound(file.id.to_string()));
+    };
+    let allowed = match access {
+        FileAccess::Read => true,
+        FileAccess::Edit => share.permission == SharePermission::Editor,
+        FileAccess::Owner => false,
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(ServiceError::Forbidden(
+            "insufficient permission on file".into(),
+        ))
+    }
+}
+
+async fn authorize_file(
+    meta: &MetadataClient,
+    file_id: &Uuid,
+    caller: &Uuid,
+    access: FileAccess,
+) -> Result<FileMetadata, ServiceError> {
+    let file = meta.get_file(file_id).await?;
+    let share = if file.owner_id == *caller {
+        None
+    } else {
+        meta.find_existing_share(file_id, caller).await?
+    };
+    check_file_access(&file, caller, share.as_ref(), access)?;
+    Ok(file)
+}
+
+/// Folders are private to their owner; anyone else gets a 404.
+async fn authorize_folder(
+    meta: &MetadataClient,
+    folder_id: &Uuid,
+    caller: &Uuid,
+) -> Result<Folder, ServiceError> {
+    let folder = meta.get_folder(folder_id).await?;
+    if folder.owner_id != *caller {
+        return Err(ServiceError::FolderNotFound(folder_id.to_string()));
+    }
+    Ok(folder)
 }
 
 // -- File Handlers --
@@ -228,14 +304,16 @@ pub async fn upload_file(
 }
 
 pub async fn get_file_metadata(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     path: web::Path<String>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let file_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
-    let file = meta.get_file(&file_id).await?;
+    let file = authorize_file(&meta, &file_id, &caller, FileAccess::Read).await?;
     let shares = meta.list_shares(&file_id).await.unwrap_or_default();
     Ok(HttpResponse::Ok().json(FileDetailResponse {
         file,
@@ -372,17 +450,19 @@ pub async fn list_trashed(
     }))
 }
 pub async fn delete_file(
+    req: HttpRequest,
     s3: web::Data<S3Client>,
     meta: web::Data<MetadataClient>,
     events: web::Data<EventPublisher>,
     path: web::Path<String>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let file_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
 
-    let file = meta.get_file(&file_id).await?;
+    let file = authorize_file(&meta, &file_id, &caller, FileAccess::Owner).await?;
     meta.delete_file(&file_id).await?;
     s3.delete_object(&file.s3_key).await?;
 
@@ -393,16 +473,18 @@ pub async fn delete_file(
 }
 
 pub async fn download_file(
+    req: HttpRequest,
     s3: web::Data<S3Client>,
     meta: web::Data<MetadataClient>,
     path: web::Path<String>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let file_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
 
-    let file = meta.get_file(&file_id).await?;
+    let file = authorize_file(&meta, &file_id, &caller, FileAccess::Read).await?;
     let url = s3.presigned_download_url(&file.s3_key, 3600).await?;
 
     Ok(HttpResponse::Ok().json(DownloadResponse {
@@ -412,16 +494,22 @@ pub async fn download_file(
 }
 
 pub async fn move_file(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     events: web::Data<EventPublisher>,
     path: web::Path<String>,
     body: web::Json<MoveFileRequest>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let file_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
 
+    authorize_file(&meta, &file_id, &caller, FileAccess::Owner).await?;
+    if let Some(folder_id) = body.folder_id {
+        authorize_folder(&meta, &folder_id, &caller).await?;
+    }
     let file = meta.move_file(&file_id, body.folder_id).await?;
 
     let _ = events
@@ -433,11 +521,13 @@ pub async fn move_file(
 }
 
 pub async fn rename_file(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     events: web::Data<EventPublisher>,
     path: web::Path<String>,
     body: web::Json<RenameFileRequest>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let file_id: Uuid = path
         .into_inner()
         .parse()
@@ -448,6 +538,7 @@ pub async fn rename_file(
         return Err(ServiceError::BadRequest("name cannot be empty".into()));
     }
 
+    authorize_file(&meta, &file_id, &caller, FileAccess::Edit).await?;
     let file = meta.rename_file(&file_id, name).await?;
 
     let _ = events
@@ -466,28 +557,34 @@ pub async fn rename_file(
 }
 
 pub async fn list_versions(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     path: web::Path<String>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let file_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
 
+    authorize_file(&meta, &file_id, &caller, FileAccess::Read).await?;
     let versions = meta.list_versions(&file_id).await?;
     Ok(HttpResponse::Ok().json(ListVersionsResponse { versions }))
 }
 
 pub async fn trash_file(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     events: web::Data<EventPublisher>,
     path: web::Path<String>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let file_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
 
+    authorize_file(&meta, &file_id, &caller, FileAccess::Owner).await?;
     let file = meta.trash_file(&file_id).await?;
 
     let _ = events.file_trashed(&file_id, &file.owner_id).await;
@@ -497,15 +594,18 @@ pub async fn trash_file(
 }
 
 pub async fn restore_file(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     events: web::Data<EventPublisher>,
     path: web::Path<String>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let file_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
 
+    authorize_file(&meta, &file_id, &caller, FileAccess::Owner).await?;
     let file = meta.restore_file(&file_id).await?;
 
     let _ = events
@@ -546,8 +646,8 @@ pub async fn share_file(
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid file id: {e}")))?;
 
-    // Ensure file exists
-    let file = meta.get_file(&file_id).await?;
+    let caller = caller_id(&req)?;
+    let file = authorize_file(&meta, &file_id, &caller, FileAccess::Owner).await?;
 
     // Recipient is either a resolved user id, or an email the client could
     // not resolve to an OtterWorks account. Unresolved emails are rejected
@@ -584,7 +684,7 @@ pub async fn share_file(
             file_id,
             shared_with,
             permission: body.permission.clone(),
-            shared_by: body.shared_by,
+            shared_by: caller,
             created_at: Utc::now(),
         };
         (share, false, false)
@@ -596,7 +696,7 @@ pub async fn share_file(
                 file_id,
                 shared_with,
                 permission: body.permission.clone(),
-                shared_by: body.shared_by,
+                shared_by: caller,
                 created_at: existing.created_at,
             };
             meta.put_share(&updated).await?;
@@ -612,7 +712,7 @@ pub async fn share_file(
             file_id,
             shared_with,
             permission: body.permission.clone(),
-            shared_by: body.shared_by,
+            shared_by: caller,
             created_at: Utc::now(),
         };
         meta.put_share(&share).await?;
@@ -657,9 +757,11 @@ pub async fn share_file(
 }
 
 pub async fn remove_share(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     path: web::Path<(String, String)>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let (file_id_str, user_id_str) = path.into_inner();
     let file_id: Uuid = file_id_str
         .parse()
@@ -668,8 +770,12 @@ pub async fn remove_share(
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid user id: {e}")))?;
 
-    // Ensure file exists
-    let _file = meta.get_file(&file_id).await?;
+    // Owners may remove any share; a recipient may only remove their own.
+    if user_id == caller {
+        meta.get_file(&file_id).await?;
+    } else {
+        authorize_file(&meta, &file_id, &caller, FileAccess::Owner).await?;
+    }
 
     // Find the existing share
     let share = meta
@@ -696,15 +802,20 @@ pub async fn list_folders(
 }
 
 pub async fn create_folder(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     body: web::Json<CreateFolderRequest>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
+    if let Some(parent_id) = body.parent_id {
+        authorize_folder(&meta, &parent_id, &caller).await?;
+    }
     let now = Utc::now();
     let folder = Folder {
         id: Uuid::new_v4(),
         name: body.name.clone(),
         parent_id: body.parent_id,
-        owner_id: body.owner_id,
+        owner_id: caller,
         created_at: now,
         updated_at: now,
     };
@@ -715,28 +826,36 @@ pub async fn create_folder(
 }
 
 pub async fn get_folder(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     path: web::Path<String>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let folder_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid folder id: {e}")))?;
 
-    let folder = meta.get_folder(&folder_id).await?;
+    let folder = authorize_folder(&meta, &folder_id, &caller).await?;
     Ok(HttpResponse::Ok().json(folder))
 }
 
 pub async fn update_folder(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     path: web::Path<String>,
     body: web::Json<UpdateFolderRequest>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let folder_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid folder id: {e}")))?;
 
+    authorize_folder(&meta, &folder_id, &caller).await?;
+    if let Some(parent_id) = body.parent_id {
+        authorize_folder(&meta, &parent_id, &caller).await?;
+    }
     let folder = meta
         .update_folder(&folder_id, body.name.clone(), body.parent_id)
         .await?;
@@ -744,14 +863,17 @@ pub async fn update_folder(
 }
 
 pub async fn delete_folder(
+    req: HttpRequest,
     meta: web::Data<MetadataClient>,
     path: web::Path<String>,
 ) -> Result<HttpResponse, ServiceError> {
+    let caller = caller_id(&req)?;
     let folder_id: Uuid = path
         .into_inner()
         .parse()
         .map_err(|e| ServiceError::BadRequest(format!("invalid folder id: {e}")))?;
 
+    authorize_folder(&meta, &folder_id, &caller).await?;
     meta.delete_folder(&folder_id).await?;
     tracing::info!(folder_id = %folder_id, "Folder deleted");
     Ok(HttpResponse::NoContent().finish())
@@ -838,5 +960,177 @@ mod tests {
     async fn test_metrics_endpoint() {
         let resp = metrics().await;
         assert_eq!(resp.status(), actix_web::http::StatusCode::OK);
+    }
+
+    fn file_owned_by(owner_id: Uuid) -> FileMetadata {
+        let now = Utc::now();
+        FileMetadata {
+            id: Uuid::new_v4(),
+            name: "report.txt".into(),
+            mime_type: "text/plain".into(),
+            size_bytes: 1,
+            s3_key: format!("files/{owner_id}/x"),
+            folder_id: None,
+            owner_id,
+            version: 1,
+            is_trashed: false,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn share_of(file: &FileMetadata, with: Uuid, permission: SharePermission) -> FileShare {
+        FileShare {
+            id: Uuid::new_v4(),
+            file_id: file.id,
+            shared_with: with,
+            permission,
+            shared_by: file.owner_id,
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn owner_has_every_access() {
+        let owner = Uuid::new_v4();
+        let file = file_owned_by(owner);
+        for access in [FileAccess::Read, FileAccess::Edit, FileAccess::Owner] {
+            assert!(check_file_access(&file, &owner, None, access).is_ok());
+        }
+    }
+
+    #[test]
+    fn stranger_gets_not_found_for_every_access() {
+        let file = file_owned_by(Uuid::new_v4());
+        let stranger = Uuid::new_v4();
+        for access in [FileAccess::Read, FileAccess::Edit, FileAccess::Owner] {
+            assert!(matches!(
+                check_file_access(&file, &stranger, None, access),
+                Err(ServiceError::FileNotFound(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn share_for_another_user_or_file_grants_nothing() {
+        let file = file_owned_by(Uuid::new_v4());
+        let caller = Uuid::new_v4();
+        let someone_elses = share_of(&file, Uuid::new_v4(), SharePermission::Editor);
+        let other_file = share_of(
+            &file_owned_by(file.owner_id),
+            caller,
+            SharePermission::Editor,
+        );
+        for share in [&someone_elses, &other_file] {
+            assert!(matches!(
+                check_file_access(&file, &caller, Some(share), FileAccess::Read),
+                Err(ServiceError::FileNotFound(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn viewer_can_only_read_and_editor_cannot_act_as_owner() {
+        let file = file_owned_by(Uuid::new_v4());
+        let user = Uuid::new_v4();
+        let viewer = share_of(&file, user, SharePermission::Viewer);
+        let editor = share_of(&file, user, SharePermission::Editor);
+
+        assert!(check_file_access(&file, &user, Some(&viewer), FileAccess::Read).is_ok());
+        assert!(matches!(
+            check_file_access(&file, &user, Some(&viewer), FileAccess::Edit),
+            Err(ServiceError::Forbidden(_))
+        ));
+        assert!(check_file_access(&file, &user, Some(&editor), FileAccess::Edit).is_ok());
+        for share in [&viewer, &editor] {
+            assert!(matches!(
+                check_file_access(&file, &user, Some(share), FileAccess::Owner),
+                Err(ServiceError::Forbidden(_))
+            ));
+        }
+    }
+
+    /// Every object endpoint must resolve the caller before touching any
+    /// file or folder. The AWS endpoint here is unreachable, so a handler
+    /// that skips the identity check fails with a storage error instead.
+    #[actix_rt::test]
+    async fn object_endpoints_reject_requests_without_caller_identity() {
+        use actix_web::{http::StatusCode, test, App};
+
+        let mut config = AppConfig::from_env();
+        config.aws.endpoint_url = Some("http://127.0.0.1:1".into());
+        let s3 = S3Client::new(&config.aws).await;
+        let meta = MetadataClient::new(&config.aws).await;
+        let events = EventPublisher::new(&config.sns, &config.aws).await;
+
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(config))
+                .app_data(web::Data::new(s3))
+                .app_data(web::Data::new(meta))
+                .app_data(web::Data::new(events))
+                .service(
+                    web::scope("/api/v1/files")
+                        .route("/{file_id}", web::get().to(get_file_metadata))
+                        .route("/{file_id}", web::delete().to(delete_file))
+                        .route("/{file_id}/download", web::get().to(download_file))
+                        .route("/{file_id}/move", web::put().to(move_file))
+                        .route("/{file_id}/rename", web::patch().to(rename_file))
+                        .route("/{file_id}/versions", web::get().to(list_versions))
+                        .route("/{file_id}/trash", web::post().to(trash_file))
+                        .route("/{file_id}/restore", web::post().to(restore_file))
+                        .route("/{file_id}/share", web::post().to(share_file))
+                        .route("/{file_id}/share/{user_id}", web::delete().to(remove_share)),
+                )
+                .service(
+                    web::scope("/api/v1/folders")
+                        .route("", web::post().to(create_folder))
+                        .route("/{folder_id}", web::get().to(get_folder))
+                        .route("/{folder_id}", web::put().to(update_folder))
+                        .route("/{folder_id}", web::delete().to(delete_folder)),
+                ),
+        )
+        .await;
+
+        let id = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let files = format!("/api/v1/files/{id}");
+        let folders = format!("/api/v1/folders/{id}");
+        let share_body = serde_json::json!({
+            "shared_with": other, "permission": "viewer", "shared_by": other
+        });
+        let requests = vec![
+            test::TestRequest::get().uri(&files),
+            test::TestRequest::delete().uri(&files),
+            test::TestRequest::get().uri(&format!("{files}/download")),
+            test::TestRequest::put()
+                .uri(&format!("{files}/move"))
+                .set_json(serde_json::json!({ "folder_id": null })),
+            test::TestRequest::patch()
+                .uri(&format!("{files}/rename"))
+                .set_json(serde_json::json!({ "name": "x" })),
+            test::TestRequest::get().uri(&format!("{files}/versions")),
+            test::TestRequest::post().uri(&format!("{files}/trash")),
+            test::TestRequest::post().uri(&format!("{files}/restore")),
+            test::TestRequest::post()
+                .uri(&format!("{files}/share"))
+                .set_json(share_body),
+            test::TestRequest::delete().uri(&format!("{files}/share/{other}")),
+            test::TestRequest::post()
+                .uri("/api/v1/folders")
+                .set_json(serde_json::json!({ "name": "x", "owner_id": other })),
+            test::TestRequest::get().uri(&folders),
+            test::TestRequest::put()
+                .uri(&folders)
+                .set_json(serde_json::json!({ "name": "x" })),
+            test::TestRequest::delete().uri(&folders),
+        ];
+
+        for request in requests {
+            let req = request.to_request();
+            let label = format!("{} {}", req.method(), req.path());
+            let resp = test::call_service(&app, req).await;
+            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{label}");
+        }
     }
 }
