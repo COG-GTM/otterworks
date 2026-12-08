@@ -83,6 +83,13 @@ sanitize_id() {
     cut -c1-40 | sed 's/-*$//'
 }
 tenant_namespace() { printf 'otterworks-%s' "$(sanitize_id "$1")"; }
+# Ids like `system` map onto a platform namespace (master DB Jobs/Secrets, the
+# reaper, the pooler); deploying or tearing down such a "tenant" would hit those.
+reject_platform_namespace() {
+  case " ${SYSTEM_NAMESPACE} ${PGBOUNCER_NAMESPACE:-otterworks-platform} " in
+    *" $1 "*) err "namespace $1 belongs to the platform; pick another tenant id"; return 1 ;;
+  esac
+}
 
 # Git branch -> the Docker tag CI publishes that branch's images under. Docker
 # tags allow [a-zA-Z0-9._-] only, so `feature/x` cannot be used verbatim.

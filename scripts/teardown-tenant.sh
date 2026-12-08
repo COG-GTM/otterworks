@@ -37,6 +37,7 @@ done
 
 require_bins aws kubectl jq
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
+reject_platform_namespace "${NS}" || exit 1
 T_DB_NAME="$(tenant_db_name "${ATTENDEE_ID}")"
 
 # In-cluster (runner Job) use the pod ServiceAccount + RBAC; only build a

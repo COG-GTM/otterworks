@@ -73,6 +73,7 @@ DB_PASSWORD="${DB_PASSWORD:?ERROR: DB_PASSWORD must be set}"
 unset JWT_SECRET SECRET_KEY_BASE
 
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
+reject_platform_namespace "${NS}" || exit 1
 T_DB_NAME="$(tenant_db_name "${ATTENDEE_ID}")"
 T_REDIS_HOST="redis"
 T_MEILI_URL="http://meilisearch:7700"

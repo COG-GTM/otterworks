@@ -132,6 +132,15 @@ if declare -F run_master_sql_job >/dev/null; then
     "$(awk '$1 == "delete" && $2 == "job" {print $3}' "${WORK}/kubectl.log" | sort -u | wc -l | tr -d ' ')" 2
 fi
 
+if declare -F reject_platform_namespace >/dev/null; then
+  for id in system platform; do
+    reject_platform_namespace "$(tenant_namespace "${id}")" 2>/dev/null; check "tenant id '${id}' cannot take a platform namespace" "$?" 1
+  done
+  reject_platform_namespace "$(tenant_namespace a)"; check "an ordinary tenant id is accepted" "$?" 0
+else
+  nope "tenant ids cannot take a platform namespace"
+fi
+
 if declare -F stale_secret_deploys >/dev/null; then
   (
     kubectl() {
