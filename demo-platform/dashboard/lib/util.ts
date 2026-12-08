@@ -16,7 +16,7 @@ export function isValidId(id: string): boolean {
 
 // Participant branches as CD and tenant.sh name them. Branch names reach the
 // runner's argv and the audit log, so anything outside this shape is refused.
-const TENANT_BRANCH_RE = /^(?:workshop|demo)[-/]([A-Za-z0-9][A-Za-z0-9._-]{0,99})$/;
+const TENANT_BRANCH_RE = /^(?:workshop|demo)[-/]([A-Za-z0-9][A-Za-z0-9._/-]{0,99})$/;
 
 // Tenant id a participant branch owns, derived exactly as `tenant.sh sync` and
 // branch_tenant_id() in scripts/lib/tenant-common.sh derive it. Null for a

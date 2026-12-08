@@ -149,7 +149,7 @@ for bad in '--upload-pack=touch /tmp/pwned' '../../etc' 'feature/x' 'workshop-a 
   fi
 done
 
-for good in workshop-mallory demo-mallory workshop/mallory main; do
+for good in workshop-mallory demo-mallory workshop/mallory demo-team/preview main; do
   set +e
   out="$(run_runner OP=deploy TENANT_ID=mallory TENANT_BRANCH="${good}")"
   rc=$?

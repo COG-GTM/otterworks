@@ -8,6 +8,7 @@ test("branchTenantId derives ids like tenant.sh sync", () => {
   assert.equal(branchTenantId("workshop-derek"), "derek");
   assert.equal(branchTenantId("demo-Derek_2"), "derek-2");
   assert.equal(branchTenantId("workshop/derek"), "derek");
+  assert.equal(branchTenantId("demo-team/preview"), "team-preview");
   assert.equal(branchTenantId("workshop-derek", "acme"), "acme-derek");
   for (const bad of ["main", "feature/x", "workshop-", "workshop-a b", "workshop-..", "--upload-pack=x", "workshop-$(id)"]) {
     assert.equal(branchTenantId(bad), null, bad);

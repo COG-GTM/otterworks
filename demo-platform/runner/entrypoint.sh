@@ -69,7 +69,7 @@ die()  { err "$*"; exit 1; }
 validate_branch() {
   [ -n "${TENANT_BRANCH:-}" ] || return 0
   [ "${TENANT_BRANCH}" = "main" ] && return 0
-  [[ "${TENANT_BRANCH}" =~ ^(workshop|demo)[-/][A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]] &&
+  [[ "${TENANT_BRANCH}" =~ ^(workshop|demo)[-/][A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] &&
     [[ "${TENANT_BRANCH}" != *..* ]] ||
     die "refusing TENANT_BRANCH '${TENANT_BRANCH}': expected workshop-<id>, demo-<id> or main"
 }
