@@ -33,10 +33,13 @@ import org.springframework.web.bind.annotation.RestController;
 import javax.validation.Valid;
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -57,6 +60,7 @@ import java.util.stream.Collectors;
 public class ReportController {
 
     private static final Logger logger = LoggerFactory.getLogger(ReportController.class);
+    private static final Set<String> ADMIN_ROLES = new HashSet<>(Arrays.asList("ROLE_ADMIN", "ROLE_OWNER"));
 
     private final ReportService reportService;
 
@@ -79,8 +83,7 @@ public class ReportController {
                 request.getReportName(), request.getCategory(),
                 request.getReportType(), caller.getName());
 
-        boolean isAdmin = caller.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_OWNER".equals(a.getAuthority()));
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
         Report report = reportService.createReport(request, caller.getName(), isAdmin);
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(ReportResponse.fromEntity(report));
@@ -97,7 +100,8 @@ public class ReportController {
             @PathVariable Long id,
             Authentication caller) {
 
-        Optional<Report> report = reportService.getReport(id, caller.getName());
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        Optional<Report> report = reportService.getReport(id, caller.getName(), isAdmin);
         if (!report.isPresent()) { // LEGACY: !isPresent() instead of isEmpty()
             return ResponseEntity.notFound().build();
         }
@@ -116,7 +120,8 @@ public class ReportController {
         if (userId != null && !userId.equals(caller.getName())) {
             throw new ReportAccessDeniedException("Cannot list another user's reports");
         }
-        List<Report> reports = reportService.getReportsForCaller(caller.getName(), status);
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        List<Report> reports = reportService.getReportsForCaller(caller.getName(), status, isAdmin);
 
         List<ReportResponse> responses = reports.stream()
                 .map(ReportResponse::fromEntity)
@@ -142,7 +147,8 @@ public class ReportController {
             @PathVariable Long id,
             Authentication caller) {
 
-        Optional<Report> optReport = reportService.getReport(id, caller.getName());
+        boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
+        Optional<Report> optReport = reportService.getReport(id, caller.getName(), isAdmin);
         if (!optReport.isPresent()) {
             return ResponseEntity.notFound().build();
         }

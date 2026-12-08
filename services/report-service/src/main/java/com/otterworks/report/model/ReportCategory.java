@@ -23,6 +23,6 @@ public enum ReportCategory {
      * Categories whose data spans every user on the platform; only admins may generate them.
      */
     public boolean isAdminOnly() {
-        return this == AUDIT_LOG || this == USER_ACTIVITY || this == COMPLIANCE;
+        return this == AUDIT_LOG || this == USER_ACTIVITY || this == STORAGE_SUMMARY || this == COMPLIANCE;
     }
 }

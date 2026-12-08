@@ -20,6 +20,7 @@ import java.io.File;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Core report orchestration service.
@@ -101,20 +102,24 @@ public class ReportService {
 
     /**
      * Get a report by ID if it belongs to the caller. Other users' reports look the same as
-     * missing ones so ids cannot be probed.
+     * missing ones so ids cannot be probed. Non-admins also cannot reach admin-only reports they
+     * created before those categories were restricted.
      */
-    public Optional<Report> getReport(Long id, String callerId) {
-        return reportRepository.findByIdAndRequestedBy(id, callerId);
+    public Optional<Report> getReport(Long id, String callerId, boolean callerIsAdmin) {
+        return reportRepository.findByIdAndRequestedBy(id, callerId)
+                .filter(report -> callerIsAdmin || !report.getCategory().isAdminOnly());
     }
 
     /**
      * List the caller's reports, optionally filtered by status.
      */
-    public List<Report> getReportsForCaller(String callerId, ReportStatus status) {
-        if (status == null) {
-            return reportRepository.findByRequestedByOrderByCreatedAtDesc(callerId);
-        }
-        return reportRepository.findByRequestedByAndStatusOrderByCreatedAtDesc(callerId, status);
+    public List<Report> getReportsForCaller(String callerId, ReportStatus status, boolean callerIsAdmin) {
+        List<Report> reports = status == null
+                ? reportRepository.findByRequestedByOrderByCreatedAtDesc(callerId)
+                : reportRepository.findByRequestedByAndStatusOrderByCreatedAtDesc(callerId, status);
+        return reports.stream()
+                .filter(report -> callerIsAdmin || !report.getCategory().isAdminOnly())
+                .collect(Collectors.toList());
     }
 
     /**

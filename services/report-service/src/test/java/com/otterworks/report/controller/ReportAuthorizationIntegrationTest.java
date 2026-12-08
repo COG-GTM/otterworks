@@ -67,7 +67,7 @@ public class ReportAuthorizationIntegrationTest {
 
     @Test
     public void unauthenticatedRequestsAreRejected() throws Exception {
-        Report report = completedReportOwnedBy(alice);
+        Report report = completedReportOwnedBy(alice, ReportCategory.USAGE_ANALYTICS);
 
         mockMvc.perform(get("/api/v1/reports/" + report.getId())).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/reports/" + report.getId() + "/download")).andExpect(status().isUnauthorized());
@@ -123,7 +123,7 @@ public class ReportAuthorizationIntegrationTest {
 
     @Test
     public void otherUserCannotReadDownloadOrDeleteReport() throws Exception {
-        Report report = completedReportOwnedBy(alice);
+        Report report = completedReportOwnedBy(alice, ReportCategory.USAGE_ANALYTICS);
         String asMallory = TestJwt.bearer(mallory, "USER");
 
         mockMvc.perform(get("/api/v1/reports/" + report.getId()).header(HttpHeaders.AUTHORIZATION, asMallory))
@@ -139,7 +139,7 @@ public class ReportAuthorizationIntegrationTest {
 
     @Test
     public void ownerCanReadDownloadAndDeleteReport() throws Exception {
-        Report report = completedReportOwnedBy(alice);
+        Report report = completedReportOwnedBy(alice, ReportCategory.USAGE_ANALYTICS);
         String asAlice = TestJwt.bearer(alice, "USER");
 
         mockMvc.perform(get("/api/v1/reports/" + report.getId()).header(HttpHeaders.AUTHORIZATION, asAlice))
@@ -163,7 +163,7 @@ public class ReportAuthorizationIntegrationTest {
 
     @Test
     public void listingIsScopedToCaller() throws Exception {
-        completedReportOwnedBy(alice);
+        completedReportOwnedBy(alice, ReportCategory.USAGE_ANALYTICS);
         String asMallory = TestJwt.bearer(mallory, "USER");
 
         mockMvc.perform(get("/api/v1/reports").param("userId", alice).header(HttpHeaders.AUTHORIZATION, asMallory))
@@ -181,7 +181,8 @@ public class ReportAuthorizationIntegrationTest {
     public void nonAdminCannotCreatePlatformWideReports() throws Exception {
         String asMallory = TestJwt.bearer(mallory, "USER", "EDITOR");
         for (ReportCategory category : new ReportCategory[]{
-                ReportCategory.AUDIT_LOG, ReportCategory.COMPLIANCE, ReportCategory.USER_ACTIVITY}) {
+                ReportCategory.AUDIT_LOG, ReportCategory.COMPLIANCE, ReportCategory.USER_ACTIVITY,
+                ReportCategory.STORAGE_SUMMARY}) {
             mockMvc.perform(post("/api/v1/reports")
                             .header(HttpHeaders.AUTHORIZATION, asMallory)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -190,6 +191,22 @@ public class ReportAuthorizationIntegrationTest {
         }
         mockMvc.perform(get("/api/v1/reports").header(HttpHeaders.AUTHORIZATION, asMallory))
                 .andExpect(jsonPath("$.reports", hasSize(0)));
+    }
+
+    @Test
+    public void nonAdminCannotReachAdminOnlyReportsCreatedBeforeTheRestriction() throws Exception {
+        Report legacy = completedReportOwnedBy(mallory, ReportCategory.AUDIT_LOG);
+        String asMallory = TestJwt.bearer(mallory, "USER");
+
+        mockMvc.perform(get("/api/v1/reports/" + legacy.getId()).header(HttpHeaders.AUTHORIZATION, asMallory))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/reports/" + legacy.getId() + "/download").header(HttpHeaders.AUTHORIZATION, asMallory))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/reports").header(HttpHeaders.AUTHORIZATION, asMallory))
+                .andExpect(jsonPath("$.reports", hasSize(0)));
+        mockMvc.perform(get("/api/v1/reports/" + legacy.getId())
+                        .header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(mallory, "USER", "ADMIN")))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -203,13 +220,13 @@ public class ReportAuthorizationIntegrationTest {
                 .andExpect(jsonPath("$.requestedBy", is(alice)));
     }
 
-    private Report completedReportOwnedBy(String owner) throws Exception {
-        File file = tmp.newFile(owner + ".csv");
+    private Report completedReportOwnedBy(String owner, ReportCategory category) throws Exception {
+        File file = tmp.newFile(owner + "-" + category + ".csv");
         Files.write(file.toPath(), "secret,data\n".getBytes(StandardCharsets.UTF_8));
 
         Report report = new Report();
-        report.setReportName("Audit export for " + owner);
-        report.setCategory(ReportCategory.AUDIT_LOG);
+        report.setReportName(category + " export for " + owner);
+        report.setCategory(category);
         report.setReportType(ReportType.CSV);
         report.setRequestedBy(owner);
         report.setStatus(ReportStatus.COMPLETED);
