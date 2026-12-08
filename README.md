@@ -207,8 +207,28 @@ otterworks/
 ### Code Standards
 
 - Each service follows the idiomatic conventions of its language (e.g., `go fmt`, `cargo clippy`, `ruff`, `eslint`).
-- Run `make lint` before committing to catch issues early.
-- Run `make test` to execute the full test suite.
+- Lint and test each service you change before committing (see below).
+
+### Running Tests and Lint
+
+`make test` and `make lint` do not currently run to completion. Both stop at the Auth Service: its Gradle wrapper jar is not committed, so `./gradlew` fails with `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`. The Notification Service has no `gradlew` at all, and both targets still `cd frontend/web-app`, which is now `frontend/client-app`. The targets also assume every toolchain from the [Services](#services) table is installed and each service's dependencies are already installed.
+
+Until those targets are fixed, run the checks for the service you changed from its directory, the way CI does (`.github/workflows/ci.yml`). The Gradle services need Gradle 8.6 and JDK 17 on your `PATH`; use a virtualenv for the Python services.
+
+| Service | Directory | Commands |
+|---------|-----------|----------|
+| API Gateway | `services/api-gateway` | `go test ./...` |
+| Auth Service | `services/auth-service` | `gradle test` |
+| File Service | `services/file-service` | `cargo clippy -- -D warnings && cargo test` |
+| Document Service | `services/document-service` | `pip install poetry==1.8.2 && poetry install && poetry run ruff check . && poetry run pytest` |
+| Collaboration Service | `services/collab-service` | `npm ci && npm run lint && npm test` |
+| Notification Service | `services/notification-service` | `gradle test` |
+| Search Service | `services/search-service` | `pip install -r requirements-dev.txt && python -m pytest` |
+| Analytics Service | `services/analytics-service` | `sbt test` (needs sbt and JDK 17) |
+| Admin Service | `services/admin-service` | `bundle install && bundle exec rails db:schema:load && bundle exec rspec` with `RAILS_ENV=test` and a Postgres reachable via `DATABASE_HOST`/`DATABASE_PORT`/`DATABASE_USER`/`DATABASE_PASSWORD` (CI uses `postgres:15` with user and password `otterworks`) |
+| Audit Service | `services/audit-service` | `dotnet test` (.NET 8 SDK) |
+| Web App | `frontend/client-app` | `npm ci && npm run lint && npm test` |
+| Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (needs a local Chrome for Karma's `ChromeHeadless`) |
 
 ### Commit Guidelines
 
