@@ -398,6 +398,10 @@ jobs:
       - run: ./demo-platform/reaper/test-idle-suspend.sh
       - run: ./demo-platform/reaper/test-infra-sweep.sh
       - run: ./demo-platform/reaper/test-orphan-sweep.sh
+      # Per-tenant JWT keys and DB roles: wiring, plus the provisioning SQL and
+      # PgBouncer logins against real Postgres/PgBouncer containers.
+      - run: ./scripts/test-tenant-credentials.sh
+      - run: PG_IMAGE=postgres:15-alpine ./scripts/test-tenant-credentials.sh   # RDS runs 15
 
   # Terraform validation for the demo control plane's own stack
   demo-platform-terraform:

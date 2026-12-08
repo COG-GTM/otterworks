@@ -37,6 +37,7 @@ done
 
 require_bins aws kubectl jq
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
+reject_platform_namespace "${NS}" || exit 1
 T_DB_NAME="$(tenant_db_name "${ATTENDEE_ID}")"
 
 # In-cluster (runner Job) use the pod ServiceAccount + RBAC; only build a
@@ -58,17 +59,17 @@ else
     warn "Namespace deletion timed out; it may still be terminating."
 fi
 
-# --- Step 2: drop the per-tenant database (now that no pods are connected) ---
+# --- Step 2: drop the per-tenant database and its role (no pods are connected now) ---
 # Runs regardless of whether the namespace still existed: the drop Job executes
 # in ${SYSTEM_NAMESPACE}, not the tenant namespace, so it works even after the
 # reaper has removed the tenant namespace (the reaper does NOT drop DBs).
 if [ "${KEEP_DB}" = false ] && [ -n "${DB_PASSWORD:-}" ]; then
   load_infra_outputs
   if [ -n "${RDS_HOST}" ]; then
-    log "Dropping per-tenant database ${T_DB_NAME} (in-cluster job in ${SYSTEM_NAMESPACE})..."
+    log "Dropping per-tenant database ${T_DB_NAME} and role ${T_DB_NAME}_app (in-cluster job in ${SYSTEM_NAMESPACE})..."
     kubectl get ns "${SYSTEM_NAMESPACE}" >/dev/null 2>&1 || kubectl create ns "${SYSTEM_NAMESPACE}" >/dev/null 2>&1 || true
     drop_tenant_db "${T_DB_NAME}" "${SYSTEM_NAMESPACE}" || \
-      warn "  check RDS manually for ${T_DB_NAME}."
+      warn "  check RDS manually for ${T_DB_NAME} / role ${T_DB_NAME}_app."
   fi
 elif [ "${KEEP_DB}" = false ]; then
   warn "DB_PASSWORD not set; skipping DB drop. Set it or drop ${T_DB_NAME} manually."
