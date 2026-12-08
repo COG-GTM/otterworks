@@ -22,6 +22,7 @@ import java.util.Date;
 
 import static org.junit.Assert.assertEquals;
 import static org.hamcrest.Matchers.anyOf;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
@@ -175,15 +176,15 @@ public class ReportControllerIntegrationTest {
     @Test
     public void listReportsByUserIdReturnsArray() throws Exception {
         String userId = "list-test-user-" + System.currentTimeMillis();
-        createReportAndReturnId("List Test 1", ReportCategory.AUDIT_LOG,
+        createReportAndReturnId("List Test 1", ReportCategory.USAGE_ANALYTICS,
                 ReportType.CSV, userId);
-        createReportAndReturnId("List Test 2", ReportCategory.AUDIT_LOG,
+        createReportAndReturnId("List Test 2", ReportCategory.USAGE_ANALYTICS,
                 ReportType.PDF, userId);
 
         mockMvc.perform(get("/api/v1/reports").param("userId", userId).header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(userId)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reports").isArray())
-                .andExpect(jsonPath("$.total").isNumber());
+                .andExpect(jsonPath("$.reports", hasSize(2)))
+                .andExpect(jsonPath("$.total", is(2)));
     }
 
     @Test
