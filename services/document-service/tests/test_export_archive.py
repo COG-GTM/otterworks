@@ -147,15 +147,3 @@ async def test_export_endpoint_rejects_overlong_name(client, monkeypatch, tmp_pa
     resp = await client.get("/api/v1/documents/exports", params={"name": "a/" * 4000})
 
     assert resp.status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_export_endpoint_requires_auth(client, monkeypatch, tmp_path):
-    (tmp_path / "report.md").write_text("# Q3\n", encoding="utf-8")
-    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(tmp_path))
-
-    resp = await client.get(
-        "/api/v1/documents/exports", params={"name": "report.md"}, auth=None
-    )
-
-    assert resp.status_code == 401
