@@ -771,19 +771,26 @@ pub async fn remove_share(
         .map_err(|e| ServiceError::BadRequest(format!("invalid user id: {e}")))?;
 
     // Owners may remove any share; a recipient may only remove their own.
-    if user_id == caller {
-        meta.get_file(&file_id).await?;
-    } else {
+    if user_id != caller {
         authorize_file(&meta, &file_id, &caller, FileAccess::Owner).await?;
     }
 
-    // Find the existing share
-    let share = meta
-        .find_existing_share(&file_id, &user_id)
+    let shares: Vec<_> = meta
+        .list_shares(&file_id)
         .await?
-        .ok_or_else(|| ServiceError::ShareNotFound("Share not found".into()))?;
-
-    meta.delete_share(&share.id).await?;
+        .into_iter()
+        .filter(|s| s.shared_with == user_id)
+        .collect();
+    if shares.is_empty() {
+        return Err(if user_id == caller {
+            ServiceError::FileNotFound(file_id.to_string())
+        } else {
+            ServiceError::ShareNotFound("Share not found".into())
+        });
+    }
+    for share in &shares {
+        meta.delete_share(&share.id).await?;
+    }
 
     tracing::info!(file_id = %file_id, user_id = %user_id, "File share removed");
     Ok(HttpResponse::NoContent().finish())
