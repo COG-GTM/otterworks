@@ -147,8 +147,8 @@ Run `make help` to list all available commands. Key targets:
 | `make dev-admin` | Backend in Docker + admin dashboard dev server (HMR) on :4200 |
 | `make dev-android` | Backend in Docker + build, sync, and run the Android app (Capacitor) |
 | `make dev-electron` | Backend in Docker + build and launch the Electron desktop app |
-| `make test` | Run tests for all services |
-| `make lint` | Lint all services |
+| `make test` | Run tests for all services (does not currently complete; see [Running Tests and Lint](#running-tests-and-lint)) |
+| `make lint` | Lint all services (does not currently complete; see [Running Tests and Lint](#running-tests-and-lint)) |
 | `make tf-plan` | Plan Terraform changes (dev) |
 | `make deploy-dev` | Deploy all services to dev EKS |
 | `make teardown-dev` | Tear down the dev environment |
@@ -211,23 +211,25 @@ otterworks/
 
 ### Running Tests and Lint
 
-`make test` and `make lint` do not currently run to completion. Both stop at the Auth Service: its Gradle wrapper jar is not committed, so `./gradlew` fails with `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`. The Notification Service has no `gradlew` at all, and both targets still `cd frontend/web-app`, which is now `frontend/client-app`. The targets also assume every toolchain from the [Services](#services) table is installed and each service's dependencies are already installed.
+`make test` and `make lint` do not currently run to completion. They need every toolchain from the [Services](#services) table on the host (on a machine without Go or `golangci-lint` they stop at the first step, the API Gateway). Even with every toolchain installed, both stop at the Auth Service: its Gradle wrapper jar is not committed, so `./gradlew` fails with `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`. The Notification Service has no `gradlew` at all, and both targets still `cd frontend/web-app`, which is now `frontend/client-app`. They also assume each service's dependencies are already installed, and they skip the Report Service and Legacy Portal.
 
 Until those targets are fixed, run the checks for the service you changed from its directory, the way CI does (`.github/workflows/ci.yml`). The Gradle services need Gradle 8.6 and JDK 17 on your `PATH`; use a virtualenv for the Python services.
 
 | Service | Directory | Commands |
 |---------|-----------|----------|
-| API Gateway | `services/api-gateway` | `go test ./...` |
+| API Gateway | `services/api-gateway` | `go vet ./... && go test -race ./...` |
 | Auth Service | `services/auth-service` | `gradle test` |
 | File Service | `services/file-service` | `cargo clippy -- -D warnings && cargo test` |
 | Document Service | `services/document-service` | `pip install poetry==1.8.2 && poetry install && poetry run ruff check . && poetry run pytest` |
 | Collaboration Service | `services/collab-service` | `npm ci && npm run lint && npm test` |
 | Notification Service | `services/notification-service` | `gradle test` |
-| Search Service | `services/search-service` | `pip install -r requirements-dev.txt && python -m pytest` |
-| Analytics Service | `services/analytics-service` | `sbt test` (needs sbt and JDK 17) |
-| Admin Service | `services/admin-service` | `bundle install && bundle exec rails db:schema:load && bundle exec rspec` with `RAILS_ENV=test` and a Postgres reachable via `DATABASE_HOST`/`DATABASE_PORT`/`DATABASE_USER`/`DATABASE_PASSWORD` (CI uses `postgres:15` with user and password `otterworks`) |
+| Search Service | `services/search-service` | `pip install -r requirements-dev.txt && python -m pytest` (CI does not lint this service) |
+| Analytics Service | `services/analytics-service` | `sbt test` (needs sbt and JDK 17; the Postgres integration specs use Testcontainers and are skipped without Docker) |
+| Admin Service | `services/admin-service` | `bundle install && bundle exec rails db:create db:schema:load && bundle exec rspec` with `RAILS_ENV=test` and a Postgres reachable via `DATABASE_HOST`/`DATABASE_PORT`/`DATABASE_USER`/`DATABASE_PASSWORD`; `db:create` makes the `admin_service_test` database (CI uses `postgres:15` with user and password `otterworks`) |
 | Audit Service | `services/audit-service` | `dotnet test` (.NET 8 SDK) |
-| Web App | `frontend/client-app` | `npm ci && npm run lint && npm test` |
+| Web App | `frontend/client-app` | `npm ci && npm run lint && npm test` (Node 20.19+ or 22.12+, required by Vite) |
+| Report Service | `services/report-service` | `mvn test` (Maven and JDK 8) |
+| Legacy Portal | `services/legacy-portal` | `./mvnw test` (JDK 11) |
 | Admin Dashboard | `frontend/admin-dashboard` | `npm ci && npm test` (needs a local Chrome for Karma's `ChromeHeadless`) |
 
 ### Commit Guidelines
