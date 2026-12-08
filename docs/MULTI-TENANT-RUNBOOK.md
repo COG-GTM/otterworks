@@ -39,7 +39,10 @@ re-export within each command or combine into one.
 ```bash
 ./scripts/tenant-platform-baseline.sh          # shared ingress + reaper (once)
 # Tenant IRSA roles are created with the permissions boundary otterworks-tenant-boundary
-# (demo-platform/infra/terraform/iam_dashboard.tf); deploys fail until it exists:
+# (demo-platform/infra/terraform/iam_dashboard.tf); deploys fail until it exists.
+# A full apply there also grants the ops-dashboard runner its tenant-role permissions;
+# operator-run deploys (your own credentials) need only the boundary:
+terraform -chdir=demo-platform/infra/terraform init
 terraform -chdir=demo-platform/infra/terraform apply -target=aws_iam_policy.tenant_boundary
 ```
 
