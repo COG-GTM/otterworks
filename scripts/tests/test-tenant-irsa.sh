@@ -220,7 +220,7 @@ RC=$?
 check "a table still CREATING is waited for, and a failed wait fails provisioning" \
   "$( [ "${RC}" -ne 0 ] && echo failed) $(grep -cE '^aws dynamodb wait table-exists' <<<"${CALLS}")" "failed 1"
 CALLS=""
-ensure_tenant_table otterworks-files-dev otterworks-tenant-dave.otterworks-files-dev2 dave >/dev/null 2>&1
+ensure_tenant_table otterworks-folders-dev otterworks-tenant-dave.otterworks-folders-dev2 dave >/dev/null 2>&1
 RC=$?
 FAIL_WAIT=""; CREATING_TABLES=" "
 check "a new table whose readiness wait fails fails provisioning" \
