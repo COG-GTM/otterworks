@@ -14,7 +14,8 @@ The dashboard is a **Next.js** app (server + UI in one deployable) in namespace
   A Next.js `middleware.ts` also gates all non-login routes.
 - **CSRF gate** (`lib/csrf.ts`, in `middleware.ts` and `withSession()`): every `/api/*` request
   other than GET/HEAD/OPTIONS, login and logout included, gets a 403 unless it sends
-  `Origin` equal to `DASHBOARD_ORIGIN` (e.g. `https://ops.otterworks.app`),
+  an `Origin` in `DASHBOARD_ORIGIN` (comma-separated; Helm sets `https://<dashboard.host>`;
+  when unset, the Origin's host must equal the request's `X-Forwarded-Host`/`Host`),
   `Content-Type: application/json` (even with no body), and no `Sec-Fetch-Site` other than
   `same-origin`. Tenant hosts are same-site with the dashboard, so the SameSite cookie alone
   does not stop a tenant page from sending it. Scripted clients (`tenant.sh`, curl) must set
