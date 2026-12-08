@@ -219,7 +219,7 @@ Until those targets are fixed, run the checks for the service you changed from i
 |---------|-----------|----------|
 | API Gateway | `services/api-gateway` | `go vet ./... && go test -race ./...` (`-race` needs cgo and a C compiler such as `gcc`); `make lint` also runs `golangci-lint run`, which CI does not |
 | Auth Service | `services/auth-service` | `gradle check` (tests plus Spotless) |
-| File Service | `services/file-service` | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` (current stable Rust with `rustup component add rustfmt clippy`, as in CI; the locked AWS SDK crates need 1.91.1+) |
+| File Service | `services/file-service` | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` (current stable Rust with `rustup component add rustfmt clippy`, as in CI; the locked AWS SDK crates need 1.91.1+, and `zstd-sys` needs a C compiler such as `gcc`) |
 | Document Service | `services/document-service` | `pip install poetry==1.8.2 && poetry install && poetry run ruff check . && poetry run pytest` |
 | Collaboration Service | `services/collab-service` | `npm ci && npm run lint && npm test` |
 | Notification Service | `services/notification-service` | `gradle check` |
