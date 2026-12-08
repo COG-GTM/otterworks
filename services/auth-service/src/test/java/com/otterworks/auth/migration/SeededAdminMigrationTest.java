@@ -11,6 +11,8 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -26,8 +28,6 @@ class SeededAdminMigrationTest {
 
   private static final String SEEDED_ADMIN_ID = "a0000000-0000-0000-0000-000000000001";
   private static final String SEEDED_ADMIN_EMAIL = "admin@otterworks.dev";
-  // Flyway checksum of the V1 script that seeded the administrator.
-  private static final int SEEDING_V1_CHECKSUM = -1077113232;
 
   private DataSource dataSource;
 
@@ -61,8 +61,11 @@ class SeededAdminMigrationTest {
     assertThat(count("SELECT COUNT(*) FROM user_roles WHERE role = 'ADMIN'")).isZero();
   }
 
-  @Test
-  void existingDatabase_seededAdminIsRemovedWithItsRolesAndTokens() throws SQLException {
+  // Flyway checksums of the V1 revisions that seeded the administrator.
+  @ParameterizedTest
+  @ValueSource(ints = {730726227, -1077113232})
+  void existingDatabase_seededAdminIsRemovedWithItsRolesAndTokens(int seedingV1Checksum)
+      throws SQLException {
     flyway("4").migrate();
     insertUser(SEEDED_ADMIN_ID, SEEDED_ADMIN_EMAIL);
     execute("INSERT INTO user_roles (user_id, role) VALUES ('" + SEEDED_ADMIN_ID + "', 'ADMIN')");
@@ -74,7 +77,7 @@ class SeededAdminMigrationTest {
     insertUser(otherUserId, "someone@example.com");
     execute(
         "UPDATE flyway_schema_history SET checksum = "
-            + SEEDING_V1_CHECKSUM
+            + seedingV1Checksum
             + " WHERE version = '1'");
 
     flyway(null).migrate();
