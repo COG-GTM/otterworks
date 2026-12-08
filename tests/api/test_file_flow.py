@@ -155,6 +155,14 @@ def test_file_and_folder_endpoints_enforce_caller_ownership(api_client):
 
     file_url = f"/api/v1/files/{file_id}"
     folder_url = f"/api/v1/folders/{folder['id']}"
+    share_response = api_client.client.post(
+        f"{file_url}/share",
+        headers=owner.auth_headers,
+        json={"shared_with": viewer.id, "permission": "viewer", "shared_by": attacker.id},
+    )
+    assert share_response.status_code == 201, share_response.text
+    assert share_response.json()["share"]["shared_by"] == owner.id
+
     attacker_requests = [
         ("GET", file_url, None),
         ("GET", f"{file_url}/download", None),
@@ -193,14 +201,6 @@ def test_file_and_folder_endpoints_enforce_caller_ownership(api_client):
     api_client.client.delete(
         f"/api/v1/folders/{spoofed_folder.json()['id']}", headers=attacker.auth_headers
     )
-
-    share_response = api_client.client.post(
-        f"{file_url}/share",
-        headers=owner.auth_headers,
-        json={"shared_with": viewer.id, "permission": "viewer", "shared_by": attacker.id},
-    )
-    assert share_response.status_code == 201, share_response.text
-    assert share_response.json()["share"]["shared_by"] == owner.id
 
     assert api_client.client.get(file_url, headers=viewer.auth_headers).status_code == 200
     viewer_download = api_client.client.get(f"{file_url}/download", headers=viewer.auth_headers)
