@@ -27,9 +27,17 @@ class ExportArchive:
         """Return the contents of the named export.
 
         ``name`` may include a subdirectory (``"reports/q3.md"``). Raises
-        ``FileNotFoundError`` when the export does not exist.
+        ``FileNotFoundError`` when the export does not exist or resolves to a
+        path outside the archive directory (``..`` segments, absolute paths,
+        symlinks pointing out of the archive).
         """
-        path = os.path.join(self.base_dir, name)
+        if "\x00" in name:
+            raise FileNotFoundError(name)
+        root = os.path.realpath(self.base_dir)
+        path = os.path.realpath(os.path.join(root, name))
+        if not path.startswith(root + os.sep):
+            logger.warning("export_read_outside_archive", name=name)
+            raise FileNotFoundError(name)
         logger.debug("export_read", name=name)
         with open(path, encoding="utf-8") as handle:
             return handle.read()
