@@ -71,3 +71,79 @@ async def test_export_endpoint_404s_for_unreadable_file(client, monkeypatch, tmp
     resp = await client.get("/api/v1/documents/exports", params={"name": "locked.md"})
 
     assert resp.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../secret.txt",
+        "reports/../../secret.txt",
+        "../../../../etc/passwd",
+        "/etc/passwd",
+        "/proc/self/environ",
+    ],
+)
+def test_rejects_paths_outside_archive(tmp_path, name):
+    archive_dir = tmp_path / "exports"
+    archive_dir.mkdir()
+    (tmp_path / "secret.txt").write_text("JWT_SECRET=[REDACTED]\n", encoding="utf-8")
+
+    with pytest.raises(FileNotFoundError):
+        ExportArchive(base_dir=str(archive_dir)).read_export(name)
+
+
+def test_rejects_symlink_escaping_archive(tmp_path):
+    archive_dir = tmp_path / "exports"
+    archive_dir.mkdir()
+    (tmp_path / "secret.txt").write_text("JWT_SECRET=[REDACTED]\n", encoding="utf-8")
+    (archive_dir / "link.txt").symlink_to(tmp_path / "secret.txt")
+
+    with pytest.raises(FileNotFoundError):
+        ExportArchive(base_dir=str(archive_dir)).read_export("link.txt")
+
+
+def test_rejects_archive_root_and_sibling_prefix(tmp_path):
+    archive_dir = tmp_path / "exports"
+    archive_dir.mkdir()
+    sibling = tmp_path / "exports-private"
+    sibling.mkdir()
+    (sibling / "secret.txt").write_text("JWT_SECRET=[REDACTED]\n", encoding="utf-8")
+    archive = ExportArchive(base_dir=str(archive_dir))
+
+    with pytest.raises(FileNotFoundError):
+        archive.read_export("../exports-private/secret.txt")
+    with pytest.raises(FileNotFoundError):
+        archive.read_export(".")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name",
+    ["../secret.txt", "../../../../etc/passwd", "/etc/passwd", "/proc/self/environ", "a\x00b"],
+)
+async def test_export_endpoint_404s_for_traversal(client, monkeypatch, tmp_path, name):
+    archive_dir = tmp_path / "exports"
+    archive_dir.mkdir()
+    (archive_dir / "dast-control.txt").write_text("control\n", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("JWT_SECRET=[REDACTED]\n", encoding="utf-8")
+    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(archive_dir))
+
+    resp = await client.get("/api/v1/documents/exports", params={"name": name})
+
+    assert resp.status_code == 404
+    assert "JWT_SECRET" not in resp.text
+
+    control = await client.get(
+        "/api/v1/documents/exports", params={"name": "dast-control.txt"}
+    )
+    assert control.status_code == 200
+    assert control.text == "control\n"
+
+
+@pytest.mark.asyncio
+async def test_export_endpoint_rejects_overlong_name(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(tmp_path))
+
+    resp = await client.get("/api/v1/documents/exports", params={"name": "a/" * 4000})
+
+    assert resp.status_code == 422
