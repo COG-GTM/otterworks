@@ -24,6 +24,7 @@ public class AuditEndpointAuthorizationTests : IClassFixture<AuditEndpointAuthor
     public AuditEndpointAuthorizationTests(AuditApiFactory factory)
     {
         _factory = factory;
+        _factory.Archiver.Reset();
         _factory.Repository.Events.Clear();
         _factory.Repository.Events.Add(new AuditEvent
         {
@@ -116,6 +117,19 @@ public class AuditEndpointAuthorizationTests : IClassFixture<AuditEndpointAuthor
         var response = await Client(AdminUser, "OWNER").PostAsync("/api/v1/audit/archive", null);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ComplianceAndExport_Admin_AreAllowedAndExportFormatIsValidated()
+    {
+        _factory.Archiver
+            .Setup(a => a.ExportAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), "json"))
+            .ReturnsAsync(new ExportResult());
+        var admin = Client(AdminUser, "ADMIN");
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/v1/audit/reports/compliance")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/v1/audit/export?format=json")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/v1/audit/export?format=xml")).StatusCode);
     }
 
     [Fact]
