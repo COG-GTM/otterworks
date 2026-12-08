@@ -117,6 +117,16 @@ run "trust_edits_are_limited_to_the_per_service_irsa_roles" {
     error_message = "TenantIrsaTrust must list exactly the otterworks-<svc>-dev IRSA role ARNs."
   }
 
+  # deploy-tenant.sh reads the trust (GetRole) before appending to it
+  # (UpdateAssumeRolePolicy); both must stay granted.
+  assert {
+    condition = toset(flatten([
+      for s in jsondecode(data.aws_iam_policy_document.dashboard.json).Statement :
+      s.Action if s.Sid == "TenantIrsaTrust"
+    ])) == toset(["iam:GetRole", "iam:UpdateAssumeRolePolicy"])
+    error_message = "TenantIrsaTrust must grant exactly iam:GetRole and iam:UpdateAssumeRolePolicy."
+  }
+
   # No statement may grant a trust rewrite (or the GetRole that precedes it) on
   # a wildcard role ARN or on "*".
   assert {
