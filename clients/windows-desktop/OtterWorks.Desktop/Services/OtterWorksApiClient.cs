@@ -99,10 +99,21 @@ namespace OtterWorks.Desktop.Services
             }
             catch (HttpRequestException ex)
             {
+                string detail = ex.Message;
+#if !NETFRAMEWORK
+                // .NET Framework 4.8 reports an unreachable backend with this generic text, while
+                // .NET 10 surfaces the socket error, e.g. "No connection could be made because the
+                // target machine actively refused it. (localhost:8080)". Keep the 4.8 wording.
+                if (ex.HttpRequestError == HttpRequestError.ConnectionError ||
+                    ex.HttpRequestError == HttpRequestError.NameResolutionError)
+                {
+                    detail = "An error occurred while sending the request.";
+                }
+#endif
                 throw new ApiException(
                     0,
                     "Could not reach the OtterWorks backend. Verify it is running and that the " +
-                    "API base URL is correct.\n\n" + ex.Message);
+                    "API base URL is correct.\n\n" + detail);
             }
             catch (TaskCanceledException)
             {
