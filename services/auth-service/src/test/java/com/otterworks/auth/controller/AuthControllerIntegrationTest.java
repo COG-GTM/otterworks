@@ -115,7 +115,20 @@ class AuthControllerIntegrationTest {
 
     mockMvc
         .perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.message").value("Invalid credentials"));
+  }
+
+  @Test
+  void login_shouldReturnUnauthorizedForFormerlySeededAdmin() throws Exception {
+    String body =
+        """
+        {"email": "admin@otterworks.dev", "password": "anything-at-all"}
+        """;
+
+    mockMvc
+        .perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isUnauthorized());
   }
 
   @Test

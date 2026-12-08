@@ -10,6 +10,7 @@ import com.otterworks.auth.dto.LoginRequest;
 import com.otterworks.auth.dto.RegisterRequest;
 import com.otterworks.auth.entity.RefreshToken;
 import com.otterworks.auth.entity.User;
+import com.otterworks.auth.exception.InvalidCredentialsException;
 import com.otterworks.auth.repository.RefreshTokenRepository;
 import com.otterworks.auth.repository.UserRepository;
 import com.otterworks.auth.security.JwtTokenProvider;
@@ -125,7 +126,7 @@ class AuthServiceTest {
     when(userRepository.findByEmail("nonexistent@otterworks.dev")).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> authService.login(request))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(InvalidCredentialsException.class)
         .hasMessage("Invalid credentials");
   }
 
@@ -139,7 +140,7 @@ class AuthServiceTest {
     when(passwordEncoder.matches("wrongpassword", testUser.getPasswordHash())).thenReturn(false);
 
     assertThatThrownBy(() -> authService.login(request))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(InvalidCredentialsException.class)
         .hasMessage("Invalid credentials");
   }
 
