@@ -187,6 +187,36 @@ def test_file_and_folder_endpoints_enforce_caller_ownership(api_client):
         response = api_client.client.request(method, url, headers=attacker.auth_headers, json=body)
         assert response.status_code == 404, f"{method} {url}: {response.status_code} {response.text}"
 
+    attacker_upload = api_client.client.post(
+        "/api/v1/files/upload",
+        headers=attacker.auth_headers,
+        files={"file": ("mine.txt", b"attacker file", "text/plain")},
+    )
+    assert attacker_upload.status_code == 201, attacker_upload.text
+    attacker_file_id = attacker_upload.json()["file"]["id"]
+    move_into_victim = api_client.client.put(
+        f"/api/v1/files/{attacker_file_id}/move",
+        headers=attacker.auth_headers,
+        json={"folder_id": folder["id"]},
+    )
+    assert move_into_victim.status_code == 404, move_into_victim.text
+    api_client.client.delete(f"/api/v1/files/{attacker_file_id}", headers=attacker.auth_headers)
+
+    attacker_folder = api_client.client.post(
+        "/api/v1/folders",
+        headers=attacker.auth_headers,
+        json={"name": f"Attacker {api_client.run_id}"},
+    )
+    assert attacker_folder.status_code == 201, attacker_folder.text
+    attacker_folder_id = attacker_folder.json()["id"]
+    reparent_into_victim = api_client.client.put(
+        f"/api/v1/folders/{attacker_folder_id}",
+        headers=attacker.auth_headers,
+        json={"parent_id": folder["id"]},
+    )
+    assert reparent_into_victim.status_code == 404, reparent_into_victim.text
+    api_client.client.delete(f"/api/v1/folders/{attacker_folder_id}", headers=attacker.auth_headers)
+
     shared_list = api_client.client.get("/api/v1/files/shared", headers=attacker.auth_headers)
     assert shared_list.status_code == 200, shared_list.text
     assert all(item["id"] != file_id for item in shared_list.json()["files"])
