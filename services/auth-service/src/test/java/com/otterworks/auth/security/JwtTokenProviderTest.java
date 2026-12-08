@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.*;
 
 import com.otterworks.auth.entity.User;
 import io.jsonwebtoken.Claims;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class JwtTokenProviderTest {
 
@@ -108,6 +111,41 @@ class JwtTokenProviderTest {
   @Test
   void getRefreshTokenExpiry_shouldReturnConfiguredValue() {
     assertThat(jwtTokenProvider.getRefreshTokenExpiry()).isEqualTo(2592000);
+  }
+
+  @Test
+  void generateAccessToken_shouldCarryTenantIdWhenConfigured() {
+    JwtTokenProvider tenantProvider =
+        new JwtTokenProvider(
+            "test-jwt-secret-otterworks-must-be-at-least-32-bytes-long-for-hmac",
+            3600,
+            2592000,
+            "otterworks-acme"); // nosemgrep:
+    // java.lang.security.audit.crypto.no-static-initialization-vector
+
+    Claims claims =
+        tenantProvider.validateAndGetClaims(tenantProvider.generateAccessToken(createTestUser()));
+
+    assertThat(claims.get("tenant_id", String.class)).isEqualTo("otterworks-acme");
+  }
+
+  @Test
+  void generateAccessToken_shouldOmitTenantIdWhenUnset() {
+    Claims claims =
+        jwtTokenProvider.validateAndGetClaims(
+            jwtTokenProvider.generateAccessToken(createTestUser()));
+
+    assertThat(claims.get("tenant_id")).isNull();
+  }
+
+  @Test
+  void resolveTenantId_shouldFallBackToNamespaceFile(@TempDir Path dir) throws Exception {
+    Path namespace = dir.resolve("namespace");
+    Files.writeString(namespace, "otterworks-ns\n");
+
+    assertThat(JwtTokenProvider.resolveTenantId("explicit", namespace)).isEqualTo("explicit");
+    assertThat(JwtTokenProvider.resolveTenantId("", namespace)).isEqualTo("otterworks-ns");
+    assertThat(JwtTokenProvider.resolveTenantId("", dir.resolve("missing"))).isEmpty();
   }
 
   private User createTestUser() {

@@ -8,4 +8,7 @@ public class AwsSettings
     public string S3ArchiveBucket { get; set; } = "otterworks-audit-archive";
     public string? SnsTopicArn { get; set; }
     public int ArchiveAfterDays { get; set; } = 90;
+
+    // Set from TenantResolver at startup; every stored item is stamped with it and every read filtered on it.
+    public string TenantId { get; set; } = string.Empty;
 }

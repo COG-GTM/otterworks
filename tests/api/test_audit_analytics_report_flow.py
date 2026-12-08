@@ -47,29 +47,63 @@ def test_audit_event_query_reports_export_and_archive(api_client):
     )
     assert user_report_response.status_code == 200, user_report_response.text
 
+    # Compliance reports, export and archive are admin-only; a self-registered user gets 403.
     compliance_response = api_client.client.get(
         "/api/v1/audit/reports/compliance",
         headers=user.auth_headers,
         params={"period": "30d"},
     )
-    assert compliance_response.status_code == 200, compliance_response.text
+    assert compliance_response.status_code == 403, compliance_response.text
 
     export_response = api_client.client.get(
         "/api/v1/audit/export",
         headers=user.auth_headers,
         params={"format": "json"},
     )
-    assert export_response.status_code == 200, export_response.text
-
-    invalid_export = api_client.client.get(
-        "/api/v1/audit/export",
-        headers=user.auth_headers,
-        params={"format": "xml"},
-    )
-    assert invalid_export.status_code == 400
+    assert export_response.status_code == 403, export_response.text
 
     archive_response = api_client.client.post("/api/v1/audit/archive", headers=user.auth_headers)
-    assert archive_response.status_code == 200, archive_response.text
+    assert archive_response.status_code == 403, archive_response.text
+
+
+def test_audit_events_are_scoped_to_the_caller(api_client):
+    alice = api_client.register_user("audit-alice")
+    mallory = api_client.register_user("audit-mallory")
+    resource_id = f"resource-{api_client.run_id}-scoped"
+
+    alice_event = api_client.client.post(
+        "/api/v1/audit/events",
+        headers=alice.auth_headers,
+        json={"action": "share", "resourceType": "document", "resourceId": resource_id},
+    )
+    assert alice_event.status_code == 201, alice_event.text
+    alice_event_id = alice_event.json()["id"]
+
+    forged = api_client.client.post(
+        "/api/v1/audit/events",
+        headers=mallory.auth_headers,
+        json={"userId": alice.id, "action": "delete", "resourceType": "document", "resourceId": resource_id},
+    )
+    assert forged.status_code == 201, forged.text
+    assert forged.json()["userId"] == mallory.id
+
+    query_response = api_client.client.get(
+        "/api/v1/audit/events",
+        headers=mallory.auth_headers,
+        params={"user_id": alice.id},
+    )
+    assert query_response.status_code == 200, query_response.text
+    assert all(e["userId"] == mallory.id for e in query_response.json()["events"])
+
+    other_event = api_client.client.get(f"/api/v1/audit/events/{alice_event_id}", headers=mallory.auth_headers)
+    assert other_event.status_code == 404, other_event.text
+
+    other_report = api_client.client.get(f"/api/v1/audit/reports/user/{alice.id}", headers=mallory.auth_headers)
+    assert other_report.status_code == 403, other_report.text
+
+    history = api_client.client.get(f"/api/v1/audit/resources/{resource_id}/history", headers=mallory.auth_headers)
+    assert history.status_code == 200, history.text
+    assert all(e["userId"] == mallory.id for e in history.json()["events"])
 
 
 def test_analytics_event_ingestion_queries_and_export(api_client):

@@ -33,6 +33,9 @@ jwt:
   access-token-expiry: ${JWT_ACCESS_TOKEN_EXPIRY:3600}
   refresh-token-expiry: ${JWT_REFRESH_TOKEN_EXPIRY:2592000}
 
+otterworks:
+  tenant-id: ${OTTERWORKS_TENANT_ID:}
+
 management:
   endpoints:
     web:
