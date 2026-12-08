@@ -19,7 +19,7 @@ No code fixes were made during this pass. This document captures bugs, UI jank, 
 - **Files:** Upload, list, detail page, sharing, shared-with-me, and trash all worked.
 - **Documents:** Document creation, editor load, typing, autosave/list return all worked.
 - **Search:** Search found the uploaded file and the test document.
-- **Admin dashboard:** Admin login with the operator-bootstrapped administrator account succeeded.
+- **Admin dashboard:** Login succeeded. The dashboard's login is a client-side mock that does not call auth-service.
 - **Mobile basics:** No horizontal overflow found on dashboard, files, documents, search, or settings.
 
 ### Main concerns
