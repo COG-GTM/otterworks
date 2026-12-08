@@ -52,8 +52,36 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
+        - name: title
+          in: query
+          required: false
+          description: Case-insensitive substring match on the title (SQL LIKE).
+          schema:
+            type: string
+            maxLength: 200
+        - name: content_type
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [id, title, content, content_type, owner_id, folder_id, is_deleted,
+                   is_template, word_count, version, created_at, updated_at]
+            default: updated_at
+        - name: direction
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
       security:
         - bearerAuth: []
+        - {}
       responses:
         "200":
           description: Paginated document list
@@ -61,6 +89,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DocumentListResponse"
+        "400":
+          description: Unsupported sort or direction, or a filter the database rejects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                detail: "Invalid sort or direction"
         "403":
           description: owner_id differs from the authenticated caller
     post:
