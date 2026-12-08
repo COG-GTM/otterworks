@@ -206,11 +206,12 @@ sequenceDiagram
 
 ## 8) Collaboration Flow (Real-Time)
 
+Document access is owner-only, so the two clients below are the same owner on two devices or tabs. Collab Service checks access with Document Service before either Socket.IO or y-websocket joins a document room.
+
 ```mermaid
 sequenceDiagram
   autonumber
-  participant U1 as User A
-  participant U2 as User B
+  participant U1 as Owner
   participant UI1 as Client A
   participant UI2 as Client B
   participant COL as Collab Service
@@ -218,9 +219,13 @@ sequenceDiagram
   participant DOC as Document Service
 
   U1->>UI1: Open document
-  U2->>UI2: Open same document
-  UI1->>COL: WS connect + join room
-  UI2->>COL: WS connect + join room
+  U1->>UI2: Open same document (second device)
+  UI1->>COL: WS connect + join room (JWT)
+  COL->>DOC: GET /api/v1/documents/{id} (caller's token)
+  DOC-->>COL: 200 owner / 403 otherwise
+  UI2->>COL: WS connect + join room (JWT)
+  COL->>DOC: GET /api/v1/documents/{id} (caller's token)
+  DOC-->>COL: 200 owner / 403 otherwise
 
   UI1->>COL: CRDT update
   COL->>REDIS: Pub update/presence
