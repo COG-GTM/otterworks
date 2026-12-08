@@ -188,6 +188,9 @@ public class ReportAuthorizationIntegrationTest {
     @Test
     public void listingIsScopedToCaller() throws Exception {
         completedReportOwnedBy(alice, ReportCategory.USAGE_ANALYTICS);
+        Report failed = completedReportOwnedBy(alice, ReportCategory.COLLABORATION_METRICS);
+        failed.setStatus(ReportStatus.FAILED);
+        reportRepository.save(failed);
         String asMallory = TestJwt.bearer(mallory, "USER");
 
         mockMvc.perform(get("/api/v1/reports").param("userId", alice).header(HttpHeaders.AUTHORIZATION, asMallory))
@@ -199,6 +202,9 @@ public class ReportAuthorizationIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.reports", hasSize(1)))
                 .andExpect(jsonPath("$.reports[0].requestedBy", is(alice)));
+        mockMvc.perform(get("/api/v1/reports").param("userId", alice).header(HttpHeaders.AUTHORIZATION, TestJwt.bearer(alice, "USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reports", hasSize(2)));
     }
 
     @Test

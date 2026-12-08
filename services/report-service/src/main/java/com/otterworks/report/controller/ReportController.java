@@ -120,6 +120,9 @@ public class ReportController {
         if (userId != null && !userId.equals(caller.getName())) {
             throw new ReportAccessDeniedException("Cannot list another user's reports");
         }
+        if (userId == null && status == null) {
+            status = ReportStatus.COMPLETED;
+        }
         boolean isAdmin = caller.getAuthorities().stream().anyMatch(a -> ADMIN_ROLES.contains(a.getAuthority()));
         List<Report> reports = reportService.getReportsForCaller(caller.getName(), status, isAdmin);
 
