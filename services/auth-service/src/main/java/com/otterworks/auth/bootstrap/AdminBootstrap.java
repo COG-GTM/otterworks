@@ -1,7 +1,9 @@
 package com.otterworks.auth.bootstrap;
 
+import com.otterworks.auth.dto.LoginRequest;
 import com.otterworks.auth.entity.User;
 import com.otterworks.auth.repository.UserRepository;
+import jakarta.validation.Validator;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,16 +25,19 @@ public class AdminBootstrap implements ApplicationRunner {
 
   private final UserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
+  private final Validator validator;
   private final String email;
   private final String password;
 
   public AdminBootstrap(
       UserRepository userRepository,
       PasswordEncoder passwordEncoder,
+      Validator validator,
       @Value("${otterworks.bootstrap-admin.email:}") String email,
       @Value("${otterworks.bootstrap-admin.password:}") String password) {
     this.userRepository = userRepository;
     this.passwordEncoder = passwordEncoder;
+    this.validator = validator;
     this.email = email == null ? "" : email.trim();
     this.password = password == null ? "" : password;
   }
@@ -48,6 +53,14 @@ public class AdminBootstrap implements ApplicationRunner {
           "No administrator exists. Set BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD to"
               + " create the first one.");
       return;
+    }
+    LoginRequest credentials = new LoginRequest();
+    credentials.setEmail(email);
+    credentials.setPassword(password);
+    if (!validator.validate(credentials).isEmpty()) {
+      throw new IllegalStateException(
+          "BOOTSTRAP_ADMIN_EMAIL must be a valid email address and BOOTSTRAP_ADMIN_PASSWORD must"
+              + " not be blank, or the administrator could not log in");
     }
     if (password.length() < MIN_PASSWORD_LENGTH) {
       throw new IllegalStateException(

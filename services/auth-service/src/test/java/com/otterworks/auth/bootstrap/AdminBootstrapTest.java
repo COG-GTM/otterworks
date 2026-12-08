@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 
 import com.otterworks.auth.entity.User;
 import com.otterworks.auth.repository.UserRepository;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,13 +29,14 @@ class AdminBootstrapTest {
   @Mock private UserRepository userRepository;
 
   private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
+  private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
   @Test
   void createsFirstAdministratorFromOperatorCredentials() {
     when(userRepository.existsByRole(User.Role.ADMIN)).thenReturn(false);
     when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
 
-    new AdminBootstrap(userRepository, passwordEncoder, EMAIL, PASSWORD).run(null);
+    new AdminBootstrap(userRepository, passwordEncoder, validator, EMAIL, PASSWORD).run(null);
 
     ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
     verify(userRepository).save(saved.capture());
@@ -47,7 +50,7 @@ class AdminBootstrapTest {
   void doesNothingWhenAnAdministratorExists() {
     when(userRepository.existsByRole(User.Role.ADMIN)).thenReturn(true);
 
-    new AdminBootstrap(userRepository, passwordEncoder, EMAIL, PASSWORD).run(null);
+    new AdminBootstrap(userRepository, passwordEncoder, validator, EMAIL, PASSWORD).run(null);
 
     verify(userRepository, never()).save(any());
   }
@@ -56,7 +59,7 @@ class AdminBootstrapTest {
   void createsNoAdministratorWithoutOperatorCredentials() {
     when(userRepository.existsByRole(User.Role.ADMIN)).thenReturn(false);
 
-    new AdminBootstrap(userRepository, passwordEncoder, "", "").run(null);
+    new AdminBootstrap(userRepository, passwordEncoder, validator, "", "").run(null);
 
     verify(userRepository, never()).save(any());
   }
@@ -66,7 +69,7 @@ class AdminBootstrapTest {
     when(userRepository.existsByRole(User.Role.ADMIN)).thenReturn(false);
     when(userRepository.existsByEmail(EMAIL)).thenReturn(true);
 
-    new AdminBootstrap(userRepository, passwordEncoder, EMAIL, PASSWORD).run(null);
+    new AdminBootstrap(userRepository, passwordEncoder, validator, EMAIL, PASSWORD).run(null);
 
     verify(userRepository, never()).save(any());
   }
@@ -76,7 +79,28 @@ class AdminBootstrapTest {
     when(userRepository.existsByRole(User.Role.ADMIN)).thenReturn(false);
 
     assertThatThrownBy(
-            () -> new AdminBootstrap(userRepository, passwordEncoder, EMAIL, "short").run(null))
+            () ->
+                new AdminBootstrap(userRepository, passwordEncoder, validator, EMAIL, "short")
+                    .run(null))
+        .isInstanceOf(IllegalStateException.class);
+    verify(userRepository, never()).save(any());
+  }
+
+  @Test
+  void rejectsCredentialsThatCouldNotLogIn() {
+    when(userRepository.existsByRole(User.Role.ADMIN)).thenReturn(false);
+
+    assertThatThrownBy(
+            () ->
+                new AdminBootstrap(
+                        userRepository, passwordEncoder, validator, "not-an-email", PASSWORD)
+                    .run(null))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(
+            () ->
+                new AdminBootstrap(
+                        userRepository, passwordEncoder, validator, EMAIL, " ".repeat(16))
+                    .run(null))
         .isInstanceOf(IllegalStateException.class);
     verify(userRepository, never()).save(any());
   }
