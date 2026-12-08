@@ -84,6 +84,9 @@ gc_s3() {
   local sid="$1" bucket prefix
   for bucket in $(list_shared_buckets); do
     for prefix in "${S3_TENANT_ROOT}${sid}/" "${sid}/"; do
+      # A tenant id equal to the tenant root ("tenants") must not take every
+      # other tenant's prefix with it.
+      case "${S3_TENANT_ROOT}" in "${prefix}"*) continue ;; esac
       aws s3 rm "s3://${bucket}/${prefix}" --recursive >/dev/null 2>&1 || true
     done
   done
