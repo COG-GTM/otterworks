@@ -283,6 +283,20 @@ def _is_filtered(
     )
 
 
+def _scoped_owner(request: Request, owner_id: UUID | None) -> UUID | None:
+    """Pin document listing to the authenticated caller.
+
+    Unauthenticated internal callers (e.g. the search indexer) keep the optional
+    ``owner_id`` filter; an authenticated caller may only list their own documents.
+    """
+    caller_id = _extract_user_id(request)
+    if caller_id is None:
+        return owner_id
+    if owner_id is not None and owner_id != caller_id:
+        raise HTTPException(status_code=403, detail="Cannot list another user's documents")
+    return caller_id
+
+
 @router.get("/", response_model=DocumentListResponse)
 async def list_documents(
     request: Request,
@@ -297,7 +311,7 @@ async def list_documents(
     db: AsyncSession = Depends(get_db),
 ):
     """List documents with optional filtering and pagination."""
-    effective_owner = owner_id or _extract_user_id(request)
+    effective_owner = _scoped_owner(request, owner_id)
     if _is_filtered(title, content_type, sort, direction):
         return await _do_filter_documents(
             effective_owner,
@@ -331,7 +345,7 @@ async def list_documents_no_slash(
     db: AsyncSession = Depends(get_db),
 ):
     """List documents (no trailing slash)."""
-    effective_owner = owner_id or _extract_user_id(request)
+    effective_owner = _scoped_owner(request, owner_id)
     if _is_filtered(title, content_type, sort, direction):
         return await _do_filter_documents(
             effective_owner,
