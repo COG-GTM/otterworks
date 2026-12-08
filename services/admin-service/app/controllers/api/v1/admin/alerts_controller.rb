@@ -65,29 +65,41 @@ module Api
           return nil unless status == 'firing'
           return nil if affected_service.blank?
 
-          # Deduplicate: skip if an active incident for this service already
-          # exists — unless the alert opts out with a `dedup=false` label, in
-          # which case every firing alert opens its own incident.
-          if labels[:dedup].to_s != 'false' || dedup_bypass_exhausted?(affected_service)
-            existing = Incident.where(affected_service: affected_service)
-                               .where(status: %w[open investigating])
-                               .first
-            if existing
-              Rails.logger.info("Alert #{alert_name} skipped — incident #{existing.id} already open for #{affected_service}")
-              return { skipped: true, incident_id: existing.id, reason: 'duplicate' }
+          auto_investigate = AdminSettingsService.auto_investigate_enabled?
+          existing = nil
+
+          # The per-service advisory lock serializes the dedup check with the
+          # insert, so concurrent alerts cannot all pass the check at once.
+          incident = Incident.transaction do
+            Incident.connection.execute(
+              Incident.sanitize_sql_array(['SELECT pg_advisory_xact_lock(hashtext(?))', "alert-ingest:#{affected_service}"])
+            )
+
+            # Deduplicate: skip if an active incident for this service already
+            # exists — unless the alert opts out with a `dedup=false` label and
+            # the service is under its dedup-bypass budget.
+            if labels[:dedup].to_s != 'false' || dedup_bypass_exhausted?(affected_service)
+              existing = Incident.where(affected_service: affected_service)
+                                 .where(status: %w[open investigating])
+                                 .first
             end
+
+            next if existing
+
+            Incident.create!(
+              title:            summary.presence || "#{alert_name}: #{affected_service} alert firing",
+              description:      build_description(alert_name, description, labels, annotations),
+              severity:         severity,
+              status:           auto_investigate ? 'investigating' : 'open',
+              affected_service: affected_service,
+              reporter_id:      nil, # system-generated
+            )
           end
 
-          auto_investigate = AdminSettingsService.auto_investigate_enabled?
-
-          incident = Incident.create!(
-            title:            summary.presence || "#{alert_name}: #{affected_service} alert firing",
-            description:      build_description(alert_name, description, labels, annotations),
-            severity:         severity,
-            status:           auto_investigate ? 'investigating' : 'open',
-            affected_service: affected_service,
-            reporter_id:      nil, # system-generated
-          )
+          if existing
+            Rails.logger.info("Alert #{alert_name} skipped — incident #{existing.id} already open for #{affected_service}")
+            return { skipped: true, incident_id: existing.id, reason: 'duplicate' }
+          end
 
           session_result = nil
           if auto_investigate

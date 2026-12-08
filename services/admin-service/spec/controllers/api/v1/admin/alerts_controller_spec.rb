@@ -133,4 +133,27 @@ RSpec.describe Api::V1::Admin::AlertsController do
       expect(Incident.count).to eq(1)
     end
   end
+
+  describe 'concurrent dedup=false alerts' do
+    # Threads need their own committed connections, so no wrapping transaction.
+    self.use_transactional_tests = false
+
+    def on_own_connection(&block)
+      Thread.new { ActiveRecord::Base.connection_pool.with_connection(&block) }
+    end
+
+    after { on_own_connection { Incident.where(affected_service: 'file-service').delete_all }.join }
+
+    it 'still caps incidents at ALERT_DEDUP_BYPASS_LIMIT' do
+      allow(ENV).to receive(:fetch).with('ALERT_DEDUP_BYPASS_LIMIT', '5').and_return('2')
+      payload = ActionController::Parameters.new(firing_alert(labels: { dedup: 'false' })).permit!
+      gate = Queue.new
+
+      threads = Array.new(6) { on_own_connection { gate.pop && described_class.new.send(:process_alert, payload) } }
+      6.times { gate << true }
+      threads.each(&:join)
+
+      expect(on_own_connection { Incident.where(affected_service: 'file-service').count }.value).to eq(2)
+    end
+  end
 end
