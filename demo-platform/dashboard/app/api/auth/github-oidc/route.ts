@@ -10,6 +10,17 @@ export const dynamic = "force-dynamic";
 
 const AUTH_AUDIT_ID = "_auth";
 
+// Rejections anyone can trigger without a GitHub-signed token. They are not
+// audited, so anonymous requests cannot spend control-table writes or bury the
+// audit history; a correctly signed but untrusted token still is.
+const UNSIGNED_REJECTIONS = new Set([
+  "missing token",
+  "malformed token",
+  "unsupported token",
+  "unknown signing key",
+  "bad signature",
+]);
+
 /**
  * CD sign-in: exchange a GitHub Actions OIDC token for a short session that can
  * only deploy the tenant the token's branch owns (see lib/cd.ts). Replaces the
@@ -34,6 +45,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     identity = await verifyGithubOidcToken(token);
   } catch (err) {
     const reason = err instanceof OidcError ? err.message : "verification failed";
+    if (UNSIGNED_REJECTIONS.has(reason)) return NextResponse.json({ error: "token rejected" }, { status: 401 });
     await appendAudit({ tenantId: AUTH_AUDIT_ID, action: "login_fail", actor: `ip:${ip}`, detail: `oidc: ${reason}` }).catch(
       () => undefined,
     );
