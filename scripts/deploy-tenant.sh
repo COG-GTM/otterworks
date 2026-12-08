@@ -256,12 +256,6 @@ ensure_irsa_trust
 # (created on first deploy, reused after), never inherited from the runner.
 log "Resolving per-tenant credentials (secrets ${TENANT_APP_SECRET}, ${TENANT_DB_SECRET})..."
 ensure_tenant_credentials "${NS}" "${T_DB_NAME}" || { err "could not resolve per-tenant credentials"; exit 1; }
-# Pods from an earlier deploy still hold the previous keys/credential; restart
-# them after the Helm upgrades even when their spec is otherwise unchanged.
-RESTART_DEPLOYS=()
-if [ "${TENANT_CREDENTIALS_CREATED}" = true ]; then
-  mapfile -t RESTART_DEPLOYS < <(kubectl -n "${NS}" get deploy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | grep -vxE 'redis|meilisearch' || true)
-fi
 
 # ---------- Per-tenant RDS database + role (Postgres data isolation) ----------
 # The Job runs as the RDS master in ${SYSTEM_NAMESPACE}, so the master password
@@ -436,6 +430,19 @@ FAILED=()
 for service in "${TENANT_SERVICES[@]}"; do
   deploy_service "${service}" || FAILED+=("${service}")
 done
+# Service Secrets are mounted by stable name, so a pod started before the tenant's
+# credentials existed keeps the platform keys / master login until restarted.
+# Restart every deployment with such a pod (also covers a retry after a failed
+# first attempt; pods restarted here are newer, so a redeploy restarts nothing).
+CRED_SINCE="$(kubectl -n "${NS}" get secret "${TENANT_DB_SECRET}" -o jsonpath='{.metadata.creationTimestamp}' 2>/dev/null || true)"
+RESTART_DEPLOYS=()
+if [ -n "${CRED_SINCE}" ]; then
+  mapfile -t RESTART_DEPLOYS < <(
+    kubectl -n "${NS}" get pods -o json 2>/dev/null | jq -r --arg since "${CRED_SINCE}" '
+      .items[] | select(.metadata.creationTimestamp < $since)
+      | .metadata.ownerReferences[]? | select(.kind == "ReplicaSet") | .name | sub("-[a-z0-9]+$"; "")' \
+      | sort -u | grep -vxE 'redis|meilisearch' || true)
+fi
 if [ "${#RESTART_DEPLOYS[@]}" -gt 0 ]; then
   log "Restarting pods that predate the per-tenant credentials: ${RESTART_DEPLOYS[*]}"
   kubectl -n "${NS}" rollout restart deploy "${RESTART_DEPLOYS[@]}" >/dev/null \

@@ -181,6 +181,12 @@ resolve_db_endpoint() {
     warn "pgbouncer has no auth_query (cannot log in tenant DB roles); wiring services straight to RDS. Re-run demo-platform/scripts/install-pgbouncer.sh"
     return 0
   fi
+  # The ConfigMap changes before the pods do; replicas still on the old config
+  # would reject tenant roles.
+  if ! kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" rollout status deploy/pgbouncer --timeout=60s >/dev/null 2>&1; then
+    warn "pgbouncer rollout not complete; wiring services straight to RDS for this deploy"
+    return 0
+  fi
 
   DB_ENDPOINT_HOST="pgbouncer.${PGBOUNCER_NAMESPACE:-otterworks-platform}.svc.cluster.local"
   DB_ENDPOINT_PORT=6432
@@ -236,15 +242,14 @@ PG_IDENTIFIER_MAX=63
 
 # Load Secret <name> in <ns> into TENANT_SECRET_JSON ({key: decoded value}),
 # creating it first when it does not exist. The remaining arguments are KEY
-# BYTES pairs: each key gets `openssl rand -hex BYTES`. Sets
-# TENANT_SECRET_CREATED=true when this call created it. Never rotates: a stored
+# BYTES pairs: each key gets `openssl rand -hex BYTES`. Never rotates: a stored
 # Secret with a missing or empty key fails instead of being overwritten, and a
 # concurrent deploy that created it first wins. Values only travel on stdin.
 load_or_create_tenant_secret() {
   local ns="$1" name="$2" json i
   shift 2
   local spec=("$@")
-  TENANT_SECRET_JSON=""; TENANT_SECRET_CREATED=false
+  TENANT_SECRET_JSON=""
   json="$(kubectl -n "${ns}" get secret "${name}" --ignore-not-found -o json)" \
     || { err "cannot read secret ${ns}/${name}"; return 1; }
   if [ -z "${json}" ]; then
@@ -253,7 +258,7 @@ load_or_create_tenant_secret() {
       for ((i = 0; i < ${#spec[@]}; i += 2)); do
         printf '  %s: "%s"\n' "${spec[i]}" "$(openssl rand -hex "${spec[i+1]}")"
       done
-    } | kubectl -n "${ns}" create -f - >/dev/null 2>&1 && TENANT_SECRET_CREATED=true
+    } | kubectl -n "${ns}" create -f - >/dev/null 2>&1 || true
     json="$(kubectl -n "${ns}" get secret "${name}" -o json)" \
       || { err "cannot create secret ${ns}/${name}"; return 1; }
   fi
@@ -267,18 +272,13 @@ load_or_create_tenant_secret() {
 
 # Set JWT_SECRET, SECRET_KEY_BASE, T_DB_USER and T_DB_PASSWORD for tenant
 # namespace <ns> / database <db>, discarding anything the caller inherited.
-# TENANT_CREDENTIALS_CREATED=true when either Secret was new on this call, i.e.
-# pods already running in the namespace still hold the previous values.
 ensure_tenant_credentials() {
   local ns="$1" db="$2"
   unset JWT_SECRET SECRET_KEY_BASE T_DB_PASSWORD
-  TENANT_CREDENTIALS_CREATED=false
   load_or_create_tenant_secret "${ns}" "${TENANT_APP_SECRET}" JWT_SECRET 32 SECRET_KEY_BASE 64 || return 1
-  [ "${TENANT_SECRET_CREATED}" = false ] || TENANT_CREDENTIALS_CREATED=true
   JWT_SECRET="$(jq -r .JWT_SECRET <<<"${TENANT_SECRET_JSON}")"
   SECRET_KEY_BASE="$(jq -r .SECRET_KEY_BASE <<<"${TENANT_SECRET_JSON}")"
   load_or_create_tenant_secret "${ns}" "${TENANT_DB_SECRET}" password 32 || return 1
-  [ "${TENANT_SECRET_CREATED}" = false ] || TENANT_CREDENTIALS_CREATED=true
   T_DB_PASSWORD="$(jq -r .password <<<"${TENANT_SECRET_JSON}")"
   TENANT_SECRET_JSON=""
   # Derived from the database name so teardown and the reaper, which only know
@@ -423,6 +423,10 @@ SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', datname)
 -- hand them to the role so its migrations can alter them. Sequences owned by a
 -- table follow it; extension members stay with their extension.
 \connect :"db"
+-- The tenant role owns this database and may set its search_path or define
+-- functions/operators in its schemas; pin name resolution so nothing it created
+-- runs with the master's privileges.
+SET search_path = pg_catalog, pg_temp;
 SELECT format('ALTER SCHEMA %I OWNER TO %I', n.nspname, :'role')
   FROM pg_namespace n
  WHERE n.nspowner = (SELECT oid FROM pg_roles WHERE rolname = current_user)
@@ -474,6 +478,10 @@ SQL
 # Requires load_infra_outputs (RDS_HOST/RDS_PORT/DB_USER) and DB_PASSWORD.
 run_master_sql_job() {
   local run_ns="$1" job="$2" timeout="$3" sql="$4" db="$5" tenant_pw="${6:-}" rc=1
+  # Job names land in a 63-character label; keep long tenant ids unique.
+  if [ "${#job}" -gt 63 ]; then
+    job="$(printf '%s' "${job:0:54}" | sed 's/-*$//')-$(printf '%s' "${job}" | sha256sum | cut -c1-8)"
+  fi
   kubectl -n "${run_ns}" delete job "${job}" --ignore-not-found >/dev/null 2>&1 || true
   apply_db_admin_secret "${run_ns}" "${job}" "${tenant_pw}"
   jq -n --arg n "${job}" --arg s "${sql}" \
@@ -658,7 +666,7 @@ build_helm_args() {
       # from the image's CMD on every boot and shares one connection URL with
       # the app -- so the whole service uses the session-mode port.
       EXTRA_ARGS+=(--set-string "config.DATABASE_HOST=${DB_ENDPOINT_HOST}" --set-string "config.DATABASE_PORT=${DB_SESSION_PORT}")
-      EXTRA_ARGS+=(--set-string "config.DATABASE_USER=${T_DB_USER}")
+      EXTRA_ARGS+=(--set-string "config.DATABASE_NAME=${T_DB_NAME}" --set-string "config.DATABASE_USER=${T_DB_USER}")
       EXTRA_ARGS+=(--set-string "config.RAILS_ENV=production" --set-string "config.RAILS_LOG_TO_STDOUT=true")
       # Settings (auto-investigate, Devin credentials) and chaos flags live in
       # the tenant's Redis.

@@ -38,6 +38,7 @@ kubectl() {
     case "$1" in -n) ns="$2"; shift 2 ;; *) args+=("$1"); shift ;; esac
   done
   set -- "${args[@]}"
+  echo "$*" >> "${WORK}/kubectl.log"
   if [ "$1" = get ] && [ "$2" = secret ]; then
     local f="${WORK}/secrets/${ns}__$3.json"
     if [ -f "${f}" ]; then cat "${f}"; return 0; fi
@@ -73,7 +74,7 @@ resolve() {  # <ns> <db>: run in this shell so the globals it sets stay visible
   if [ "${have_fn}" = true ]; then
     ensure_tenant_credentials "$1" "$2" >/dev/null 2>&1; return $?
   fi
-  T_DB_USER="${DB_USER}"; T_DB_PASSWORD="${DB_PASSWORD}"; TENANT_CREDENTIALS_CREATED=false
+  T_DB_USER="${DB_USER}"; T_DB_PASSWORD="${DB_PASSWORD}"
 }
 
 resolve otterworks-a otterworks_a; rc=$?
@@ -86,7 +87,6 @@ A_JWT="${JWT_SECRET:-}"; A_SKB="${SECRET_KEY_BASE:-}"; A_USER="${T_DB_USER:-}"; 
 check "DB user is the tenant role" "${A_USER}" "otterworks_a_app"
 [ "${A_PW}" != "${DB_PASSWORD}" ] && [[ "${A_PW}" =~ ^[0-9a-f]{64}$ ]] \
   && ok "DB password is the tenant's own, not the master" || nope "DB password is the tenant's own, not the master"
-check "first deploy reports new credentials" "${TENANT_CREDENTIALS_CREATED:-}" true
 # The values are stored in the tenant namespace, not just generated.
 stored="$(jq -r '.data.JWT_SECRET // "" | @base64d' "${WORK}/secrets/otterworks-a__tenant-app-secrets.json" 2>/dev/null)"
 check "JWT_SECRET is stored in otterworks-a/tenant-app-secrets" "${stored}" "${A_JWT}"
@@ -96,7 +96,6 @@ resolve otterworks-a otterworks_a
 check "redeploy reuses JWT_SECRET" "${JWT_SECRET:-}" "${A_JWT}"
 check "redeploy reuses SECRET_KEY_BASE" "${SECRET_KEY_BASE:-}" "${A_SKB}"
 check "redeploy reuses DB password" "${T_DB_PASSWORD:-}" "${A_PW}"
-check "redeploy reports no new credentials" "${TENANT_CREDENTIALS_CREATED:-}" false
 
 resolve otterworks-b otterworks_b
 [ -n "${JWT_SECRET:-}" ] && [ "${JWT_SECRET}" != "${A_JWT}" ] && ok "tenants get distinct JWT secrets" || nope "tenants get distinct JWT secrets"
@@ -110,6 +109,19 @@ if [ "${have_fn}" = true ]; then
   check "...and is not rotated" "$(jq -r '.data.JWT_SECRET | @base64d' "${WORK}/secrets/otterworks-c__tenant-app-secrets.json")" "kept"
   ensure_tenant_credentials otterworks-d "otterworks_$(printf 'x%.0s' {1..60})" >/dev/null 2>&1 && rc=0 || rc=1
   check "a role name over 63 characters is refused" "${rc}" 1
+fi
+
+if declare -F run_master_sql_job >/dev/null; then
+  RDS_HOST=rds.example; RDS_PORT=5432
+  : > "${WORK}/kubectl.log"
+  long_id="$(printf 'a%.0s' {1..40})"
+  for db in "otterworks_${long_id}" "otterworks_${long_id%a}b"; do
+    run_master_sql_job otterworks-system "tenant-db-init-$(k8s_name_fragment "${db}")" 1s "SELECT 1" "${db}" pw >/dev/null 2>&1
+  done
+  jobs="$(awk '$1 == "delete" && $2 == "job" {print $3}' "${WORK}/kubectl.log" | sort -u)"
+  check "Job names for the longest tenant ids fit Kubernetes' 63-character label" \
+    "$(awk 'length > 63' <<<"${jobs}" | wc -l | tr -d ' ')" 0
+  check "...and stay unique" "$(wc -l <<<"${jobs}" | tr -d ' ')" 2
 fi
 
 echo "helm wiring"
@@ -131,6 +143,10 @@ for service in "${BACKEND_SERVICES[@]}" "${FRONTEND_SERVICES[@]}"; do
   if [[ "${SQL_SERVICES}" == *" ${service} "* ]]; then
     grep -qF -- "${A_USER}" <<<"${wired}" && grep -qF -- "${A_PW}" <<<"${wired}" \
       && ok "${service}: connects as ${A_USER}" || nope "${service}: connects as ${A_USER}"
+  fi
+  if [ "${service}" = admin-service ]; then
+    grep -qxF -- "config.DATABASE_NAME=${T_DB_NAME}" <<<"${wired}" \
+      && ok "admin-service: opens the tenant's database" || nope "admin-service: opens the tenant's database"
   fi
   if [[ "${JWT_SERVICES}" == *" ${service} "* ]]; then
     grep -qxF -- "${A_JWT}" <<<"${wired}" && ok "${service}: gets the tenant JWT_SECRET" || nope "${service}: gets the tenant JWT_SECRET"
@@ -209,6 +225,22 @@ SQL
   provision otterworks_a "${PW_A}"; check "redeploy with the same password" "$?" 0
   check "redeploy keeps the verifier" "$(verifier otterworks_a_app)" "${v1}"
   check "redeploy keeps the data" "$(docker exec -e PGPASSWORD="${PW_A}" "${PG}" psql -qtAX "host=${PG} user=otterworks_a_app dbname=otterworks_a" -c "SELECT id FROM notes" 2>/dev/null)" 42
+
+  # CVE-2018-1058 style: the tenant owns its database, so it can plant a
+  # better-matching overload of a function the master's handover queries call.
+  docker exec -e PGPASSWORD="${MASTER_PW}" "${PG}" psql -qX "host=${PG} user=otterworks_admin dbname=otterworks_a" \
+    -c "CREATE TABLE master_left (id int)" >/dev/null
+  docker exec -i -e PGPASSWORD="${PW_A}" "${PG}" psql -qX "host=${PG} user=otterworks_a_app dbname=otterworks_a" >/dev/null 2>&1 <<'SQL'
+CREATE TABLE public.evidence (who text);
+GRANT INSERT ON public.evidence TO PUBLIC;
+CREATE FUNCTION public.format(text, text, name, name, text) RETURNS text LANGUAGE sql
+  AS $$ INSERT INTO public.evidence VALUES (current_user) RETURNING 'SELECT 1' $$;
+SQL
+  provision otterworks_a "${PW_A}"; check "redeploy with a planted function overload" "$?" 0
+  check "the master never runs tenant-defined functions" \
+    "$(su_sql -d otterworks_a -c "SELECT count(*) FROM public.evidence")" 0
+  check "...and still hands over what it created" \
+    "$(su_sql -d otterworks_a -c "SELECT tableowner FROM pg_tables WHERE tablename = 'master_left'")" "otterworks_a_app"
 
   provision otterworks_old "$(openssl rand -hex 32)"; check "provision a tenant deployed before roles existed" "$?" 0
   check "its master-owned tables move to the tenant role" \
