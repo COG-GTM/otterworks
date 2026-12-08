@@ -69,14 +69,14 @@ ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 DB_PASSWORD="${DB_PASSWORD:?ERROR: DB_PASSWORD must be set}"
 JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32)}"
 SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(openssl rand -hex 64)}"
+
+NS="$(tenant_namespace "${ATTENDEE_ID}")"
 # Shared secret admin-service requires on POST /api/v1/admin/alerts/ingest
-# (it fails closed without one). Derived from the tenant id and JWT_SECRET unless
+# (it fails closed without one). Derived from the tenant namespace and JWT_SECRET unless
 # supplied, so it differs per tenant (the runner hands every tenant the same
 # JWT_SECRET) and stays stable across redeploys whenever JWT_SECRET does. printf is a builtin,
 # so JWT_SECRET never appears in a process argument list.
-ALERT_WEBHOOK_SECRET="${ALERT_WEBHOOK_SECRET:-$(printf '%s' "otterworks-alert-webhook:${ATTENDEE_ID}:${JWT_SECRET}" | openssl dgst -sha256 | awk '{print $NF}')}"
-
-NS="$(tenant_namespace "${ATTENDEE_ID}")"
+ALERT_WEBHOOK_SECRET="${ALERT_WEBHOOK_SECRET:-$(printf '%s' "otterworks-alert-webhook:${NS}:${JWT_SECRET}" | openssl dgst -sha256 | awk '{print $NF}')}"
 T_DB_NAME="$(tenant_db_name "${ATTENDEE_ID}")"
 T_REDIS_HOST="redis"
 T_MEILI_URL="http://meilisearch:7700"
