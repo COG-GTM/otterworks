@@ -390,5 +390,7 @@ jobs:
       - name: Sync tenant environment
         env:
           TENANT_PREFIX: ${{ vars.TENANT_PREFIX }}
+          # Must match the dashboard's cdOidc.audience; tenant.sh defaults it.
+          OIDC_AUDIENCE: ${{ vars.OIDC_AUDIENCE }}
           PIN_TAG: ${{ needs.plan.outputs.pin == 'true' && needs.plan.outputs.image_tag || '' }}
         run: demo-platform/scripts/tenant.sh sync "${GITHUB_REF_NAME}" ${PIN_TAG:+"${PIN_TAG}"}
