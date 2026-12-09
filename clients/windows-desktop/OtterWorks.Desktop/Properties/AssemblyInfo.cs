@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 
 [assembly: AssemblyTitle("OtterWorks.Desktop")]
-[assembly: AssemblyDescription("Native Windows desktop client for the OtterWorks platform (WPF, .NET Framework 4.8)")]
+[assembly: AssemblyDescription("Native Windows desktop client for the OtterWorks platform (WPF)")]
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("OtterWorks")]
 [assembly: AssemblyProduct("OtterWorks.Desktop")]
@@ -16,3 +16,6 @@ using System.Windows;
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 [assembly: NeutralResourcesLanguage("en-US")]
+#if NET
+[assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]
+#endif
