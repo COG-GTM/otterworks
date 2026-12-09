@@ -126,6 +126,13 @@ dotnet run --project OtterWorks.Desktop -c Release -f net10.0-windows
 
 Or pick the target framework in Visual Studio's run dropdown and press **F5**.
 
+> **Gotcha:** the `net10.0-windows` apphost looks for the .NET runtime in `C:\Program Files\dotnet`
+> (or the registered install). If .NET 10 was installed elsewhere (for example a per-user
+> `dotnet-install.ps1` into `%USERPROFILE%\dotnet`), launching the EXE from Explorer shows
+> "You must install or update .NET to run this application". Set `DOTNET_ROOT` to that folder
+> before launching, e.g. `$env:DOTNET_ROOT = "$env:USERPROFILE\dotnet"`, or install the
+> .NET 10 Desktop Runtime system-wide.
+
 ## End-to-end flow
 
 1. **Register** a new user (display name, email, password ≥ 8 chars).
