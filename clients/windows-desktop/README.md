@@ -1,14 +1,13 @@
 # OtterWorks Desktop (Windows)
 
-A native **Windows desktop client** for the OtterWorks platform, built with **C# on .NET
-Framework 4.8** using **WPF** and the **MVVM** pattern. It talks to the OtterWorks REST API
-through the API gateway using `HttpClient`.
+A native **Windows desktop client** for the OtterWorks platform, built with **C# and WPF**
+using the **MVVM** pattern. It talks to the OtterWorks REST API through the API gateway using
+`HttpClient`. It mirrors the core flow of the `frontend/web-app` React client.
 
-> **Why .NET Framework 4.8?** This client is intentionally built on the *legacy* .NET
-> Framework (classic `.csproj` + `packages.config` + `Newtonsoft.Json`) so it can serve as a
-> realistic **framework-upgrade target** (net48 → .NET 8 / WinUI) alongside OtterWorks' other
-> upgrade candidates (e.g. the Java 8 `report-service`). It mirrors the core flow of the
-> `frontend/web-app` React client.
+The project is an **SDK-style** (`Microsoft.NET.Sdk`) WPF project that multi-targets
+**.NET Framework 4.8** (`net48`) and **.NET 10** (`net10.0-windows`) from one source tree, with
+NuGet `PackageReference`s (`Newtonsoft.Json`, plus `System.Security.Cryptography.ProtectedData`
+for DPAPI on .NET 10).
 
 ## Features
 
@@ -31,8 +30,7 @@ clients/windows-desktop/
 ├── README.md
 ├── docs/screenshots/                 # verification screenshots (embedded below)
 └── OtterWorks.Desktop/
-    ├── OtterWorks.Desktop.csproj      # classic .NET Framework 4.8 WPF project
-    ├── packages.config                # Newtonsoft.Json 13.0.3
+    ├── OtterWorks.Desktop.csproj      # SDK-style WPF project: net48;net10.0-windows
     ├── app.config
     ├── appsettings.json               # configurable backend base URL
     ├── App.xaml(.cs)                  # DI-free composition root + navigation templates
@@ -46,20 +44,16 @@ clients/windows-desktop/
 ## Prerequisites
 
 - **Windows 10/11 or Windows Server 2019/2022**
-- **.NET Framework 4.8 runtime** (preinstalled on current Windows) and the
-  **.NET Framework 4.8 Developer Pack** (targeting pack / reference assemblies), required to
-  *build* the project.
-- One of the following to build:
-  - **Visual Studio 2022** with the **.NET desktop development** workload, **or**
-  - **Visual Studio Build Tools 2022** with the **.NET desktop build tools** workload
-    (`Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools`), which provides MSBuild,
-    the WPF build targets, and the 4.8 targeting pack.
-- **NuGet** (bundled with Visual Studio / `nuget.exe`) to restore `Newtonsoft.Json`.
-
-> **Note on `dotnet build` / `dotnet format`:** those SDK commands target modern
-> `Microsoft.NET.Sdk` projects. This is a classic (legacy) `.csproj`, so it is built with
-> **MSBuild** as shown below. That is expected for a .NET Framework 4.8 app and is part of
-> what makes this a genuine upgrade exercise.
+- **.NET 10 SDK** (`dotnet --list-sdks` shows `10.0.x`). It builds both targets; the
+  .NET Framework 4.8 reference assemblies come from the
+  `Microsoft.NETFramework.ReferenceAssemblies` NuGet package, so the 4.8 Developer Pack is
+  not required.
+- To run: the **.NET Framework 4.8 runtime** (preinstalled on current Windows) for `net48`, and
+  the **.NET 10 Desktop Runtime** (`Microsoft.WindowsDesktop.App 10.0.x`, included with the
+  SDK) for `net10.0-windows`.
+- Optional IDE: **Visual Studio 2026** (MSBuild 18). The .NET 10 SDK requires MSBuild 18, so
+  Visual Studio 2022 (MSBuild 17.x) can only build the `net48` target — see the note under
+  [Build](#build).
 
 ## Configuration
 
@@ -98,33 +92,47 @@ curl http://localhost:8080/health      # -> {"status":"healthy",...}
 
 ## Build
 
-Restore packages and build in Release with MSBuild:
+Restore and build both targets in Release with the .NET SDK (restore is implicit):
 
 ```powershell
 # From clients/windows-desktop
-nuget restore OtterWorks.Desktop.sln
-msbuild OtterWorks.Desktop.sln /p:Configuration=Release
+dotnet build OtterWorks.Desktop.sln -c Release
+
+# Or a single target
+dotnet build OtterWorks.Desktop.sln -c Release -f net48
+dotnet build OtterWorks.Desktop.sln -c Release -f net10.0-windows
 ```
 
-Or simply open `OtterWorks.Desktop.sln` in Visual Studio 2022 and build (packages restore
-automatically).
+Each target gets its own output folder (`bin\Release\net48\` and
+`bin\Release\net10.0-windows\`), each with its own copy of `appsettings.json`.
 
-> **Note on `dotnet build` / `dotnet format`:** this is a *classic* (non-SDK-style)
-> .NET Framework 4.8 WPF project, chosen deliberately as an upgrade/modernization
-> baseline. The .NET SDK's `dotnet build` cannot compile classic WPF projects — it does
-> not run the XAML markup-compiler, so `InitializeComponent` is never generated and the
-> build fails with `CS0103`. **Full MSBuild** (from Visual Studio or Build Tools 2022) is
-> the authoritative build for this project and produces a clean Release build. This is
-> exactly the kind of friction a future migration to an SDK-style / modern .NET project
-> would remove.
+> **Visual Studio 2022 / MSBuild 17.x:** the .NET 10 SDK declares a minimum MSBuild of 18.0,
+> so MSBuild 17.x silently falls back to an older installed SDK and fails the
+> `net10.0-windows` target with `NETSDK1045`. Use `dotnet build` (or Visual Studio 2026). With
+> VS 2022 you can still build the 4.8 target alone:
+> `msbuild OtterWorks.Desktop\OtterWorks.Desktop.csproj -restore -p:Configuration=Release -p:TargetFramework=net48`.
 
 ## Run
 
 ```powershell
-.\OtterWorks.Desktop\bin\Release\OtterWorks.Desktop.exe
+# .NET Framework 4.8
+.\OtterWorks.Desktop\bin\Release\net48\OtterWorks.Desktop.exe
+
+# .NET 10
+.\OtterWorks.Desktop\bin\Release\net10.0-windows\OtterWorks.Desktop.exe
+# or
+dotnet run --project OtterWorks.Desktop -c Release -f net10.0-windows
 ```
 
-Or press **F5** in Visual Studio.
+Or pick the target framework in Visual Studio's run dropdown and press **F5**.
+
+> **Gotcha:** the `net10.0-windows` apphost looks for the .NET runtime in `C:\Program Files\dotnet`
+> (or the registered install). If .NET 10 was installed elsewhere (for example a per-user
+> `dotnet-install.ps1` into `%USERPROFILE%\dotnet`), launching the EXE from Explorer shows
+> "You must install or update .NET to run this application". Either launch the EXE from a
+> PowerShell session after `$env:DOTNET_ROOT = "$env:USERPROFILE\dotnet"` (affects that session
+> only), persist it for Explorer with `setx DOTNET_ROOT "$env:USERPROFILE\dotnet"`, or install
+> the .NET 10 Desktop Runtime system-wide.
 
 ## End-to-end flow
 
