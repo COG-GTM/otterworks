@@ -11,6 +11,9 @@
 # Placeholders (filled by scripts/enable-dns-tls.sh via envsubst):
 #   __DOMAIN_ROOT__  registrable domain, e.g. otterworks.app
 #   __ISSUER__       letsencrypt-staging | letsencrypt-prod
+#
+# Key: ECDSA P-384 (CNSA 2.0 / NSA PP-26-4956 floor for classical keys).
+# P-256 is no longer acceptable; test-wildcard-certificate.sh enforces this.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -20,7 +23,7 @@ spec:
   secretName: otterworks-wildcard-tls
   privateKey:
     algorithm: ECDSA
-    size: 256
+    size: 384
     rotationPolicy: Always
   duration: 2160h    # 90d
   renewBefore: 360h  # 15d
