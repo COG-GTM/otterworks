@@ -131,8 +131,8 @@ Or pick the target framework in Visual Studio's run dropdown and press **F5**.
 > `dotnet-install.ps1` into `%USERPROFILE%\dotnet`), launching the EXE from Explorer shows
 > "You must install or update .NET to run this application". Either launch the EXE from a
 > PowerShell session after `$env:DOTNET_ROOT = "$env:USERPROFILE\dotnet"` (affects that session
-> only), persist it for Explorer with `setx DOTNET_ROOT "%USERPROFILE%\dotnet"` (then sign out and
-> back in), or install the .NET 10 Desktop Runtime system-wide.
+> only), persist it for Explorer with `setx DOTNET_ROOT "$env:USERPROFILE\dotnet"`, or install
+> the .NET 10 Desktop Runtime system-wide.
 
 ## End-to-end flow
 
