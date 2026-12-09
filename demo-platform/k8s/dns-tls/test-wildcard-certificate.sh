@@ -4,7 +4,8 @@
 #
 # Every tenant and the ops dashboard serve this one cert, so a key-size
 # regression here weakens TLS for the whole platform at the next renewal.
-# Requires ECDSA P-384 or RSA >= 3072 with a fresh key on every renewal.
+# Requires ECDSA P-384 or RSA 4096 (the strong sizes both cert-manager and the
+# Let's Encrypt issuers accept) with a fresh key on every renewal.
 # ------------------------------------------------------------------------------
 set -uo pipefail
 
@@ -17,7 +18,7 @@ field() {
   awk -v k="$1" '
     /^  privateKey:/ { in_pk = 1; next }
     in_pk && /^  [^ ]/ { in_pk = 0 }
-    in_pk && $1 == k":" { print $2; exit }
+    in_pk && $1 == k":" { v = $2; gsub(/["\047]/, "", v); print v; exit }
   ' "$CERT"
 }
 
@@ -27,11 +28,11 @@ rotation="$(field rotationPolicy)"
 
 case "$algorithm" in
   ECDSA)
-    if [ "$size" = "384" ] || [ "$size" = "521" ]; then ok "ECDSA curve is P-$size"
-    else nope "ECDSA curve must be P-384 or P-521 (got size '$size')"; fi ;;
+    if [ "$size" = "384" ]; then ok "ECDSA curve is P-384"
+    else nope "ECDSA curve must be P-384 (got size '$size')"; fi ;;
   RSA)
-    if [ "${size:-0}" -ge 3072 ] 2>/dev/null; then ok "RSA key is $size bits"
-    else nope "RSA key must be >= 3072 bits (got '$size')"; fi ;;
+    if [ "$size" = "4096" ]; then ok "RSA key is 4096 bits"
+    else nope "RSA key must be 4096 bits (got '$size')"; fi ;;
   *)
     nope "privateKey.algorithm must be ECDSA or RSA (got '$algorithm')" ;;
 esac
