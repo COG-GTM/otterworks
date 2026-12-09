@@ -52,6 +52,13 @@ ensure_ingress_nginx() {
   # decides which tenants are idle from this controller's per-namespace request
   # counter -- with no metrics endpoint the idle scan fails closed and nothing
   # is ever scaled to zero. It costs one port and one ClusterIP Service.
+  #
+  # TLS follows NSA PP-26-4956 (push toward post-quantum): TLS 1.3 only, and key
+  # exchange limited to the hybrid ML-KEM groups (ML-KEM-1024 with P-384 for
+  # CNSA 2.0, ML-KEM-768 with X25519 for current browsers) plus P-384 for
+  # clients without ML-KEM. The hybrid groups need OpenSSL 3.5+ (controller
+  # v1.15.1 bundles 3.5.5). Both are set on every run so a --reuse-values
+  # upgrade cannot keep an older TLS profile. Tested by test-ingress-nginx.sh.
   helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
     --namespace "${INGRESS_NAMESPACE}" --create-namespace \
     "${reuse[@]}" \
@@ -62,6 +69,8 @@ ensure_ingress_nginx() {
     --set controller.resources.requests.memory=128Mi \
     --set controller.metrics.enabled=true \
     --set controller.config.proxy-body-size=100m \
+    --set-string controller.config.ssl-protocols=TLSv1.3 \
+    --set-string controller.config.ssl-ecdh-curve=SecP384r1MLKEM1024:X25519MLKEM768:secp384r1 \
     --wait --timeout 5m || ing_warn "ingress-nginx install reported an issue; continuing."
 
   kubectl label namespace "${INGRESS_NAMESPACE}" \
