@@ -58,10 +58,11 @@ check_tls_profile() {
   else
     nope "${path}: P-384 fallback missing (${curves})"
   fi
-  if [[ "${groups}" =~ :(X25519|prime256v1|secp256r1|P-256|auto): ]]; then
-    nope "${path}: classical sub-P-384 group allowed (${curves})"
+  local extra; extra="$(tr ':' '\n' <<<"${curves}" | grep -vxE 'SecP384r1MLKEM1024|X25519MLKEM768|secp384r1' | paste -sd, -)"
+  if [ -n "${extra}" ]; then
+    nope "${path}: group outside the PQC/P-384 set allowed (${extra})"
   else
-    ok "${path}: no classical group weaker than P-384"
+    ok "${path}: no group outside the PQC/P-384 set"
   fi
 }
 
