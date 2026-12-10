@@ -18,6 +18,7 @@ export function DocumentCard({ document, onDelete, onShare, view = "grid", onSta
   const [menuOpen, setMenuOpen] = useState(false);
   const { user } = useAuthStore();
   const userId = user?.id ?? "";
+  const ownerName = document.ownerName || (userId && document.ownerId === userId ? user?.displayName : "");
   const [starred, setStarred] = useState(() => userId ? starredApi.isStarred(userId, document.id) : false);
 
   useEffect(() => {
@@ -117,8 +118,13 @@ export function DocumentCard({ document, onDelete, onShare, view = "grid", onSta
         <div className="flex items-start justify-between mb-2">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-gray-900 truncate">{document.title}</p>
-            <p className="text-xs text-gray-500 mt-0.5">
-              {formatRelativeTime(document.updatedAt)}
+            <p className="flex text-xs text-gray-500 mt-0.5 whitespace-nowrap">
+              {ownerName && <span className="truncate">{ownerName}</span>}
+              <span className="flex-shrink-0">
+                {ownerName && "\u00A0\u00B7 "}
+                {formatRelativeTime(document.updatedAt)}
+                {document.wordCount > 0 && ` \u00B7 ${document.wordCount.toLocaleString()} words`}
+              </span>
             </p>
           </div>
           <div className="flex items-center gap-1">
