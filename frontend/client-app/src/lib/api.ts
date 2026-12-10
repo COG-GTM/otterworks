@@ -1,5 +1,6 @@
 import { isAxiosError } from "axios";
 import { apiClient } from "./api-client";
+import { mockInsightsApi } from "./insights-mock"; // PAR-54 mock: delete with insights-mock.ts
 import type {
   User,
   AuthTokens,
@@ -15,6 +16,7 @@ import type {
   UserSettings,
   PaginatedResponse,
   SharedUser,
+  WritingInsights,
 } from "@/types";
 
 // Shape after the axios camelCase interceptor transforms the file-service response
@@ -379,6 +381,19 @@ export const documentsApi = {
     return data.items ?? [];
   },
 };
+
+// ── Writing Insights ──────────────────────────────────────────
+const liveInsightsApi = {
+  get: async (days = 30): Promise<WritingInsights> => {
+    const { data } = await apiClient.get<WritingInsights>("/documents/insights", {
+      params: { days },
+    });
+    return data;
+  },
+};
+
+// PAR-54 mock switch: once the backend lands, change to `= liveInsightsApi`.
+export const insightsApi: typeof liveInsightsApi = mockInsightsApi;
 
 // ── Search ────────────────────────────────────────────────────
 export const searchApi = {
