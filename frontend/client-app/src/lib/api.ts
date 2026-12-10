@@ -1,6 +1,5 @@
 import { isAxiosError } from "axios";
 import { apiClient } from "./api-client";
-import { mockInsightsApi } from "./insights-mock"; // PAR-54 mock: delete with insights-mock.ts
 import type {
   User,
   AuthTokens,
@@ -392,8 +391,7 @@ const liveInsightsApi = {
   },
 };
 
-// PAR-54 mock switch: once the backend lands, change to `= liveInsightsApi`.
-export const insightsApi: typeof liveInsightsApi = mockInsightsApi;
+export const insightsApi = liveInsightsApi;
 
 // ── Search ────────────────────────────────────────────────────
 export const searchApi = {
