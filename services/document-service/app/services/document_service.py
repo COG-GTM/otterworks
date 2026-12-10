@@ -2,6 +2,7 @@
 
 import html as html_mod
 import math
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import structlog
@@ -15,6 +16,11 @@ from app.schemas.document import (
     DocumentFromTemplate,
     DocumentPatch,
     DocumentUpdate,
+    InsightsActivityDay,
+    InsightsResponse,
+    InsightsTopDocument,
+    InsightsTotals,
+    InsightsWordBucket,
     TemplateCreate,
 )
 from app.services.event_publisher import event_publisher
@@ -24,6 +30,15 @@ logger = structlog.get_logger()
 
 def _word_count(text: str) -> int:
     return len(text.split()) if text else 0
+
+
+WORD_BUCKETS: list[tuple[str, int, int | None]] = [
+    ("0-100", 0, 100),
+    ("101-500", 101, 500),
+    ("501-1000", 501, 1000),
+    ("1000+", 1001, None),
+]
+TOP_DOCUMENTS_LIMIT = 5
 
 
 def _document_index_payload(document: Document) -> dict[str, object]:
@@ -252,6 +267,120 @@ class DocumentService:
             },
         )
         return document
+
+    # ---- Insights ----
+
+    async def insights(
+        self, owner_id: UUID, days: int, now: datetime | None = None
+    ) -> InsightsResponse:
+        """Aggregate the owner's non-deleted documents and their version history."""
+        today = (now or datetime.now(UTC)).astimezone(UTC).date()
+        start_day = today - timedelta(days=days - 1)
+        window_start = datetime(start_day.year, start_day.month, start_day.day, tzinfo=UTC)
+
+        version_counts = (
+            select(
+                DocumentVersion.document_id,
+                func.count(DocumentVersion.id).label("version_count"),
+            )
+            .group_by(DocumentVersion.document_id)
+            .subquery()
+        )
+        doc_rows = (
+            await self.db.execute(
+                select(
+                    Document.id,
+                    Document.title,
+                    Document.word_count,
+                    Document.created_at,
+                    Document.updated_at,
+                    func.coalesce(version_counts.c.version_count, 0).label("versions"),
+                )
+                .outerjoin(version_counts, version_counts.c.document_id == Document.id)
+                .where(Document.owner_id == owner_id, Document.is_deleted.is_(False))
+            )
+        ).all()
+
+        edit_times = (
+            await self.db.execute(
+                select(DocumentVersion.created_at)
+                .join(Document, Document.id == DocumentVersion.document_id)
+                .where(
+                    Document.owner_id == owner_id,
+                    Document.is_deleted.is_(False),
+                    DocumentVersion.created_at >= window_start,
+                )
+            )
+        ).scalars().all()
+
+        # Stored timestamps are UTC; SQLite returns them without tzinfo.
+        edit_days = [
+            t.replace(tzinfo=t.tzinfo or UTC).astimezone(UTC).date() for t in edit_times
+        ]
+        docs = [
+            {
+                **row._asdict(),
+                "created_at": row.created_at.replace(
+                    tzinfo=row.created_at.tzinfo or UTC
+                ).astimezone(UTC),
+                "updated_at": row.updated_at.replace(
+                    tzinfo=row.updated_at.tzinfo or UTC
+                ).astimezone(UTC),
+            }
+            for row in doc_rows
+        ]
+
+        activity = {
+            start_day + timedelta(days=offset): {"edits": 0, "created": 0}
+            for offset in range(days)
+        }
+        for day in edit_days:
+            if day in activity:
+                activity[day]["edits"] += 1
+        for doc in docs:
+            day = doc["created_at"].date()
+            if day in activity:
+                activity[day]["created"] += 1
+
+        total_words = sum(doc["word_count"] for doc in docs)
+        top_docs = sorted(
+            docs, key=lambda d: (d["versions"], d["updated_at"]), reverse=True
+        )[:TOP_DOCUMENTS_LIMIT]
+
+        return InsightsResponse(
+            totals=InsightsTotals(
+                documents=len(docs),
+                words=total_words,
+                versions=sum(doc["versions"] for doc in docs),
+                avg_words_per_doc=round(total_words / len(docs)) if docs else 0,
+            ),
+            activity=[
+                InsightsActivityDay(date=day.isoformat(), **counts)
+                for day, counts in activity.items()
+            ],
+            word_buckets=[
+                InsightsWordBucket(
+                    label=label,
+                    count=sum(
+                        1
+                        for doc in docs
+                        if doc["word_count"] >= low
+                        and (high is None or doc["word_count"] <= high)
+                    ),
+                )
+                for label, low, high in WORD_BUCKETS
+            ],
+            top_documents=[
+                InsightsTopDocument(
+                    id=doc["id"],
+                    title=doc["title"],
+                    versions=doc["versions"],
+                    word_count=doc["word_count"],
+                    updated_at=doc["updated_at"],
+                )
+                for doc in top_docs
+            ],
+        )
 
     # ---- Search ----
 
