@@ -139,6 +139,46 @@ paths:
               schema:
                 $ref: "#/components/schemas/ValidationError"
 
+  /api/v1/documents/insights:
+    get:
+      operationId: getDocumentInsights
+      summary: Writing insights for the caller's own documents
+      description: |
+        Aggregates the caller's non-deleted, non-template documents and their
+        version history. `activity` has exactly `days` entries (UTC, oldest
+        first, zero-filled); `topDocuments` has at most 5 entries ordered by
+        version count descending.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 7
+            maximum: 90
+            default: 30
+      responses:
+        "200":
+          description: Writing insights
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentInsightsResponse"
+        "401":
+          description: Missing or invalid token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: days outside 7-90
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationError"
+
   /api/v1/documents/{document_id}:
     get:
       operationId: getDocument
@@ -863,6 +903,68 @@ components:
         created_at:
           type: string
           format: date-time
+
+    DocumentInsightsResponse:
+      type: object
+      required: [totals, activity, wordBuckets, topDocuments]
+      properties:
+        totals:
+          type: object
+          required: [documents, words, versions, avgWordsPerDoc]
+          properties:
+            documents:
+              type: integer
+            words:
+              type: integer
+            versions:
+              type: integer
+            avgWordsPerDoc:
+              type: integer
+        activity:
+          type: array
+          items:
+            type: object
+            required: [date, edits, created]
+            properties:
+              date:
+                type: string
+                format: date
+              edits:
+                type: integer
+                description: document_versions rows created that day
+              created:
+                type: integer
+                description: documents created that day
+        wordBuckets:
+          type: array
+          items:
+            type: object
+            required: [label, count]
+            properties:
+              label:
+                type: string
+                enum: ["0-100", "101-500", "501-1000", "1000+"]
+              count:
+                type: integer
+        topDocuments:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [id, title, versions, wordCount, updatedAt]
+            properties:
+              id:
+                type: string
+                format: uuid
+              title:
+                type: string
+              versions:
+                type: integer
+              wordCount:
+                type: integer
+              updatedAt:
+                type: string
+                format: date-time
 
     CommentCreate:
       type: object
