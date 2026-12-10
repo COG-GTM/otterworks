@@ -17,6 +17,7 @@ from app.db.session import get_db
 from app.schemas.document import (
     DocumentCreate,
     DocumentFromTemplate,
+    DocumentInsightsResponse,
     DocumentListResponse,
     DocumentPatch,
     DocumentResponse,
@@ -171,6 +172,18 @@ async def search_documents(
         size=size,
         pages=service.paginate(total, page, size),
     )
+
+
+@router.get("/insights", response_model=DocumentInsightsResponse)
+async def get_document_insights(
+    request: Request,
+    days: int = Query(30, ge=7, le=90),
+    db: AsyncSession = Depends(get_db),
+):
+    """Writing insights aggregated over the caller's own documents."""
+    user_id = _require_user_id(request)
+    await _maybe_inject_latency()
+    return await DocumentService(db).insights(user_id, days)
 
 
 @router.get("/exports", response_class=PlainTextResponse)
