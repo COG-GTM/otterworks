@@ -118,10 +118,10 @@ export function DocumentCard({ document, onDelete, onShare, view = "grid", onSta
         <div className="flex items-start justify-between mb-2">
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-gray-900 truncate">{document.title}</p>
-            <p className="flex text-xs text-gray-500 mt-0.5 whitespace-nowrap">
-              {ownerName && <span className="truncate">{ownerName}</span>}
+            <p className="flex overflow-hidden text-xs text-gray-500 mt-0.5 whitespace-nowrap">
+              {ownerName && <span className="truncate">{ownerName}{"\u00A0\u00B7"}</span>}
               <span className="flex-shrink-0">
-                {ownerName && "\u00A0\u00B7 "}
+                {ownerName && "\u00A0"}
                 {formatRelativeTime(document.updatedAt)}
                 {document.wordCount > 0 && ` \u00B7 ${document.wordCount.toLocaleString()} words`}
               </span>
