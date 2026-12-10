@@ -120,7 +120,7 @@ export function DocumentCard({ document, onDelete, onShare, view = "grid", onSta
             <p className="text-sm font-medium text-gray-900 truncate">{document.title}</p>
             <p className="flex overflow-hidden text-xs text-gray-500 mt-0.5 whitespace-nowrap">
               {ownerName && <span className="truncate">{ownerName}{"\u00A0\u00B7"}</span>}
-              <span className="flex-shrink-0">
+              <span className="flex-shrink-0 max-w-full truncate">
                 {ownerName && "\u00A0"}
                 {formatRelativeTime(document.updatedAt)}
                 {document.wordCount > 0 && ` \u00B7 ${document.wordCount.toLocaleString()} words`}
