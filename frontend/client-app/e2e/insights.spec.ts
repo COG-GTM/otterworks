@@ -66,7 +66,7 @@ test.describe("Writing Insights dashboard", () => {
     await page.getByRole("button", { name: "7d" }).click();
     await expect(page.getByRole("button", { name: "7d" })).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "90d" }).click();
-    await expect(page.getByText("over the last 90 days")).toBeVisible();
+    await expect(page.getByText("activity covers the last 90 days")).toBeVisible();
     await expect.poll(() => requestedDays).toEqual([30, 7, 90]);
   });
 
