@@ -18,6 +18,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { insightsApi } from "@/lib/api";
+import { useAuthStore } from "@/stores/auth-store";
 import { formatRelativeTime } from "@/lib/utils";
 import type { InsightsRangeDays } from "@/types";
 
@@ -35,9 +36,11 @@ export default function InsightsPage() {
 
 function InsightsContent() {
   const [days, setDays] = useState<InsightsRangeDays>(30);
+  const userId = useAuthStore((s) => s.user?.id);
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["insights", days],
+    queryKey: ["insights", userId, days],
     queryFn: () => insightsApi.get(days),
+    staleTime: 0,
   });
 
   const header = (
