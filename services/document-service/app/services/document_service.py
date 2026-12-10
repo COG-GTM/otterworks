@@ -2,10 +2,12 @@
 
 import html as html_mod
 import math
+from collections import Counter
+from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.document import Comment, Document, DocumentVersion, Template
@@ -13,6 +15,7 @@ from app.schemas.document import (
     CommentCreate,
     DocumentCreate,
     DocumentFromTemplate,
+    DocumentInsightsResponse,
     DocumentPatch,
     DocumentUpdate,
     TemplateCreate,
@@ -20,6 +23,9 @@ from app.schemas.document import (
 from app.services.event_publisher import event_publisher
 
 logger = structlog.get_logger()
+
+
+INSIGHTS_WORD_BUCKETS = ("0-100", "101-500", "501-1000", "1000+")
 
 
 def _word_count(text: str) -> int:
@@ -275,6 +281,115 @@ class DocumentService:
         q = q.offset((page - 1) * size).limit(size)
         result = await self.db.execute(q)
         return list(result.scalars().all()), total
+
+    # ---- Insights ----
+
+    async def insights(self, owner_id: UUID, days: int) -> DocumentInsightsResponse:
+        owned = (
+            Document.owner_id == owner_id,
+            Document.is_deleted.is_(False),
+            Document.is_template.is_(False),
+        )
+        bucket_columns = [
+            func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+            for condition in (
+                Document.word_count <= 100,
+                Document.word_count.between(101, 500),
+                Document.word_count.between(501, 1000),
+                Document.word_count > 1000,
+            )
+        ]
+        doc_count, word_total, *bucket_counts = (
+            await self.db.execute(
+                select(
+                    func.count(Document.id),
+                    func.coalesce(func.sum(Document.word_count), 0),
+                    *bucket_columns,
+                ).where(*owned)
+            )
+        ).one()
+        version_total = (
+            await self.db.execute(
+                select(func.count(DocumentVersion.id))
+                .join(Document, DocumentVersion.document_id == Document.id)
+                .where(*owned)
+            )
+        ).scalar_one()
+
+        today = datetime.now(UTC).date()
+        start_day = today - timedelta(days=days - 1)
+        window_start = datetime.combine(start_day, time.min, tzinfo=UTC)
+        created_rows = await self.db.execute(
+            select(Document.created_at).where(*owned, Document.created_at >= window_start)
+        )
+        edit_rows = await self.db.execute(
+            select(DocumentVersion.created_at)
+            .join(Document, DocumentVersion.document_id == Document.id)
+            .where(*owned, DocumentVersion.created_at >= window_start)
+        )
+        # Naive timestamps (SQLite) are stored as UTC.
+        created_by_day = Counter(
+            (ts if ts.tzinfo else ts.replace(tzinfo=UTC)).astimezone(UTC).date()
+            for ts in created_rows.scalars()
+        )
+        edits_by_day = Counter(
+            (ts if ts.tzinfo else ts.replace(tzinfo=UTC)).astimezone(UTC).date()
+            for ts in edit_rows.scalars()
+        )
+        activity = []
+        for offset in range(days):
+            day = start_day + timedelta(days=offset)
+            activity.append(
+                {
+                    "date": day.isoformat(),
+                    "edits": edits_by_day[day],
+                    "created": created_by_day[day],
+                }
+            )
+
+        version_count = func.count(DocumentVersion.id).label("versions")
+        top_rows = await self.db.execute(
+            select(
+                Document.id,
+                Document.title,
+                Document.word_count,
+                Document.updated_at,
+                version_count,
+            )
+            .outerjoin(DocumentVersion, DocumentVersion.document_id == Document.id)
+            .where(*owned)
+            .group_by(Document.id, Document.title, Document.word_count, Document.updated_at)
+            .order_by(version_count.desc(), Document.updated_at.desc())
+            .limit(5)
+        )
+
+        return DocumentInsightsResponse(
+            totals={
+                "documents": doc_count,
+                "words": word_total,
+                "versions": version_total,
+                "avg_words_per_doc": round(word_total / doc_count) if doc_count else 0,
+            },
+            activity=activity,
+            word_buckets=[
+                {"label": label, "count": count}
+                for label, count in zip(INSIGHTS_WORD_BUCKETS, bucket_counts, strict=True)
+            ],
+            top_documents=[
+                {
+                    "id": row.id,
+                    "title": row.title,
+                    "versions": row.versions,
+                    "word_count": row.word_count,
+                    "updated_at": (
+                        row.updated_at
+                        if row.updated_at.tzinfo
+                        else row.updated_at.replace(tzinfo=UTC)
+                    ),
+                }
+                for row in top_rows
+            ],
+        )
 
     # ---- Export ----
 

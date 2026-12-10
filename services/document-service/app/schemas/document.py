@@ -3,7 +3,8 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic.alias_generators import to_camel
 
 # ---- Document schemas ----
 
@@ -64,6 +65,46 @@ class DocumentListResponse(BaseModel):
     page: int
     size: int
     pages: int
+
+
+# ---- Insights schemas ----
+
+
+class _CamelModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class InsightsTotals(_CamelModel):
+    documents: int
+    words: int
+    versions: int
+    avg_words_per_doc: int
+
+
+class InsightsActivityDay(_CamelModel):
+    date: str
+    edits: int
+    created: int
+
+
+class InsightsWordBucket(_CamelModel):
+    label: str
+    count: int
+
+
+class InsightsTopDocument(_CamelModel):
+    id: UUID
+    title: str
+    versions: int
+    word_count: int
+    updated_at: datetime
+
+
+class DocumentInsightsResponse(_CamelModel):
+    totals: InsightsTotals
+    activity: list[InsightsActivityDay]
+    word_buckets: list[InsightsWordBucket]
+    top_documents: list[InsightsTopDocument]
 
 
 # ---- Version schemas ----
