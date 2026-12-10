@@ -20,6 +20,8 @@ const baseDoc: Document = {
   updatedAt: new Date().toISOString(),
 };
 
+const count = (1204).toLocaleString();
+
 function renderCard(doc: Document, view: "grid" | "list" = "grid") {
   return render(
     <MemoryRouter>
@@ -33,27 +35,27 @@ afterEach(() => useAuthStore.setState({ user: null }));
 describe("DocumentCard grid view", () => {
   it("shows owner, relative time and formatted word count", () => {
     renderCard(baseDoc);
-    const owner = screen.getByText("Jane Doe");
+    const owner = screen.getByText(/^Jane Doe/);
     expect(owner).toHaveClass("truncate");
-    expect(owner.closest("p")).toHaveTextContent(/^Jane Doe · .+ · 1,204 words$/);
+    expect(owner.closest("p")).toHaveTextContent(new RegExp(`^Jane Doe · .+ · ${count} words$`));
   });
 
   it("falls back to the signed-in user's name for their own documents", () => {
     useAuthStore.setState({ user: { id: "user-1", email: "jane@example.com", displayName: "Jane Doe" } });
     renderCard({ ...baseDoc, ownerName: "" });
-    expect(screen.getByText("Jane Doe").closest("p")).toHaveTextContent(/^Jane Doe · .+ · 1,204 words$/);
+    expect(screen.getByText(/^Jane Doe/).closest("p")).toHaveTextContent(new RegExp(`^Jane Doe · .+ · ${count} words$`));
   });
 
   it("drops the owner prefix when no owner name is known", () => {
     renderCard({ ...baseDoc, ownerName: "", title: "Orphan" });
-    const meta = screen.getByText(/1,204 words/).closest("p");
+    const meta = screen.getByText(new RegExp(`${count} words`)).closest("p");
     expect(meta).not.toHaveTextContent(/^\s*·/);
-    expect(meta).toHaveTextContent(/· 1,204 words$/);
+    expect(meta).toHaveTextContent(new RegExp(`· ${count} words$`));
   });
 
   it("omits the word count when the document is empty", () => {
     renderCard({ ...baseDoc, wordCount: 0 });
-    expect(screen.getByText("Jane Doe").closest("p")).not.toHaveTextContent(/words/);
+    expect(screen.getByText(/^Jane Doe/).closest("p")).not.toHaveTextContent(/words/);
   });
 });
 
