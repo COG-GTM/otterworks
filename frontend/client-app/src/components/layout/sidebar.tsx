@@ -1,5 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import {
+  BarChart3,
   Home,
   Clock,
   FolderOpen,
@@ -43,6 +44,7 @@ const navGroups: NavGroup[] = [
       { href: "/files", label: "Files", icon: FolderOpen },
       { href: "/documents", label: "Documents", icon: FileText },
       { href: "/search", label: "Search", icon: Search },
+      { href: "/insights", label: "Insights", icon: BarChart3 },
       { href: "/margins", label: "Margins", icon: TrendingUp },
     ],
   },

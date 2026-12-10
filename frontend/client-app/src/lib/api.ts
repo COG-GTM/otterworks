@@ -15,7 +15,9 @@ import type {
   UserSettings,
   PaginatedResponse,
   SharedUser,
+  WritingInsights,
 } from "@/types";
+import { buildInsightsMock } from "./insights-mock"; // PAR-54 TEMPORARY MOCK — parent removes at integration
 
 // Shape after the axios camelCase interceptor transforms the file-service response
 interface RawShareItem {
@@ -377,6 +379,20 @@ export const documentsApi = {
       params: { page: 1, size: limit },
     });
     return data.items ?? [];
+  },
+};
+
+// ── Writing insights ──────────────────────────────────────────
+// PAR-54 TEMPORARY MOCK switch — parent removes at integration (set VITE_INSIGHTS_MOCK=off to hit the real endpoint).
+const USE_INSIGHTS_MOCK = import.meta.env.VITE_INSIGHTS_MOCK !== "off";
+
+export const insightsApi = {
+  get: async (days = 30): Promise<WritingInsights> => {
+    if (USE_INSIGHTS_MOCK) return buildInsightsMock(days); // PAR-54 TEMPORARY MOCK — parent removes at integration
+    const { data } = await apiClient.get<WritingInsights>("/documents/insights", {
+      params: { days },
+    });
+    return data;
   },
 };
 

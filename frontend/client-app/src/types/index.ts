@@ -169,3 +169,39 @@ export interface SortConfig {
   field: SortField;
   direction: SortDirection;
 }
+
+// ── Writing insights (GET /documents/insights) ─────────────────
+export interface InsightsTotals {
+  documents: number;
+  words: number;
+  versions: number;
+  avgWordsPerDoc: number;
+}
+
+export interface InsightsActivityPoint {
+  date: string;
+  edits: number;
+  created: number;
+}
+
+export interface InsightsWordBucket {
+  label: string;
+  count: number;
+}
+
+export interface InsightsTopDocument {
+  id: string;
+  title: string;
+  versions: number;
+  wordCount: number;
+  updatedAt: string;
+}
+
+export interface WritingInsights {
+  totals: InsightsTotals;
+  activity: InsightsActivityPoint[];
+  wordBuckets: InsightsWordBucket[];
+  topDocuments: InsightsTopDocument[];
+}
+
+export type InsightsRange = 7 | 30 | 90;
