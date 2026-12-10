@@ -11,6 +11,7 @@ import {
   Trash2,
   Star,
   TrendingUp,
+  BarChart3,
   Menu,
   X,
   Plus,
@@ -44,6 +45,7 @@ const navGroups: NavGroup[] = [
       { href: "/documents", label: "Documents", icon: FileText },
       { href: "/search", label: "Search", icon: Search },
       { href: "/margins", label: "Margins", icon: TrendingUp },
+      { href: "/insights", label: "Insights", icon: BarChart3 },
     ],
   },
   {

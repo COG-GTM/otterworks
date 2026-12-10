@@ -197,7 +197,7 @@ lint: ## Lint all services
 	@echo "=== Document Service ===" && cd services/document-service && ruff check .
 	@echo "=== Collab Service ===" && cd services/collab-service && npm run lint
 	@echo "=== Search Service ===" && cd services/search-service && ruff check .
-	@echo "=== Web Frontend ===" && cd frontend/web-app && npm run lint
+	@echo "=== Web Frontend ===" && cd frontend/client-app && npm run lint
 	@echo "=== Admin Dashboard ===" && cd frontend/admin-dashboard && npm run lint
 
 # --- Synthetic Test Data ---

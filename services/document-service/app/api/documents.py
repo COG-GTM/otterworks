@@ -22,6 +22,7 @@ from app.schemas.document import (
     DocumentResponse,
     DocumentUpdate,
     DocumentVersionResponse,
+    InsightsResponse,
 )
 from app.services.document_query_repository import DocumentQueryRepository
 from app.services.document_service import DocumentService
@@ -151,6 +152,18 @@ async def create_document_no_slash(
     """Create a new document (no trailing slash)."""
     await _maybe_inject_latency()
     return await _do_create_document(body, request, db)
+
+
+@router.get("/insights", response_model=InsightsResponse)
+async def get_insights(
+    request: Request,
+    days: int = Query(30, ge=7, le=90),
+    db: AsyncSession = Depends(get_db),
+):
+    """Writing insights for the caller's own non-deleted documents."""
+    await _maybe_inject_latency()
+    user_id = _require_user_id(request)
+    return await DocumentService(db).insights(user_id, days)
 
 
 @router.get("/search", response_model=DocumentListResponse)
