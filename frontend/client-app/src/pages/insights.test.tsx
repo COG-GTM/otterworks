@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WritingInsights } from "@/types";
+import { useAuthStore } from "@/stores/auth-store";
 import InsightsPage from "./insights";
 
 const { getInsights } = vi.hoisted(() => ({ getInsights: vi.fn() }));
@@ -47,6 +48,7 @@ const empty: WritingInsights = {
 };
 
 function renderPage() {
+  useAuthStore.setState({ user: { id: "user-1", email: "u@example.com", displayName: "U" } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>

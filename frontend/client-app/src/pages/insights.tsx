@@ -41,6 +41,7 @@ function InsightsContent() {
     queryKey: ["insights", userId, days],
     queryFn: () => insightsApi.get(days),
     staleTime: 0,
+    enabled: !!userId,
   });
 
   const header = (
