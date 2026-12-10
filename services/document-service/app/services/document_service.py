@@ -283,6 +283,8 @@ class DocumentService:
                 DocumentVersion.document_id,
                 func.count(DocumentVersion.id).label("version_count"),
             )
+            .join(Document, Document.id == DocumentVersion.document_id)
+            .where(Document.owner_id == owner_id, Document.is_deleted.is_(False))
             .group_by(DocumentVersion.document_id)
             .subquery()
         )
