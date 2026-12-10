@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { FileText, GitCommitHorizontal, Plus, Sigma, Type } from "lucide-react";
@@ -35,17 +35,23 @@ export default function InsightsPage() {
 
 function InsightsContent() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [days, setDays] = useState<InsightsRange>(30);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["documents", "insights", days],
     queryFn: () => insightsApi.get(days),
     placeholderData: keepPreviousData,
+    refetchOnMount: "always",
   });
 
   const createMutation = useMutation({
     mutationFn: (title: string) => documentsApi.create(title),
-    onSuccess: (doc) => navigate(`/documents/${doc.id}`),
+    onSuccess: (doc) => {
+      queryClient.invalidateQueries({ queryKey: ["documents"] });
+      queryClient.invalidateQueries({ queryKey: ["storage", "usage"] });
+      navigate(`/documents/${doc.id}`);
+    },
     onError: () => toast.error("Failed to create document"),
   });
 
@@ -156,7 +162,7 @@ function InsightsContent() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-xl border border-gray-200 p-5" data-testid="activity-chart">
-          <h2 className="text-sm font-semibold text-gray-700 mb-3">Activity ({days}d)</h2>
+          <h2 className="text-sm font-semibold text-gray-700 mb-3">Activity ({data.activity.length}d)</h2>
           <ResponsiveContainer width="100%" height={260}>
             <AreaChart data={data.activity}>
               <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
