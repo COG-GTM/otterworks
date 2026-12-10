@@ -116,7 +116,8 @@ msbuild OtterWorks.Desktop.sln -restore -p:Configuration=Release -p:TargetFramew
 .\OtterWorks.Desktop\bin\Release\net48\OtterWorks.Desktop.exe             # .NET Framework 4.8
 ```
 
-Or press **F5** in Visual Studio.
+Or press **F5** in Visual Studio 2026 (18.x). Visual Studio 2022 cannot build the
+`net10.0-windows` target, so F5 there fails; use the `dotnet build` / `msbuild` commands above.
 
 ## End-to-end flow
 
