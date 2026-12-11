@@ -346,11 +346,21 @@ async def test_api_diff_errors(client: AsyncClient, owner_id: uuid.UUID):
     )
     assert same_resp.status_code == 400
 
-    # 404 for unknown version
+    # 404 for unknown version (including out-of-range int32 values)
     unknown_to = await client.get(
         f"/api/v1/documents/{doc_id}/diff", params={"from": 1, "to": 99}
     )
     assert unknown_to.status_code == 404
+
+    overflow_to = await client.get(
+        f"/api/v1/documents/{doc_id}/diff", params={"from": 1, "to": 2_147_483_648}
+    )
+    assert overflow_to.status_code == 404
+
+    non_positive_from = await client.get(
+        f"/api/v1/documents/{doc_id}/diff", params={"from": 0, "to": 1}
+    )
+    assert non_positive_from.status_code == 404
 
     unknown_from = await client.get(
         f"/api/v1/documents/{doc_id}/diff", params={"from": 99, "to": 1}
@@ -427,9 +437,14 @@ async def test_api_restore_version_errors(client: AsyncClient, owner_id: uuid.UU
     )
     doc_id = create_resp.json()["id"]
 
-    # 404 unknown version
+    # 404 unknown version (including out-of-range int32)
     unknown_ver = await client.post(f"/api/v1/documents/{doc_id}/restore/42")
     assert unknown_ver.status_code == 404
+
+    overflow_ver = await client.post(
+        f"/api/v1/documents/{doc_id}/restore/2147483648"
+    )
+    assert overflow_ver.status_code == 404
 
     # 404 unknown document
     unknown_doc = await client.post(f"/api/v1/documents/{uuid.uuid4()}/restore/1")

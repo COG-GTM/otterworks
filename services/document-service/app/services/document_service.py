@@ -25,6 +25,8 @@ from app.services.event_publisher import event_publisher
 
 logger = structlog.get_logger()
 
+_MAX_VERSION_NUMBER = 2_147_483_647
+
 
 def _word_count(text: str) -> int:
     return len(text.split()) if text else 0
@@ -334,6 +336,8 @@ class DocumentService:
     async def get_version_by_number(
         self, document_id: UUID, version_number: int
     ) -> DocumentVersion | None:
+        if version_number < 1 or version_number > _MAX_VERSION_NUMBER:
+            return None
         result = await self.db.execute(
             select(DocumentVersion)
             .where(
