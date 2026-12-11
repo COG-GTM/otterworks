@@ -11,7 +11,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-from alembic import context, op
+from alembic import op
 
 revision: str = "002"
 down_revision: str | None = "001"
@@ -20,10 +20,8 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # The service's startup create_all may already have made the table.
-    # Offline (--sql) runs have no database to inspect, so they always emit it.
-    if not context.is_offline_mode() and sa.inspect(op.get_bind()).has_table("share_links"):
-        return
+    # IF NOT EXISTS: the service's startup create_all may already have made these,
+    # and offline (--sql) output cannot inspect the database first.
     op.create_table(
         "share_links",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
@@ -32,7 +30,6 @@ def upgrade() -> None:
             postgresql.UUID(as_uuid=True),
             sa.ForeignKey("documents.id", ondelete="CASCADE"),
             nullable=False,
-            index=True,
         ),
         sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
         sa.Column(
@@ -41,6 +38,10 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.func.now(),
         ),
+        if_not_exists=True,
+    )
+    op.create_index(
+        "ix_share_links_document_id", "share_links", ["document_id"], if_not_exists=True
     )
 
 
