@@ -21,7 +21,7 @@ export const POST = withSession(async (req: NextRequest, { actor, params }) => {
   const id = params?.id;
   if (!id) return error(400, "missing id");
 
-  const body = (await req.json().catch(() => ({}))) as RedeployRequest;
+  const body = ((await req.json().catch(() => null)) ?? {}) as RedeployRequest;
   const imageTag =
     typeof body.image_tag === "string" && body.image_tag.trim() ? body.image_tag.trim() : undefined;
   if (imageTag !== undefined && !IMAGE_TAG_RE.test(imageTag)) return error(400, "invalid image_tag");
