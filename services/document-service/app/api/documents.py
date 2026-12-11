@@ -82,7 +82,7 @@ def _extract_user_id(request: Request) -> UUID | None:
                 payload = jwt.decode(
                     token,
                     secret,
-                    algorithms=["HS256", "HS384"],
+                    algorithms=["HS256", "HS384", "HS512"],
                     audience=os.environ.get("JWT_AUDIENCE") or "otterworks",
                 )
                 user_id_str = payload.get("user_id") or payload.get("sub")
