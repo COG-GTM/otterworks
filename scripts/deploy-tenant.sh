@@ -59,7 +59,10 @@ done
 [ -n "${ATTENDEE_ID}" ] || { err "Usage: $0 <ATTENDEE_ID> [--tier A|B] [--image-tag TAG] [--branch BRANCH] [--ttl 8h|never] [--profile core|full]"; exit 1; }
 case "${TIER}" in A|B) ;; *) err "--tier must be A or B"; exit 1 ;; esac
 case "${PROFILE}" in core|full) ;; *) err "--profile must be core or full"; exit 1 ;; esac
-[ -z "${IMAGE_TAG_OVERRIDE}" ] || require_image_tag "--image-tag" "${IMAGE_TAG_OVERRIDE}"
+[ -z "${IMAGE_TAG_OVERRIDE}" ] || require_image_tag "--image-tag" "${IMAGE_TAG_OVERRIDE}" || exit 1
+for var in ${!BUG_IMAGE_TAG_@}; do
+  require_image_tag "${var}" "${!var}" || exit 1
+done
 mapfile -t TENANT_SERVICES < <(profile_services "${PROFILE}")
 
 require_bins aws kubectl helm terraform jq
@@ -436,7 +439,7 @@ deploy_service() {
     warn "No image in ECR for ${service}; skipping."
     return 0
   fi
-  require_image_tag "${service}" "${tag}"
+  require_image_tag "${service}" "${tag}" || return 1
 
   build_helm_args "${service}"
   local secret_file="" secret_args=()

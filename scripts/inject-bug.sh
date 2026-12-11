@@ -31,7 +31,7 @@ done
 
 [ -n "${ATTENDEE_ID}" ] && [ -n "${SCENARIO}" ] || {
   err "Usage: $0 <ATTENDEE_ID> <list|reset|scenario> [--image-tag TAG]"; exit 1; }
-[ -z "${IMAGE_TAG_ARG}" ] || require_image_tag "--image-tag" "${IMAGE_TAG_ARG}"
+[ -z "${IMAGE_TAG_ARG}" ] || require_image_tag "--image-tag" "${IMAGE_TAG_ARG}" || exit 1
 
 require_bins kubectl
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
