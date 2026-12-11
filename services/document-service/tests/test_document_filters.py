@@ -96,3 +96,65 @@ async def test_unfiltered_list_is_unchanged(client: AsyncClient, owner_id: uuid.
 
     assert resp.status_code == 200
     assert resp.json()["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_title_tautology_does_not_cross_owners(client: AsyncClient, owner_id: uuid.UUID):
+    await _create(client, owner_id, "My plan")
+    await _create(client, uuid.uuid4(), "Victim secret")
+
+    for title in ("x' OR '1'='1", "x%') OR 1=1 --"):
+        resp = await client.get("/api/v1/documents/", params={"title": title})
+
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["total"] == 0
+        assert resp.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_content_type_tautology_does_not_cross_owners(
+    client: AsyncClient, owner_id: uuid.UUID
+):
+    await _create(client, owner_id, "Mine", content_type="text/markdown")
+    await _create(client, uuid.uuid4(), "Theirs", content_type="text/markdown")
+
+    resp = await client.get(
+        "/api/v1/documents/", params={"content_type": "text/markdown' OR '1'='1"}
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_title_with_quote_matches_literally(client: AsyncClient, owner_id: uuid.UUID):
+    await _create(client, owner_id, "O'Brien plan")
+    await _create(client, uuid.uuid4(), "O'Brien other")
+
+    resp = await client.get("/api/v1/documents/", params={"title": "o'brien"})
+
+    assert resp.status_code == 200, resp.text
+    assert [item["title"] for item in resp.json()["items"]] == ["O'Brien plan"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"sort": "id;select 1"},
+        {"sort": "(SELECT 1)"},
+        {"sort": "title", "direction": "desc; DROP TABLE documents"},
+    ],
+)
+async def test_unlisted_sort_or_direction_is_rejected(
+    client: AsyncClient, owner_id: uuid.UUID, params: dict
+):
+    await _create(client, owner_id, "Plan")
+
+    resp = await client.get("/api/v1/documents/", params=params)
+
+    assert resp.status_code == 400
+    detail = resp.json()["detail"].lower()
+    assert "select" not in detail
+    assert "syntax" not in detail
+    assert "documents" not in detail
