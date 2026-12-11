@@ -21,6 +21,8 @@ The dashboard is a **Next.js** app (server + UI in one deployable) in namespace
   atomic lock (409 if taken), upsert `TENANT#`, enqueue a **deploy runner Job**, status
   `deploying`. Returns the `Tenant`. `ttl: "never"` and `persistent: true` mean the same thing
   and are accepted only for an id in `PERPETUAL_TENANT_IDS` (403 otherwise).
+  `image_tag` must be a Docker tag (`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`); anything else is a
+  400 and no Job is created. The same rule applies to `redeploy`.
 - `POST /api/tenants/:id/redeploy` `{ branch?, image_tag? }` → enqueue a **deploy runner Job**
   for a tenant that is already checked out. This is the CD entry point. Keeps the owner, the
   branch and the **remaining TTL** — a push must never extend an environment's life. 409 if the
