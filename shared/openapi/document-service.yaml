@@ -19,8 +19,8 @@ paths:
       operationId: listDocuments
       summary: List documents with optional filtering and pagination
       description: |
-        Returns a paginated list of documents. If no owner_id is specified,
-        the user is extracted from the JWT token.
+        Returns a paginated list of the caller's documents. The owner is always
+        the authenticated caller; an owner_id other than the caller's is rejected.
       parameters:
         - name: owner_id
           in: query
@@ -58,6 +58,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DocumentListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: owner_id is not the authenticated caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     post:
       operationId: createDocument
       summary: Create a new document
@@ -102,7 +114,9 @@ paths:
   /api/v1/documents/search:
     get:
       operationId: searchDocuments
-      summary: Search documents by title or content
+      summary: Search the caller's documents by title or content
+      security:
+        - bearerAuth: []
       parameters:
         - name: q
           in: query
@@ -132,6 +146,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DocumentListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
           description: Validation error (empty query)
           content:
