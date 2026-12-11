@@ -197,6 +197,9 @@ YAML
 # ---------- Per-tenant JWT signing key + audience ----------
 # Tokens from one tenant must never validate on another, so the platform-wide
 # JWT_SECRET is never used here. See ensure_tenant_jwt_secret.
+JWT_KEY_IS_NEW=false
+[ -z "$(kubectl -n "${NS}" get secret "${TENANT_JWT_SECRET_NAME}" --ignore-not-found -o name)" ] &&
+  JWT_KEY_IS_NEW=true
 JWT_SECRET="$(ensure_tenant_jwt_secret "${NS}")" ||
   { err "Unable to read or create the JWT signing key in ${NS}"; exit 1; }
 [ -n "${JWT_SECRET}" ] || { err "Empty JWT signing key in ${NS}"; exit 1; }
@@ -477,6 +480,13 @@ FAILED=()
 for service in "${TENANT_SERVICES[@]}"; do
   deploy_service "${service}" || FAILED+=("${service}")
 done
+# Pods read JWT_SECRET only at start and a same-tag helm upgrade does not restart
+# them, so a new key would leave issuers and validators on different keys.
+if [ "${JWT_KEY_IS_NEW}" = true ]; then
+  for service in api-gateway auth-service document-service collab-service admin-service; do
+    kubectl -n "${NS}" rollout restart "deployment/${service}" >/dev/null 2>&1 || true
+  done
+fi
 
 # ---------- Shared ingress (host/path routing, ONE shared ALB/NLB) ----------
 apply_ingress() {

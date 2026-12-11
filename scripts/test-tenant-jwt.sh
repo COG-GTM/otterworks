@@ -63,6 +63,16 @@ fi
 KUBECTL_FAIL_GET=false
 check "key survives the failed read" "$(ensure_tenant_jwt_secret otterworks-a)" "${A1}"
 
+openssl() { return 1; }
+if ensure_tenant_jwt_secret otterworks-c >/dev/null 2>&1; then
+  nope "a failed key generation must fail"
+else
+  ok "a failed key generation fails"
+fi
+unset -f openssl
+[ ! -f "${STORE}/otterworks-c" ] && ok "a failed key generation stores no empty key" ||
+  nope "a failed key generation stored an empty key"
+
 echo "deploy-tenant.sh wiring"
 
 DEPLOY="${SCRIPT_DIR}/deploy-tenant.sh"
@@ -72,6 +82,8 @@ check "deploy never falls back to an inherited JWT_SECRET" \
   "$(grep -c 'JWT_SECRET:-' "${DEPLOY}")" "0"
 check "deploy binds tokens to the tenant namespace" \
   "$(grep -c 'T_JWT_AUDIENCE="${NS}"' "${DEPLOY}")" "1"
+check "deploy restarts the JWT services when the key is new" \
+  "$(grep -c 'rollout restart "deployment/${service}"' "${DEPLOY}")" "1"
 
 echo "helm wiring"
 
