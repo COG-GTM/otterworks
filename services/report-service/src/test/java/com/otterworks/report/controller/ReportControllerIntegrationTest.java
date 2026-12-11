@@ -81,11 +81,30 @@ public class ReportControllerIntegrationTest {
                 ReportCategory.AUDIT_LOG, ReportType.CSV, "integration-user-2");
 
         mockMvc.perform(post("/api/v1/reports")
+                        .header("X-User-Roles", "USER,ADMIN")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.reportType", is("CSV")))
                 .andExpect(jsonPath("$.category", is("AUDIT_LOG")));
+    }
+
+    @Test
+    public void createAuditReportWithoutAdminRoleReturns403() throws Exception {
+        for (ReportCategory category : new ReportCategory[] {ReportCategory.AUDIT_LOG, ReportCategory.COMPLIANCE}) {
+            ReportRequest request = buildRequest("Non-admin audit report", category, ReportType.CSV, "integration-user-5");
+
+            mockMvc.perform(post("/api/v1/reports")
+                            .header("X-User-Roles", "USER")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isForbidden());
+
+            mockMvc.perform(post("/api/v1/reports")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isForbidden());
+        }
     }
 
     @Test
@@ -165,9 +184,9 @@ public class ReportControllerIntegrationTest {
     @Test
     public void listReportsByUserIdReturnsArray() throws Exception {
         String userId = "list-test-user-" + System.currentTimeMillis();
-        createReportAndReturnId("List Test 1", ReportCategory.AUDIT_LOG,
+        createReportAndReturnId("List Test 1", ReportCategory.USAGE_ANALYTICS,
                 ReportType.CSV, userId);
-        createReportAndReturnId("List Test 2", ReportCategory.AUDIT_LOG,
+        createReportAndReturnId("List Test 2", ReportCategory.USAGE_ANALYTICS,
                 ReportType.PDF, userId);
 
         mockMvc.perform(get("/api/v1/reports").param("userId", userId))

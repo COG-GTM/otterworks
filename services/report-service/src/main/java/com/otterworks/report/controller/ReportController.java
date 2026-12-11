@@ -1,6 +1,7 @@
 package com.otterworks.report.controller;
 
 import com.otterworks.report.model.Report;
+import com.otterworks.report.model.ReportCategory;
 import com.otterworks.report.model.ReportRequest;
 import com.otterworks.report.model.ReportResponse;
 import com.otterworks.report.model.ReportStatus;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -66,10 +68,21 @@ public class ReportController {
     @ApiOperation(value = "Create a new report", notes = "Submits a report generation request. The report is generated asynchronously.")
     @ApiResponses({
             @ApiResponse(code = 202, message = "Report request accepted"),
-            @ApiResponse(code = 400, message = "Invalid request")
+            @ApiResponse(code = 400, message = "Invalid request"),
+            @ApiResponse(code = 403, message = "Audit and compliance reports require the ADMIN role")
     })
     public ResponseEntity<ReportResponse> createReport(
-            @Valid @RequestBody ReportRequest request) {
+            @Valid @RequestBody ReportRequest request,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+
+        // Audit and compliance reports are built from the tenant's audit trail, which only admins may read.
+        boolean auditData = request.getCategory() == ReportCategory.AUDIT_LOG
+                || request.getCategory() == ReportCategory.COMPLIANCE;
+        boolean admin = roles != null && java.util.Arrays.stream(roles.split(","))
+                .anyMatch(role -> role.trim().equalsIgnoreCase("ADMIN"));
+        if (auditData && !admin) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
         logger.info("Report request: name={}, category={}, type={}, by={}",
                 request.getReportName(), request.getCategory(),
