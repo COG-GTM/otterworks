@@ -6,6 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.document import DocumentVersion
 from app.schemas.document import DocumentCreate, DocumentUpdate
 from app.services.document_service import DocumentService, compute_line_diff
 from tests.conftest import bearer_auth
@@ -164,6 +165,35 @@ async def test_service_restore_version_by_number_preserves_history(
         await service.restore_version_by_number(doc.id, 999, restored_by=restorer_id)
         is None
     )
+
+
+@pytest.mark.asyncio
+async def test_service_handles_duplicate_version_numbers(
+    db_session: AsyncSession, owner_id: uuid.UUID
+):
+    service = DocumentService(db_session)
+    doc = await service.create(
+        DocumentCreate(title="V1", content="v1 content", owner_id=owner_id)
+    )
+    await service.update(doc.id, DocumentUpdate(title="V2a", content="v2 first"))
+
+    # Simulate concurrent write producing a duplicate version_number=2 row
+    dup = DocumentVersion(
+        document_id=doc.id,
+        version_number=2,
+        title="V2b",
+        content="v2 second",
+        created_by=owner_id,
+    )
+    db_session.add(dup)
+    await db_session.commit()
+
+    ver = await service.get_version_by_number(doc.id, 2)
+    assert ver is not None
+    diff = await service.diff_versions(doc.id, 1, 2)
+    assert diff is not None
+    restored = await service.restore_version_by_number(doc.id, 2, restored_by=owner_id)
+    assert restored is not None
 
 
 # ---- API tests: GET /api/v1/documents/{id}/diff ----

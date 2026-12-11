@@ -335,12 +335,15 @@ class DocumentService:
         self, document_id: UUID, version_number: int
     ) -> DocumentVersion | None:
         result = await self.db.execute(
-            select(DocumentVersion).where(
+            select(DocumentVersion)
+            .where(
                 DocumentVersion.document_id == document_id,
                 DocumentVersion.version_number == version_number,
             )
+            .order_by(DocumentVersion.created_at.desc(), DocumentVersion.id.desc())
+            .limit(1)
         )
-        return result.scalar_one_or_none()
+        return result.scalars().first()
 
     async def diff_versions(
         self, document_id: UUID, from_version: int, to_version: int
