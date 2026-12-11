@@ -16,10 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
 from app.schemas.document import (
     DocumentCreate,
+    DocumentDiffResponse,
     DocumentFromTemplate,
     DocumentListResponse,
     DocumentPatch,
     DocumentResponse,
+    DocumentRestoreResponse,
     DocumentUpdate,
     DocumentVersionResponse,
 )
@@ -458,6 +460,71 @@ async def restore_version(
         version_id=str(version_id),
     )
     return document
+
+
+@router.get("/{document_id}/diff", response_model=DocumentDiffResponse)
+async def diff_document_versions(
+    document_id: UUID,
+    request: Request,
+    from_version: int = Query(..., alias="from"),
+    to_version: int = Query(..., alias="to"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return a structured line-level diff between two document versions."""
+    user_id = _require_user_id(request)
+    service = DocumentService(db)
+    document = await service.get(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    _ensure_owner(document, user_id)
+
+    if from_version == to_version:
+        raise HTTPException(
+            status_code=400, detail="from and to versions must differ"
+        )
+
+    diff = await service.diff_versions(document_id, from_version, to_version)
+    if not diff:
+        raise HTTPException(status_code=404, detail="Document version not found")
+    return diff
+
+
+@router.post(
+    "/{document_id}/restore/{version}",
+    response_model=DocumentRestoreResponse,
+)
+async def restore_version_by_number(
+    document_id: UUID,
+    version: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Restore a document to a target version number by creating a new version."""
+    user_id = _require_user_id(request)
+    service = DocumentService(db)
+    existing = await service.get(document_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Document not found")
+    _ensure_owner(existing, user_id)
+
+    document = await service.restore_version_by_number(
+        document_id, version, restored_by=user_id
+    )
+    if not document:
+        raise HTTPException(status_code=404, detail="Document version not found")
+
+    logger.info(
+        "document_version_restored",
+        document_id=str(document_id),
+        restored_from_version=version,
+        new_version=document.version,
+        restored_by=str(user_id),
+    )
+    return DocumentRestoreResponse(
+        **DocumentResponse.model_validate(document).model_dump(),
+        restored_from_version=version,
+        restored_by=user_id,
+    )
 
 
 @router.post("/{document_id}/share")

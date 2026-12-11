@@ -1,6 +1,7 @@
 """Pydantic schemas for request/response validation."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
@@ -79,6 +80,35 @@ class DocumentVersionResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class DiffBlock(BaseModel):
+    type: Literal["added", "removed", "unchanged"]
+    lines: list[str]
+    from_start: int | None = None
+    to_start: int | None = None
+
+
+class DocumentDiffSummary(BaseModel):
+    added: int
+    removed: int
+    unchanged: int
+
+
+class DocumentDiffResponse(BaseModel):
+    document_id: UUID
+    from_version: int
+    to_version: int
+    from_title: str
+    to_title: str
+    title_changed: bool
+    blocks: list[DiffBlock]
+    summary: DocumentDiffSummary
+
+
+class DocumentRestoreResponse(DocumentResponse):
+    restored_from_version: int
+    restored_by: UUID
 
 
 # ---- Comment schemas ----
