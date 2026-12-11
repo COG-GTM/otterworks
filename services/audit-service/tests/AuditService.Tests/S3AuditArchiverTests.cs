@@ -57,6 +57,26 @@ public class S3AuditArchiverTests
     }
 
     [Fact]
+    public async Task ExportAsync_WithKeyPrefix_ShouldWriteUnderPrefix()
+    {
+        var from = DateTime.UtcNow.AddDays(-1);
+        var to = DateTime.UtcNow;
+        _mockRepository.Setup(r => r.GetEventsByDateRangeAsync(from, to)).ReturnsAsync(new List<AuditEvent>());
+        _mockS3.Setup(s => s.PutObjectAsync(It.IsAny<PutObjectRequest>(), default)).ReturnsAsync(new PutObjectResponse());
+        var archiver = new S3AuditArchiver(
+            _mockS3.Object,
+            _mockRepository.Object,
+            Options.Create(new AwsSettings { S3ArchiveBucket = "test-archive-bucket", S3KeyPrefix = "tenants/alice/" }),
+            _mockLogger.Object);
+
+        await archiver.ExportAsync(from, to, "json");
+
+        _mockS3.Verify(s => s.PutObjectAsync(It.Is<PutObjectRequest>(req =>
+            req.Key.StartsWith("tenants/alice/audit-exports/")),
+            default), Times.Once);
+    }
+
+    [Fact]
     public async Task ExportAsync_WithCsvFormat_ShouldUploadCsvToS3()
     {
         var from = DateTime.UtcNow.AddDays(-7);

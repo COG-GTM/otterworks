@@ -15,7 +15,7 @@ cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 |---|---|
 | `scripts/tenant-platform-baseline.sh` | **Run once.** Installs the SHARED ingress-nginx (one NLB) and the namespace TTL reaper CronJob. |
 | `scripts/deploy-tenant.sh <ID> [--tier A\|B] [--image-tag TAG] [--ttl 8h] [--host-suffix DOMAIN]` | Deploy/redeploy one tenant. |
-| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-trust]` | Delete one tenant (namespace + per-tenant DB + IRSA trust). |
+| `scripts/teardown-tenant.sh <ID> [--keep-db] [--keep-aws]` | Delete one tenant (namespace + per-tenant DB + its IRSA roles, DynamoDB tables and S3 prefix). |
 | `scripts/inject-bug.sh <ID> <list\|reset\|scenario>` | Inject/clear a per-tenant bug (chaos flag / config / image). |
 | `scripts/tenant-scale.sh <ID> <up\|down>` | Scale a tenant's compute to zero (or back) between sessions. |
 | `scripts/bug-catalog.yaml` | The demo-scenario → variant registry. |
@@ -67,20 +67,20 @@ through the one shared ingress/NLB.
 | Chaos flags / sessions / collab | **per-tenant in-cluster Redis** (`redis.<ns>`) — chaos keys are un-prefixed, so a shared Redis would leak bug injection across tenants; a dedicated Redis fully isolates it |
 | Search | **per-tenant in-cluster MeiliSearch** |
 | Relational data | **per-tenant RDS database** `otterworks_<ID>` on the shared instance (auth-service Flyway + document-service `create_all` self-provision the schema on boot) |
-| Object storage | shared `otterworks-files-dev` bucket (objects keyed by UUID); listing is driven by the per-tenant DB / DynamoDB, so no cross-tenant listing |
-| DynamoDB / S3 access | shared per-service **IRSA roles**; `deploy-tenant.sh` extends each role's trust policy to the tenant namespace's service accounts (dev-reuse model; the Terraform `modules/irsa` change makes this the reproducible default) |
+| Object storage | shared `otterworks-files-dev` bucket, but every tenant object lives under `tenants/<ID>/` and the tenant role can reach nothing else |
+| DynamoDB / S3 access | **per-tenant IRSA roles** `ot-<ID>.<svc>` (path `/otterworks-tenant/`, `otterworks-tenant-boundary` permissions boundary) trusted only by `system:serviceaccount:otterworks-<ID>:<svc>`, scoped to `tenants/<ID>/` and per-tenant DynamoDB tables `otterworks-tenant-<ID>.<table>`. The shared per-service roles trust only the golden namespace. |
 
-**Tier A (default, implemented):** shared physical stores, isolated logically as
-above. Blast radius: the shared S3 bucket and DynamoDB dev tables are physically
-shared (mitigated because listings come from the per-tenant DB and objects use
-UUID keys). Redis, MeiliSearch and the relational DB are fully per-tenant.
+**Prerequisite:** tenant roles are created with the `otterworks-tenant-boundary`
+permissions boundary, which `demo-platform/infra/terraform` (`iam_dashboard.tf`)
+creates. Apply that stack before the first tenant deploy, or `ensure_tenant_aws`
+fails and the deploy aborts.
 
-**Tier B (data-isolated):** additionally provision per-tenant DynamoDB tables and
-scoped IRSA. **Not enabled by default** because the shared file-service IAM
-policy is pinned to the `*-dev` table ARNs; enabling Tier B requires broadening
-that policy resource to `otterworks-*` (or minting per-tenant roles) — see
-"Known limitations". The per-tenant RDS database already gives Tier-B-grade
-isolation for all Postgres-backed services today.
+**Tier A (default, implemented):** isolated as above. The S3 bucket is shared
+physically, but each tenant's role can only reach `tenants/<ID>/`; DynamoDB
+tables, Redis, MeiliSearch and the relational DB are per-tenant.
+
+AWS data (S3/DynamoDB) is isolated by IAM for every tier: each tenant has its
+own scoped roles and tables (`ensure_tenant_aws` in `scripts/lib/tenant-common.sh`).
 
 ## Bug injection (per tenant, never touches others)
 
@@ -130,7 +130,7 @@ Stood up `a01` + `a02` concurrently on the shared cluster and confirmed:
   (0 running pods), `up` restores them; the reaper kept both live tenants and
   deleted a synthetic expired namespace.
 - **Teardown/cleanup:** both tenants removed — namespaces gone, per-tenant DBs
-  dropped, and tenant subjects removed from the shared IRSA role trust policies.
+  dropped, and tenant IRSA roles and DynamoDB tables deleted.
 
 Note: the 2-node SPOT group is sized for the golden app; running two extra full
 tenants required scaling the shared node group to 4 (`t3.large` SPOT). Size the
