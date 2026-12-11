@@ -64,6 +64,7 @@ jobs:
             demo-platform:
               - 'demo-platform/**'
               - 'scripts/**'
+              - 'infrastructure/helm/**'
             infrastructure:
               - 'infrastructure/**'
             report-service:
@@ -390,6 +391,8 @@ jobs:
         working-directory: demo-platform/dashboard
       - run: npm run lint
         working-directory: demo-platform/dashboard
+      - run: npm test
+        working-directory: demo-platform/dashboard
       # Scoped to the control plane. `scripts/` has a backlog of findings that
       # would make this gate permanently red, and so ignored; widen it once
       # that is cleared.
@@ -398,6 +401,8 @@ jobs:
       - run: ./demo-platform/reaper/test-idle-suspend.sh
       - run: ./demo-platform/reaper/test-infra-sweep.sh
       - run: ./demo-platform/reaper/test-orphan-sweep.sh
+      - run: ./scripts/test-image-tag-validation.sh
+      - run: ./infrastructure/helm/test-image-values-quoting.sh
 
   # Terraform validation for the demo control plane's own stack
   demo-platform-terraform:

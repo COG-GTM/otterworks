@@ -59,6 +59,7 @@ done
 [ -n "${ATTENDEE_ID}" ] || { err "Usage: $0 <ATTENDEE_ID> [--tier A|B] [--image-tag TAG] [--branch BRANCH] [--ttl 8h|never] [--profile core|full]"; exit 1; }
 case "${TIER}" in A|B) ;; *) err "--tier must be A or B"; exit 1 ;; esac
 case "${PROFILE}" in core|full) ;; *) err "--profile must be core or full"; exit 1 ;; esac
+[ -z "${IMAGE_TAG_OVERRIDE}" ] || require_image_tag "--image-tag" "${IMAGE_TAG_OVERRIDE}"
 mapfile -t TENANT_SERVICES < <(profile_services "${PROFILE}")
 
 require_bins aws kubectl helm terraform jq
@@ -435,6 +436,7 @@ deploy_service() {
     warn "No image in ECR for ${service}; skipping."
     return 0
   fi
+  require_image_tag "${service}" "${tag}"
 
   build_helm_args "${service}"
   local secret_file="" secret_args=()
@@ -449,8 +451,8 @@ deploy_service() {
   log "Deploying ${service} (tag ${tag})..."
   helm upgrade --install "${service}" "${chart_dir}" \
     --namespace "${NS}" \
-    --set image.repository="${ECR_REGISTRY}/${ECR_PREFIX}${service}" \
-    --set image.tag="${tag}" \
+    --set-string image.repository="${ECR_REGISTRY}/${ECR_PREFIX}${service}" \
+    --set-string image.tag="${tag}" \
     "${EXTRA_ARGS[@]}" \
     "${secret_args[@]}" \
     --timeout 4m \

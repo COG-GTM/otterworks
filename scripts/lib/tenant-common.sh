@@ -96,6 +96,16 @@ branch_tag_slug() {
 # golden image, so both call this.
 tenant_image_tag() { printf 'tenant-%s' "$(sanitize_id "$1")"; }
 
+# Exit unless $2 is a Docker image tag. Tags reach `helm --set`, where a comma
+# starts another key=value pair and a newline can reshape the manifest.
+require_image_tag() {
+  local what="$1" tag="$2"
+  if ! [[ "${tag}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+    err "${what}: invalid image tag (allowed: [A-Za-z0-9_][A-Za-z0-9_.-]{0,127})"
+    exit 1
+  fi
+}
+
 # Tenant id for a branch: `workshop-derek` and `demo-derek` both own tenant
 # `derek`. The dashboard rejects a redeploy whose branch does not match the one
 # the tenant was checked out from, so the collision cannot silently hijack.
