@@ -12,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
-from app.models.document import Comment, Document, DocumentVersion, Template  # noqa: F401
+from app.models.document import (  # noqa: F401
+    Comment,
+    Document,
+    DocumentVersion,
+    ShareLink,
+    Template,
+)
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
