@@ -51,10 +51,10 @@ The unit of isolation is a **tenant** = one attendee or one demo run, identified
 | MeiliSearch | **Per tenant (small) or shared w/ index prefix** | 256Mi pod; cheap to run one per namespace for full isolation. |
 | RDS Postgres (instance) | **Shared instance, per-tenant database/schema** | `otterworks_<ATTENDEE_ID>` DB or schema; one `db.t3.micro` serves many. |
 | ElastiCache Redis | **Shared, per-tenant key prefix or logical DB** | Namespacing via key prefix; collab/session isolation. |
-| DynamoDB tables | **Shared account, per-tenant table name prefix** | Table names are already env-configurable (see §4). |
-| S3 buckets | **Shared bucket, per-tenant key prefix** | `s3://otterworks-files-dev/<ATTENDEE_ID>/...`. |
+| DynamoDB tables | **Per-tenant tables** `otterworks-tenant-<ATTENDEE_ID>.<table>` | Cloned from the shared schema at deploy; table names are env-configurable (see §4). |
+| S3 buckets | **Shared bucket, per-tenant key prefix** | `s3://otterworks-files-dev/tenants/<ATTENDEE_ID>/...`, enforced by the tenant's IAM role. |
 | SNS/SQS | **Shared topic, per-tenant queue or filter** | Per-tenant SQS queue subscribed with a filter policy. |
-| IRSA roles | **Shared per-service role** (dev) → **per-tenant role** (strict) | Dev can reuse; strict isolation scopes policies to the tenant's resource prefixes. |
+| IRSA roles | **Per-tenant role** per service | Trusted only by `otterworks-<ATTENDEE_ID>:<svc>`, scoped to the tenant's prefix and tables. Shared roles trust only the golden namespace. |
 
 **Isolation tiers** (pick per event):
 

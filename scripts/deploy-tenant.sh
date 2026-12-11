@@ -389,6 +389,12 @@ deploy_service() {
   fi
 
   build_helm_args "${service}"
+  # IRSA credentials are injected at pod creation, so a pod whose service
+  # account changes role keeps the old one until it is replaced.
+  local prev_role new_role
+  prev_role="$(kubectl -n "${NS}" get sa "${service}" \
+    -o jsonpath='{.metadata.annotations.eks\.amazonaws\.com/role-arn}' 2>/dev/null || true)"
+  new_role="$(echo "${TENANT_ROLE_ARNS}" | jq -r --arg s "${service}" '.[$s] // empty')"
   local secret_file="" secret_args=()
   if [ "${#SECRET_KV[@]}" -gt 0 ]; then
     secret_file="$(mktemp)"; chmod 600 "${secret_file}"
@@ -411,6 +417,10 @@ deploy_service() {
   if [ "${rc}" -ne 0 ]; then
     warn "Helm deploy failed for ${service}"
     return 1
+  fi
+  if [ -n "${prev_role}" ] && [ "${prev_role}" != "${new_role}" ]; then
+    log "  ${service}: IRSA role changed; restarting pods"
+    kubectl -n "${NS}" rollout restart "deployment/${service}" >/dev/null || warn "  restart of ${service} failed"
   fi
   return 0
 }
