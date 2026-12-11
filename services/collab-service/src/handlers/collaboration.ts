@@ -3,7 +3,8 @@ import type { Logger } from 'pino';
 import * as Y from 'yjs';
 import { DocumentStore } from '../services/document-store';
 import { AwarenessService, type CursorPosition } from '../services/awareness';
-import { extractUserFromSocket } from '../middleware/auth';
+import { extractUserFromSocket, type AuthenticatedSocket } from '../middleware/auth';
+import type { DocumentAccess, DocumentAccessChecker } from '../services/document-access';
 import { MetricsCollector } from '../metrics';
 import { PresenceHandler } from './presence';
 
@@ -24,10 +25,21 @@ export interface CollaborationDeps {
   documentStore: DocumentStore;
   awareness: AwarenessService;
   presenceHandler: PresenceHandler;
+  accessChecker: DocumentAccessChecker;
   metrics: MetricsCollector;
   logger: Logger;
   persistIntervalMs: number;
   snapshotIntervalMs: number;
+  /** How long a granted access level is trusted before document-service is asked again. */
+  accessRecheckIntervalMs: number;
+}
+
+/** The one document a socket has been authorized for, stored in `socket.data`. */
+interface DocumentGrant {
+  documentId: string;
+  access: DocumentAccess;
+  checkedAt: number;
+  recheck?: Promise<DocumentAccess | null>;
 }
 
 export class CollaborationManager {
@@ -90,7 +102,7 @@ export class CollaborationManager {
 
   private registerSocketHandlers(socket: Socket): void {
     socket.on('join-document', (data, ack) => this.handleJoinDocument(socket, data, ack));
-    socket.on('leave-document', (data) => this.handleLeaveDocument(socket, data));
+    socket.on('leave-document', () => this.handleLeaveDocument(socket));
     socket.on('document-update', (data) => this.handleDocumentUpdate(socket, data));
     socket.on('cursor-update', (data) => this.handleCursorUpdate(socket, data));
     socket.on('typing-indicator', (data) => this.handleTypingIndicator(socket, data));
@@ -106,32 +118,44 @@ export class CollaborationManager {
     data: { documentId: string },
     ack?: (response: { success: boolean; error?: string }) => void,
   ): Promise<void> {
-    const { documentId } = data;
+    const documentId = data?.documentId;
     const { io, awareness, presenceHandler, metrics, logger } = this.deps;
     const user = extractUserFromSocket(socket);
+
+    if (typeof documentId !== 'string' || documentId.length === 0) {
+      if (ack) ack({ success: false, error: 'documentId is required' });
+      return;
+    }
+
+    // Authorize before joining the room or loading any document state.
+    const access = await this.checkDocumentAccess(socket, documentId);
+    if (!access) {
+      logger.warn(
+        { documentId, userId: user.userId, socketId: socket.id },
+        'join_document_denied',
+      );
+      metrics.connectionErrors.inc({ reason: 'document_access_denied' });
+      if (ack) ack({ success: false, error: 'Access denied' });
+      return;
+    }
+    if (!socket.connected) return;
+
     const room = `doc:${documentId}`;
 
     try {
       // If socket is already in another document, leave it first
-      const oldDocId = awareness.getUserDocument(socket.id);
+      const current = socket.data.documentGrant as DocumentGrant | undefined;
+      const oldDocId = current?.documentId ?? awareness.getUserDocument(socket.id);
       if (oldDocId && oldDocId !== documentId) {
-        const oldRoom = `doc:${oldDocId}`;
-        socket.leave(oldRoom);
-        awareness.removeUser(socket.id);
-        socket.to(oldRoom).emit('user-left', {
-          socketId: socket.id,
-          userId: user.userId,
-        });
-        presenceHandler.broadcastPresenceUpdate(io, oldDocId);
-        if (awareness.getDocumentUserCount(oldDocId) === 0) {
-          this.persistAndCleanupDocument(oldDocId);
-        }
+        this.leaveCurrentDocument(socket);
         logger.info(
           { oldDocumentId: oldDocId, newDocumentId: documentId, socketId: socket.id },
           'user_switched_documents',
         );
       }
 
+      const grant: DocumentGrant = { documentId, access, checkedAt: Date.now() };
+      socket.data.documentGrant = grant;
       await socket.join(room);
       logger.info(
         { documentId, userId: user.userId, socketId: socket.id },
@@ -174,35 +198,110 @@ export class CollaborationManager {
       if (ack) ack({ success: true });
     } catch (err) {
       logger.error({ err, documentId, socketId: socket.id }, 'join_document_failed');
+      socket.data.documentGrant = undefined;
+      awareness.removeUser(socket.id);
       socket.leave(room);
       metrics.connectionErrors.inc({ reason: 'join_failed' });
       if (ack) ack({ success: false, error: 'Failed to join document' });
     }
   }
 
-  private handleLeaveDocument(socket: Socket, data: { documentId: string }): void {
-    const { io, awareness, presenceHandler, metrics, logger } = this.deps;
+  private handleLeaveDocument(socket: Socket): void {
+    this.leaveCurrentDocument(socket);
+    this.deps.metrics.messagesTotal.inc({ type: 'leave-document' });
+  }
+
+  /** Removes the socket from the document it was authorized for, if any. */
+  private leaveCurrentDocument(socket: Socket): void {
+    const { io, awareness, presenceHandler, logger } = this.deps;
+    const grant = socket.data.documentGrant as DocumentGrant | undefined;
+    socket.data.documentGrant = undefined;
 
     const mapping = awareness.removeUser(socket.id);
-    // Use the document the awareness service actually tracked, falling back to client-provided id
-    const trackedDocId = mapping?.documentId ?? data.documentId;
-    const room = `doc:${trackedDocId}`;
+    const documentId = grant?.documentId ?? mapping?.documentId;
+    if (!documentId) return;
 
+    const room = `doc:${documentId}`;
     socket.leave(room);
 
     if (mapping) {
       socket.to(room).emit('user-left', { socketId: socket.id, userId: mapping.userId });
-      presenceHandler.broadcastPresenceUpdate(io, trackedDocId);
+      presenceHandler.broadcastPresenceUpdate(io, documentId);
     }
-    metrics.messagesTotal.inc({ type: 'leave-document' });
 
     // Clean up empty documents from memory
-    const userCount = awareness.getDocumentUserCount(trackedDocId);
-    if (userCount === 0) {
-      this.persistAndCleanupDocument(trackedDocId);
+    if (awareness.getDocumentUserCount(documentId) === 0) {
+      this.persistAndCleanupDocument(documentId);
     }
 
-    logger.info({ documentId: trackedDocId, socketId: socket.id }, 'user_left_document');
+    logger.info({ documentId, socketId: socket.id }, 'user_left_document');
+  }
+
+  private checkDocumentAccess(
+    socket: Socket,
+    documentId: string,
+  ): Promise<DocumentAccess | null> {
+    const { accessChecker, logger } = this.deps;
+    const user = extractUserFromSocket(socket);
+    return accessChecker
+      .checkAccess({
+        documentId,
+        userId: user.userId,
+        token: (socket as AuthenticatedSocket).accessToken,
+      })
+      .catch((err) => {
+        logger.error(
+          { err, documentId, socketId: socket.id },
+          'document_access_check_error',
+        );
+        return null;
+      });
+  }
+
+  /**
+   * Returns the document this socket is authorized to act on, or null after telling the
+   * client why the event was refused. The payload's documentId is never trusted: it must
+   * be absent or match the document the socket joined. Access is re-verified with
+   * document-service once the last check is older than accessRecheckIntervalMs.
+   */
+  private async authorizeEvent(
+    socket: Socket,
+    event: string,
+    payloadDocumentId: unknown,
+    requireWrite: boolean,
+  ): Promise<string | null> {
+    const { metrics, logger } = this.deps;
+    const deny = (error: string): null => {
+      logger.warn({ event, socketId: socket.id, error }, 'collab_event_denied');
+      metrics.connectionErrors.inc({ reason: 'document_access_denied' });
+      socket.emit('access-denied', { event, error });
+      return null;
+    };
+
+    const grant = socket.data.documentGrant as DocumentGrant | undefined;
+    if (!grant) return deny('Join the document first');
+    if (payloadDocumentId !== undefined && payloadDocumentId !== grant.documentId) {
+      return deny('Not joined to this document');
+    }
+
+    if (Date.now() - grant.checkedAt >= this.deps.accessRecheckIntervalMs) {
+      if (!grant.recheck) {
+        grant.recheck = this.checkDocumentAccess(socket, grant.documentId).finally(() => {
+          grant.recheck = undefined;
+        });
+      }
+      const access = await grant.recheck;
+      if (socket.data.documentGrant !== grant) return deny('Not joined to this document');
+      if (!access) {
+        this.leaveCurrentDocument(socket);
+        return deny('Access revoked');
+      }
+      grant.access = access;
+      grant.checkedAt = Date.now();
+    }
+
+    if (requireWrite && grant.access !== 'write') return deny('Read-only access');
+    return grant.documentId;
   }
 
   private async handleDocumentUpdate(
@@ -210,7 +309,14 @@ export class CollaborationManager {
     data: { documentId: string; update: unknown },
   ): Promise<void> {
     const { documentStore, metrics, logger } = this.deps;
-    const { documentId, update } = data;
+    const documentId = await this.authorizeEvent(
+      socket,
+      'document-update',
+      data?.documentId,
+      true,
+    );
+    if (!documentId) return;
+    const update = data.update;
     const room = `doc:${documentId}`;
     const user = extractUserFromSocket(socket);
 
@@ -269,15 +375,22 @@ export class CollaborationManager {
     }
   }
 
-  private handleCursorUpdate(
+  private async handleCursorUpdate(
     socket: Socket,
     data: {
       documentId: string;
       cursor: CursorPosition | null;
       selection: CursorPosition | null;
     },
-  ): void {
+  ): Promise<void> {
     const { awareness, metrics } = this.deps;
+    const documentId = await this.authorizeEvent(
+      socket,
+      'cursor-update',
+      data?.documentId,
+      false,
+    );
+    if (!documentId) return;
     const updatedAwareness = awareness.updateCursor(
       socket.id,
       data.cursor,
@@ -285,7 +398,7 @@ export class CollaborationManager {
     );
 
     if (updatedAwareness) {
-      const room = `doc:${data.documentId}`;
+      const room = `doc:${documentId}`;
       socket.to(room).emit('cursor-update', {
         socketId: socket.id,
         userId: updatedAwareness.userId,
@@ -298,15 +411,22 @@ export class CollaborationManager {
     }
   }
 
-  private handleTypingIndicator(
+  private async handleTypingIndicator(
     socket: Socket,
     data: { documentId: string; isTyping: boolean },
-  ): void {
+  ): Promise<void> {
     const { awareness } = this.deps;
+    const documentId = await this.authorizeEvent(
+      socket,
+      'typing-indicator',
+      data?.documentId,
+      false,
+    );
+    if (!documentId) return;
     const updated = awareness.setTyping(socket.id, data.isTyping);
 
     if (updated) {
-      const room = `doc:${data.documentId}`;
+      const room = `doc:${documentId}`;
       socket.to(room).emit('typing-indicator', {
         socketId: socket.id,
         userId: updated.userId,
@@ -316,20 +436,27 @@ export class CollaborationManager {
     }
   }
 
-  private handleCommentAdd(
+  private async handleCommentAdd(
     socket: Socket,
     data: {
       documentId: string;
       comment: Omit<CommentAnnotation, 'author' | 'createdAt'>;
     },
-  ): void {
+  ): Promise<void> {
     const { metrics } = this.deps;
+    const documentId = await this.authorizeEvent(
+      socket,
+      'comment-add',
+      data?.documentId,
+      true,
+    );
+    if (!documentId) return;
     const user = extractUserFromSocket(socket);
-    const room = `doc:${data.documentId}`;
+    const room = `doc:${documentId}`;
 
     const fullComment: CommentAnnotation = {
       ...data.comment,
-      documentId: data.documentId,
+      documentId,
       author: { userId: user.userId, displayName: user.displayName },
       createdAt: new Date().toISOString(),
     };
@@ -340,17 +467,24 @@ export class CollaborationManager {
     metrics.messagesTotal.inc({ type: 'comment-add' });
   }
 
-  private handleCommentUpdate(
+  private async handleCommentUpdate(
     socket: Socket,
     data: {
       documentId: string;
       commentId: string;
       content: string;
     },
-  ): void {
+  ): Promise<void> {
     const { metrics } = this.deps;
+    const documentId = await this.authorizeEvent(
+      socket,
+      'comment-update',
+      data?.documentId,
+      true,
+    );
+    if (!documentId) return;
     const user = extractUserFromSocket(socket);
-    const room = `doc:${data.documentId}`;
+    const room = `doc:${documentId}`;
 
     const payload = {
       commentId: data.commentId,
@@ -364,13 +498,20 @@ export class CollaborationManager {
     metrics.messagesTotal.inc({ type: 'comment-update' });
   }
 
-  private handleCommentDelete(
+  private async handleCommentDelete(
     socket: Socket,
     data: { documentId: string; commentId: string },
-  ): void {
+  ): Promise<void> {
     const { metrics } = this.deps;
+    const documentId = await this.authorizeEvent(
+      socket,
+      'comment-delete',
+      data?.documentId,
+      true,
+    );
+    if (!documentId) return;
     const user = extractUserFromSocket(socket);
-    const room = `doc:${data.documentId}`;
+    const room = `doc:${documentId}`;
 
     socket.to(room).emit('comment-deleted', {
       commentId: data.commentId,
@@ -385,8 +526,15 @@ export class CollaborationManager {
     data: { documentId: string; label?: string },
   ): Promise<void> {
     const { documentStore, logger } = this.deps;
+    const documentId = await this.authorizeEvent(
+      socket,
+      'request-snapshot',
+      data?.documentId,
+      true,
+    );
+    if (!documentId) return;
     const user = extractUserFromSocket(socket);
-    const { documentId, label } = data;
+    const label = data.label;
 
     const doc = this.documents.get(documentId);
     if (!doc) {
@@ -423,7 +571,14 @@ export class CollaborationManager {
     data: { documentId: string; limit?: number },
   ): Promise<void> {
     const { documentStore, logger } = this.deps;
-    const { documentId, limit } = data;
+    const documentId = await this.authorizeEvent(
+      socket,
+      'request-history',
+      data?.documentId,
+      false,
+    );
+    if (!documentId) return;
+    const limit = data.limit;
 
     try {
       const snapshots = await documentStore.getSnapshots(documentId, limit || 20);
@@ -572,20 +727,24 @@ export function setupCollaborationHandlers(
   documentStore: DocumentStore,
   awareness: AwarenessService,
   presenceHandler: PresenceHandler,
+  accessChecker: DocumentAccessChecker,
   metrics: MetricsCollector,
   logger: Logger,
   persistIntervalMs = 30000,
   snapshotIntervalMs = 300000,
+  accessRecheckIntervalMs = 30000,
 ): CollaborationManager {
   const manager = new CollaborationManager({
     io,
     documentStore,
     awareness,
     presenceHandler,
+    accessChecker,
     metrics,
     logger,
     persistIntervalMs,
     snapshotIntervalMs,
+    accessRecheckIntervalMs,
   });
   manager.start();
   return manager;

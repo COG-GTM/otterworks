@@ -26,35 +26,33 @@ def test_socketio_rejects_missing_or_invalid_token(base_url):
         )
 
 
-def test_socketio_two_users_join_same_document_and_presence_updates(api_client, base_url):
-    user_a = api_client.register_user("ws-user-a")
-    user_b = api_client.register_user("ws-user-b")
+def test_socketio_two_sessions_join_same_document_and_presence_updates(api_client, base_url):
+    owner = api_client.register_user("ws-owner")
     document = api_client.create_document(
-        user_a,
+        owner,
         title=f"WebSocket Document {api_client.run_id}",
         content="collaboration body",
     )
     document_id = document["id"]
-    received_by_b: list[dict] = []
+    received_by_second: list[dict] = []
 
     client_a = socketio.Client(reconnection=False, request_timeout=5)
     client_b = socketio.Client(reconnection=False, request_timeout=5)
 
     @client_b.on("document-update")
     def on_document_update(data):
-        received_by_b.append(data)
+        received_by_second.append(data)
 
     try:
-        client_a.connect(_collab_url(base_url), auth={"token": user_a.access_token}, transports=["websocket"])
-        client_b.connect(_collab_url(base_url), auth={"token": user_b.access_token}, transports=["websocket"])
+        client_a.connect(_collab_url(base_url), auth={"token": owner.access_token}, transports=["websocket"])
+        client_b.connect(_collab_url(base_url), auth={"token": owner.access_token}, transports=["websocket"])
 
-        client_a.emit("join-document", {"documentId": document_id})
-        client_b.emit("join-document", {"documentId": document_id})
-        time.sleep(0.5)
+        assert client_a.call("join-document", {"documentId": document_id}, timeout=10) == {"success": True}
+        assert client_b.call("join-document", {"documentId": document_id}, timeout=10) == {"success": True}
 
         presence_response = api_client.client.get(
             f"/api/v1/collab/documents/{document_id}/presence",
-            headers=user_a.auth_headers,
+            headers=owner.auth_headers,
         )
         assert presence_response.status_code == 200, presence_response.text
 
@@ -64,7 +62,7 @@ def test_socketio_two_users_join_same_document_and_presence_updates(api_client, 
         )
 
         api_client.poll_until(
-            lambda: received_by_b,
+            lambda: received_by_second,
             lambda updates: len(updates) >= 1,
             timeout_seconds=10,
             interval_seconds=0.25,
@@ -75,3 +73,55 @@ def test_socketio_two_users_join_same_document_and_presence_updates(api_client, 
             client_a.disconnect()
         if client_b.connected:
             client_b.disconnect()
+
+
+def test_socketio_refuses_document_the_user_does_not_own(api_client, base_url):
+    owner = api_client.register_user("ws-owner")
+    intruder = api_client.register_user("ws-intruder")
+    document = api_client.create_document(
+        owner,
+        title=f"WebSocket Private Document {api_client.run_id}",
+        content="private body",
+    )
+    document_id = document["id"]
+    synced: list[dict] = []
+    history: list[dict] = []
+    received_by_owner: list[dict] = []
+
+    owner_client = socketio.Client(reconnection=False, request_timeout=5)
+    intruder_client = socketio.Client(reconnection=False, request_timeout=5)
+
+    @owner_client.on("document-update")
+    def on_owner_update(data):
+        received_by_owner.append(data)
+
+    @intruder_client.on("sync-document")
+    def on_sync(data):
+        synced.append(data)
+
+    @intruder_client.on("document-history")
+    def on_history(data):
+        history.append(data)
+
+    try:
+        owner_client.connect(_collab_url(base_url), auth={"token": owner.access_token}, transports=["websocket"])
+        intruder_client.connect(
+            _collab_url(base_url), auth={"token": intruder.access_token}, transports=["websocket"]
+        )
+        assert owner_client.call("join-document", {"documentId": document_id}, timeout=10) == {"success": True}
+
+        ack = intruder_client.call("join-document", {"documentId": document_id}, timeout=10)
+        assert ack["success"] is False
+
+        intruder_client.emit("document-update", {"documentId": document_id, "update": {"text": "pwned"}})
+        intruder_client.emit("request-history", {"documentId": document_id, "limit": 50})
+        time.sleep(1)
+
+        assert synced == []
+        assert history == []
+        assert received_by_owner == []
+    finally:
+        if owner_client.connected:
+            owner_client.disconnect()
+        if intruder_client.connected:
+            intruder_client.disconnect()

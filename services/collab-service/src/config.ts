@@ -14,6 +14,11 @@ export interface Config {
   cors: {
     origins: string[];
   };
+  documentService: {
+    url: string;
+    accessCheckTimeoutMs: number;
+    accessRecheckIntervalMs: number;
+  };
   persistence: {
     intervalMs: number;
     snapshotIntervalMs: number;
@@ -47,6 +52,17 @@ export function loadConfig(): Config {
       origins: (
         process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:4200'
       ).split(','),
+    },
+    documentService: {
+      url: process.env.DOCUMENT_SERVICE_URL || 'http://document-service:8083',
+      accessCheckTimeoutMs: parseInt(
+        process.env.DOCUMENT_ACCESS_TIMEOUT_MS || '5000',
+        10,
+      ),
+      accessRecheckIntervalMs: parseInt(
+        process.env.DOCUMENT_ACCESS_RECHECK_MS || '30000',
+        10,
+      ),
     },
     persistence: {
       intervalMs: parseInt(process.env.PERSIST_INTERVAL_MS || '30000', 10),

@@ -14,6 +14,7 @@ import { DocumentStore } from './services/document-store';
 import { AwarenessService } from './services/awareness';
 import { PresenceHandler } from './handlers/presence';
 import { setupCollaborationHandlers } from './handlers/collaboration';
+import { DocumentServiceAccessChecker } from './services/document-access';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { setupWSConnection } = require('y-websocket/bin/utils');
@@ -113,6 +114,11 @@ const documentStore = new DocumentStore(redisAdapter, logger, {
 });
 
 const awareness = new AwarenessService(logger);
+const accessChecker = new DocumentServiceAccessChecker(
+  config.documentService.url,
+  config.documentService.accessCheckTimeoutMs,
+  logger,
+);
 const presenceHandler = new PresenceHandler(awareness, logger);
 
 // Setup collaboration handlers
@@ -121,10 +127,12 @@ const collabManager = setupCollaborationHandlers(
   documentStore,
   awareness,
   presenceHandler,
+  accessChecker,
   metrics,
   logger,
   config.persistence.intervalMs,
   config.persistence.snapshotIntervalMs,
+  config.documentService.accessRecheckIntervalMs,
 );
 
 // y-websocket server for TipTap/Yjs collaborative editing
