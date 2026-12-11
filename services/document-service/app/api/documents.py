@@ -241,7 +241,7 @@ async def _do_filter_documents(
 ) -> DocumentListResponse:
     repo = DocumentQueryRepository(db)
     filters = {
-        "owner_id": owner_id.hex,
+        "owner_id": str(owner_id),
         "title_contains": title,
         "content_type": content_type,
         "folder_id": str(folder_id) if folder_id else None,
