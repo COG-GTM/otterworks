@@ -7,6 +7,7 @@ from collections.abc import AsyncGenerator, Callable
 import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient, Request
+from sqlalchemy import Uuid
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.db.base import Base
@@ -20,6 +21,16 @@ TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 # test module is imported, so token signing does not depend on collection order.
 TEST_JWT_SECRET = "test-jwt-secret-for-unit-tests-pad32"  # noqa: S105
 os.environ.setdefault("JWT_SECRET", TEST_JWT_SECRET)
+
+
+def _bind_uuid_hyphenated(self, dialect):  # noqa: ANN001, ANN202 - SQLAlchemy hook
+    return lambda value: None if value is None else str(value)
+
+
+# SQLite has no uuid type and SQLAlchemy stores bare hex there, so the raw-SQL filter
+# repository (which compares owner_id as text) would never match. Store uuids hyphenated,
+# the way Postgres renders them, as security/equivalence's emitter does.
+Uuid.bind_processor = _bind_uuid_hyphenated
 
 engine = create_async_engine(TEST_DATABASE_URL, echo=False)
 TestingSessionLocal = async_sessionmaker(
