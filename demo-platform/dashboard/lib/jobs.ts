@@ -22,8 +22,10 @@ export interface RunnerJobInput {
 // envFrom/valueFrom (never placed on argv) so the passcode / DB password / AWS
 // creds are not exposed in the Job spec's command line.
 const RUNNER_SECRET_ENV_KEYS = [
+  // JWT_SECRET is deliberately absent: deploy-tenant.sh gives every tenant its
+  // own signing key, stored in that tenant's namespace. One platform-wide key
+  // made tokens (and forged OWNER tokens) valid on every tenant.
   "DB_PASSWORD",
-  "JWT_SECRET",
   "SECRET_KEY_BASE",
   "GITHUB_TOKEN",
 ] as const;

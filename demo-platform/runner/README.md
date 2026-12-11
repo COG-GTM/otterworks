@@ -34,7 +34,8 @@ Non-secret (control-plane metadata): `OP`, `TENANT_ID`, `TIER`, `TTL`,
 `AWS_REGION`, `EKS_CLUSTER` (default `otterworks-dev`), `ACTOR`.
 
 Secrets (from Kubernetes Secret refs — **env only, never argv**): `DB_PASSWORD`,
-`JWT_SECRET`, `SECRET_KEY_BASE`. AWS creds come from the pod's IRSA role.
+`SECRET_KEY_BASE`. There is no platform `JWT_SECRET`: `deploy-tenant.sh` keeps a
+separate signing key per tenant in that tenant's namespace. AWS creds come from the pod's IRSA role.
 
 ## Example Job (deploy)
 

@@ -23,7 +23,11 @@ type JWTClaims struct {
 
 // JWTConfig holds configuration for JWT validation middleware.
 type JWTConfig struct {
-	Secret              string
+	Secret string
+	// Audience is the tenant this gateway serves. Tokens must carry it in `aud`,
+	// so a token issued by (or forged for) another tenant is rejected even if
+	// it was signed with the same key.
+	Audience            string
 	PublicPath          []string // exact paths that skip JWT validation
 	PrefixPath          []string // prefix paths that skip JWT validation (e.g. /health, /metrics)
 	ProtectedPrefixPath []string // route prefixes that require JWT validation; empty means all non-public paths
@@ -71,7 +75,7 @@ func JWTAuth(cfg JWTConfig) func(http.Handler) http.Handler {
 				return
 			}
 
-			claims, err := validateToken(tokenStr, cfg.Secret)
+			claims, err := validateToken(tokenStr, cfg.Secret, cfg.Audience)
 			if err != nil {
 				writeJSONError(w, http.StatusUnauthorized, fmt.Sprintf("invalid token: %v", err))
 				return
@@ -103,14 +107,18 @@ func extractBearerToken(r *http.Request) string {
 	return parts[1]
 }
 
-func validateToken(tokenStr, secret string) (*JWTClaims, error) {
+func validateToken(tokenStr, secret, audience string) (*JWTClaims, error) {
 	claims := &JWTClaims{}
+	var opts []jwt.ParserOption
+	if audience != "" {
+		opts = append(opts, jwt.WithAudience(audience))
+	}
 	token, err := jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (interface{}, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return []byte(secret), nil
-	})
+	}, opts...)
 	if err != nil {
 		return nil, err
 	}

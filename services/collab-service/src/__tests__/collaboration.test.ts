@@ -12,10 +12,14 @@ import { createAuthMiddleware } from '../middleware/auth';
 import { RedisAdapter } from '../services/redis-adapter';
 
 const JWT_SECRET = 'test-secret-key-for-unit-tests';
+const JWT_AUDIENCE = 'otterworks-a';
 let PORT: number;
 
-function createToken(payload: Record<string, unknown>): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '1h' }); // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret
+function createToken(
+  payload: Record<string, unknown>,
+  audience: string = JWT_AUDIENCE,
+): string {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '1h', audience }); // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret
 }
 
 const mockRedis = {
@@ -65,7 +69,7 @@ describe('CollaborationManager', () => {
       cors: { origin: '*' },
     });
 
-    io.use(createAuthMiddleware(JWT_SECRET, mockLogger));
+    io.use(createAuthMiddleware(JWT_SECRET, JWT_AUDIENCE, mockLogger));
 
     metrics = new MetricsCollector();
     awareness = new AwarenessService(mockLogger);
@@ -139,6 +143,23 @@ describe('CollaborationManager', () => {
     it('should reject connections with an invalid token', (done) => {
       const client = clientIO(`http://localhost:${PORT}`, {
         auth: { token: 'invalid-token-value' },
+        transports: ['websocket'],
+      });
+
+      client.on('connect_error', (err) => {
+        expect(err.message).toContain('Invalid or expired token');
+        client.disconnect();
+        done();
+      });
+    });
+
+    it('should reject an OWNER token issued for another tenant', (done) => {
+      const token = createToken(
+        { sub: 'attacker', name: 'Attacker', roles: ['OWNER'] },
+        'otterworks-attacker',
+      );
+      const client = clientIO(`http://localhost:${PORT}`, {
+        auth: { token },
         transports: ['websocket'],
       });
 

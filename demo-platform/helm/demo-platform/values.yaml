@@ -99,15 +99,15 @@ reaper:
 
 # Templated Secret `demo-ops-dashboard`. Values are NOT committed — pass them at
 # deploy via -f secrets.yaml or --set-file (see README). dashboardPasscode and
-# sessionSecret are required when create=true. dbPassword/jwtSecret/secretKeyBase
-# are optional; supply them so the reaper (and dashboard-launched runner Jobs)
-# can drop/create per-tenant databases.
+# sessionSecret are required when create=true. dbPassword/secretKeyBase are
+# optional; supply them so the reaper (and dashboard-launched runner Jobs) can
+# drop/create per-tenant databases. There is deliberately no JWT secret here:
+# each tenant gets its own signing key (see ensure_tenant_jwt_secret).
 secret:
   create: true
   dashboardPasscode: ""
   sessionSecret: ""
   dbPassword: ""
-  jwtSecret: ""
   secretKeyBase: ""
   # Optional: token used by runner Jobs to fetch participant branches (needs
   # repoHttpsUrl set). Scope to repo read-only. Omit to use the bundled tree.

@@ -24,7 +24,20 @@ interface JwtPayload {
   exp?: number;
 }
 
-export function createAuthMiddleware(jwtSecret: string, logger: Logger) {
+/** Verify a token's signature, expiry and tenant audience. Throws when invalid. */
+export function verifyToken(
+  token: string,
+  jwtSecret: string,
+  audience: string,
+): JwtPayload {
+  return jwt.verify(token, jwtSecret, { audience }) as JwtPayload;
+}
+
+export function createAuthMiddleware(
+  jwtSecret: string,
+  audience: string,
+  logger: Logger,
+) {
   return (socket: Socket, next: (err?: ExtendedError) => void): void => {
     const token =
       socket.handshake.auth?.token ||
@@ -37,7 +50,7 @@ export function createAuthMiddleware(jwtSecret: string, logger: Logger) {
     }
 
     try {
-      const decoded = jwt.verify(token, jwtSecret) as JwtPayload;
+      const decoded = verifyToken(token, jwtSecret, audience);
 
       (socket as AuthenticatedSocket).user = {
         userId: decoded.sub,
