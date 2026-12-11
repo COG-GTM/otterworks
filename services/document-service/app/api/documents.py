@@ -78,11 +78,16 @@ def _extract_user_id(request: Request) -> UUID | None:
         if secret:
             try:
                 payload = jwt.decode(token, secret, algorithms=["HS256", "HS384", "HS512"])
-                user_id_str = payload.get("user_id") or payload.get("sub")
-                if user_id_str and payload.get("type") != "refresh":
+            except jwt.PyJWTError:
+                payload = {}
+            if payload.get("type") == "refresh":
+                raise HTTPException(status_code=401, detail="Authentication required")
+            user_id_str = payload.get("user_id") or payload.get("sub")
+            if user_id_str:
+                try:
                     return UUID(str(user_id_str))
-            except (jwt.PyJWTError, ValueError):
-                pass
+                except ValueError:
+                    pass
         else:
             forwarded_user_id = request.headers.get("X-User-ID")
             if forwarded_user_id:

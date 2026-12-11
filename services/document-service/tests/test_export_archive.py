@@ -209,7 +209,8 @@ async def test_export_endpoint_accepts_hs512_access_tokens(
 
 
 @pytest.mark.asyncio
-async def test_export_endpoint_rejects_refresh_tokens(client, monkeypatch, archive_dir, owner_id):
+@pytest.mark.parametrize("path", ["/api/v1/documents/exports", "/api/v1/documents/"])
+async def test_refresh_tokens_are_rejected(client, monkeypatch, archive_dir, owner_id, path):
     _write_owned(archive_dir, owner_id, "mine.md", "# Mine\n")
     monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(archive_dir))
     token = jwt.encode(
@@ -217,7 +218,7 @@ async def test_export_endpoint_rejects_refresh_tokens(client, monkeypatch, archi
     )
 
     resp = await client.get(
-        "/api/v1/documents/exports",
+        path,
         params={"name": f"users/{owner_id}/mine.md"},
         headers={"Authorization": f"Bearer {token}"},
     )
