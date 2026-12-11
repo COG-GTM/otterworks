@@ -14,6 +14,11 @@ export function isValidId(id: string): boolean {
   return /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id);
 }
 
+// Docker image tag grammar. The tag ends up in `helm --set`, where a comma
+// starts another key=value pair and a newline can reshape the manifest, so
+// anything outside this set must be rejected before it leaves the dashboard.
+export const IMAGE_TAG_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
+
 // A perpetual tenant still carries a real expires_at, ten years out. The
 // reaper skips it on `persistent`, so this is only a second line of defence:
 // if that check ever regresses, the tenant survives rather than being torn

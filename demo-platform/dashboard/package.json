@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsc --outDir .test-build --module commonjs --target es2021 --types node --skipLibCheck --esModuleInterop lib/util.ts lib/util.test.ts && node --test .test-build/util.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "3.556.0",
