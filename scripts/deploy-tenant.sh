@@ -484,7 +484,10 @@ done
 # them, so a new key would leave issuers and validators on different keys.
 if [ "${JWT_KEY_IS_NEW}" = true ]; then
   for service in api-gateway auth-service document-service collab-service admin-service; do
-    kubectl -n "${NS}" rollout restart "deployment/${service}" >/dev/null 2>&1 || true
+    kubectl -n "${NS}" get "deployment/${service}" >/dev/null 2>&1 || continue
+    # Not retried on the next deploy (the key is no longer new), so fail loudly.
+    kubectl -n "${NS}" rollout restart "deployment/${service}" >/dev/null ||
+      FAILED+=("${service} (still on the old JWT key: kubectl -n ${NS} rollout restart deployment/${service})")
   done
 fi
 
