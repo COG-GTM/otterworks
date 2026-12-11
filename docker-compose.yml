@@ -398,6 +398,7 @@ services:
       SLACK_ONCALL_MEMBER: ${SLACK_ONCALL_MEMBER:-}
       SLACK_USER_MAP: ${SLACK_USER_MAP:-}
       ALERT_WEBHOOK_SECRET: ${ALERT_WEBHOOK_SECRET:-demo-alert-secret}
+      ALERT_RUNBOOK_HOSTS: ${ALERT_RUNBOOK_HOSTS:-docs.otterworks.dev}
       CHAOS_SECRET: ${CHAOS_SECRET:-}
     depends_on:
       postgres:
