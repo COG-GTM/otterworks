@@ -26,6 +26,7 @@ public class DynamoDbAuditRepository : IAuditRepository
         var item = new Dictionary<string, AttributeValue>
         {
             ["id"] = new AttributeValue { S = auditEvent.Id },
+            ["TenantId"] = new AttributeValue { S = _settings.TenantId },
             ["Id"] = new AttributeValue { S = auditEvent.Id },
             ["UserId"] = new AttributeValue { S = auditEvent.UserId },
             ["Action"] = new AttributeValue { S = auditEvent.Action },
@@ -75,6 +76,9 @@ public class DynamoDbAuditRepository : IAuditRepository
         if (response.Item is null || response.Item.Count == 0)
             return null;
 
+        if (!response.Item.TryGetValue("TenantId", out var tenant) || tenant.S != _settings.TenantId)
+            return null;
+
         return MapToAuditEvent(response.Item);
     }
 
@@ -85,6 +89,9 @@ public class DynamoDbAuditRepository : IAuditRepository
         var filterExpressions = new List<string>();
         var expressionValues = new Dictionary<string, AttributeValue>();
         var expressionNames = new Dictionary<string, string>();
+
+        filterExpressions.Add("TenantId = :tid");
+        expressionValues[":tid"] = new AttributeValue { S = _settings.TenantId };
 
         if (!string.IsNullOrEmpty(userId))
         {
@@ -131,15 +138,12 @@ public class DynamoDbAuditRepository : IAuditRepository
         var scanRequest = new ScanRequest
         {
             TableName = _settings.DynamoDbTable,
+            FilterExpression = string.Join(" AND ", filterExpressions),
+            ExpressionAttributeValues = expressionValues,
         };
 
-        if (filterExpressions.Count > 0)
-        {
-            scanRequest.FilterExpression = string.Join(" AND ", filterExpressions);
-            scanRequest.ExpressionAttributeValues = expressionValues;
-            if (expressionNames.Count > 0)
-                scanRequest.ExpressionAttributeNames = expressionNames;
-        }
+        if (expressionNames.Count > 0)
+            scanRequest.ExpressionAttributeNames = expressionNames;
 
         var allEvents = new List<AuditEvent>();
         ScanResponse? response = null;
@@ -173,7 +177,7 @@ public class DynamoDbAuditRepository : IAuditRepository
         var scanRequest = new ScanRequest
         {
             TableName = _settings.DynamoDbTable,
-            FilterExpression = "#uid = :uid",
+            FilterExpression = "TenantId = :tid AND #uid = :uid",
             ExpressionAttributeNames = new Dictionary<string, string>
             {
                 ["#uid"] = "UserId",
@@ -181,6 +185,7 @@ public class DynamoDbAuditRepository : IAuditRepository
             ExpressionAttributeValues = new Dictionary<string, AttributeValue>
             {
                 [":uid"] = new AttributeValue { S = userId },
+                [":tid"] = new AttributeValue { S = _settings.TenantId },
             },
         };
 
@@ -206,10 +211,11 @@ public class DynamoDbAuditRepository : IAuditRepository
         var scanRequest = new ScanRequest
         {
             TableName = _settings.DynamoDbTable,
-            FilterExpression = "ResourceId = :rid",
+            FilterExpression = "TenantId = :tid AND ResourceId = :rid",
             ExpressionAttributeValues = new Dictionary<string, AttributeValue>
             {
                 [":rid"] = new AttributeValue { S = resourceId },
+                [":tid"] = new AttributeValue { S = _settings.TenantId },
             },
         };
 
@@ -235,7 +241,7 @@ public class DynamoDbAuditRepository : IAuditRepository
         var scanRequest = new ScanRequest
         {
             TableName = _settings.DynamoDbTable,
-            FilterExpression = "#ts >= :fromTs AND #ts <= :toTs",
+            FilterExpression = "TenantId = :tid AND #ts >= :fromTs AND #ts <= :toTs",
             ExpressionAttributeNames = new Dictionary<string, string>
             {
                 ["#ts"] = "Timestamp",
@@ -244,6 +250,7 @@ public class DynamoDbAuditRepository : IAuditRepository
             {
                 [":fromTs"] = new AttributeValue { S = from.ToString("O") },
                 [":toTs"] = new AttributeValue { S = to.ToString("O") },
+                [":tid"] = new AttributeValue { S = _settings.TenantId },
             },
         };
 

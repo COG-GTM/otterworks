@@ -1,6 +1,7 @@
 package com.otterworks.report.controller;
 
 import com.otterworks.report.model.Report;
+import com.otterworks.report.model.ReportCategory;
 import com.otterworks.report.model.ReportRequest;
 import com.otterworks.report.model.ReportResponse;
 import com.otterworks.report.model.ReportStatus;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -66,10 +68,16 @@ public class ReportController {
     @ApiOperation(value = "Create a new report", notes = "Submits a report generation request. The report is generated asynchronously.")
     @ApiResponses({
             @ApiResponse(code = 202, message = "Report request accepted"),
-            @ApiResponse(code = 400, message = "Invalid request")
+            @ApiResponse(code = 400, message = "Invalid request"),
+            @ApiResponse(code = 403, message = "Audit and compliance reports require the ADMIN role")
     })
     public ResponseEntity<ReportResponse> createReport(
-            @Valid @RequestBody ReportRequest request) {
+            @Valid @RequestBody ReportRequest request,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
+
+        if (!mayAccess(request.getCategory(), roles)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
         logger.info("Report request: name={}, category={}, type={}, by={}",
                 request.getReportName(), request.getCategory(),
@@ -88,11 +96,15 @@ public class ReportController {
     })
     public ResponseEntity<ReportResponse> getReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
         Optional<Report> report = reportService.getReport(id);
         if (!report.isPresent()) { // LEGACY: !isPresent() instead of isEmpty()
             return ResponseEntity.notFound().build();
+        }
+        if (!mayAccess(report.get().getCategory(), roles)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         return ResponseEntity.ok(ReportResponse.fromEntity(report.get()));
     }
@@ -103,7 +115,8 @@ public class ReportController {
             @ApiParam(value = "Filter by user ID")
             @RequestParam(required = false) String userId,
             @ApiParam(value = "Filter by status")
-            @RequestParam(required = false) ReportStatus status) {
+            @RequestParam(required = false) ReportStatus status,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
         List<Report> reports;
         if (userId != null) {
@@ -115,6 +128,7 @@ public class ReportController {
         }
 
         List<ReportResponse> responses = reports.stream()
+                .filter(report -> mayAccess(report.getCategory(), roles))
                 .map(ReportResponse::fromEntity)
                 .collect(Collectors.toList()); // LEGACY: .toList() available in Java 16+
 
@@ -135,7 +149,8 @@ public class ReportController {
     })
     public ResponseEntity<Resource> downloadReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
         Optional<Report> optReport = reportService.getReport(id);
         if (!optReport.isPresent()) {
@@ -143,6 +158,9 @@ public class ReportController {
         }
 
         Report report = optReport.get();
+        if (!mayAccess(report.getCategory(), roles)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
         if (report.getStatus() == ReportStatus.GENERATING || report.getStatus() == ReportStatus.PENDING) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
@@ -187,8 +205,16 @@ public class ReportController {
     })
     public ResponseEntity<Void> deleteReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
+        Optional<Report> report = reportService.getReport(id);
+        if (!report.isPresent()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!mayAccess(report.get().getCategory(), roles)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         boolean deleted = reportService.deleteReport(id);
         if (!deleted) {
             return ResponseEntity.notFound().build();
@@ -197,6 +223,15 @@ public class ReportController {
     }
 
     // ----- Private helpers -----
+
+    /** Audit and compliance reports are built from the tenant's audit trail, which only admins may read. */
+    private static boolean mayAccess(ReportCategory category, String roles) {
+        if (category != ReportCategory.AUDIT_LOG && category != ReportCategory.COMPLIANCE) {
+            return true;
+        }
+        return roles != null && java.util.Arrays.stream(roles.split(","))
+                .anyMatch(role -> role.trim().equalsIgnoreCase("ADMIN"));
+    }
 
     private String getContentType(com.otterworks.report.model.ReportType reportType) {
         // LEGACY: switch without enhanced syntax

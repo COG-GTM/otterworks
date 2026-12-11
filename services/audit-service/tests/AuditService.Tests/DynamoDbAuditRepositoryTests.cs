@@ -23,6 +23,7 @@ public class DynamoDbAuditRepositoryTests
         {
             DynamoDbTable = "test-audit-events",
             Region = "us-east-1",
+            TenantId = "tenant-a",
         });
 
         _repository = new DynamoDbAuditRepository(_mockDynamoDb.Object, _options, _mockLogger.Object);
@@ -209,7 +210,8 @@ public class DynamoDbAuditRepositoryTests
         Assert.Equal(2, result.Count);
 
         _mockDynamoDb.Verify(d => d.ScanAsync(It.Is<ScanRequest>(req =>
-            req.FilterExpression == "ResourceId = :rid" &&
+            req.FilterExpression == "TenantId = :tid AND ResourceId = :rid" &&
+            req.ExpressionAttributeValues[":tid"].S == "tenant-a" &&
             req.ExpressionAttributeValues[":rid"].S == "doc-1"),
             default), Times.Once);
     }
@@ -245,16 +247,92 @@ public class DynamoDbAuditRepositoryTests
         await _repository.GetEventsByDateRangeAsync(from, to);
 
         _mockDynamoDb.Verify(d => d.ScanAsync(It.Is<ScanRequest>(req =>
-            req.FilterExpression == "#ts >= :fromTs AND #ts <= :toTs" &&
+            req.FilterExpression == "TenantId = :tid AND #ts >= :fromTs AND #ts <= :toTs" &&
+            req.ExpressionAttributeValues[":tid"].S == "tenant-a" &&
             req.ExpressionAttributeNames["#ts"] == "Timestamp"),
             default), Times.Once);
     }
 
+    [Fact]
+    public async Task SaveEventAsync_ShouldStampTenantId()
+    {
+        _mockDynamoDb
+            .Setup(d => d.PutItemAsync(It.IsAny<PutItemRequest>(), default))
+            .ReturnsAsync(new PutItemResponse());
+
+        await _repository.SaveEventAsync(new AuditEvent { Id = "e1", UserId = "u1", Action = "a", ResourceType = "t", ResourceId = "r" });
+
+        _mockDynamoDb.Verify(d => d.PutItemAsync(It.Is<PutItemRequest>(req =>
+            req.Item["TenantId"].S == "tenant-a"), default), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetEventAsync_WhenItemBelongsToAnotherTenant_ShouldReturnNull()
+    {
+        var item = CreateDynamoDbItem("test-id", "user-1", "create", "document", "doc-1", "tenant-b");
+        _mockDynamoDb
+            .Setup(d => d.GetItemAsync(It.IsAny<GetItemRequest>(), default))
+            .ReturnsAsync(new GetItemResponse { Item = item });
+
+        Assert.Null(await _repository.GetEventAsync("test-id"));
+    }
+
+    [Fact]
+    public async Task GetEventAsync_WhenItemHasNoTenant_ShouldReturnNull()
+    {
+        var item = CreateDynamoDbItem("test-id", "user-1", "create", "document", "doc-1");
+        item.Remove("TenantId");
+        _mockDynamoDb
+            .Setup(d => d.GetItemAsync(It.IsAny<GetItemRequest>(), default))
+            .ReturnsAsync(new GetItemResponse { Item = item });
+
+        Assert.Null(await _repository.GetEventAsync("test-id"));
+    }
+
+    [Fact]
+    public async Task QueryEventsAsync_WithoutFilters_ShouldStillScopeToTenant()
+    {
+        _mockDynamoDb
+            .Setup(d => d.ScanAsync(It.IsAny<ScanRequest>(), default))
+            .ReturnsAsync(new ScanResponse
+            {
+                Items = new List<Dictionary<string, AttributeValue>>(),
+                LastEvaluatedKey = new Dictionary<string, AttributeValue>(),
+            });
+
+        await _repository.QueryEventsAsync(null, null, null, null, null, null, 1, 20);
+
+        _mockDynamoDb.Verify(d => d.ScanAsync(It.Is<ScanRequest>(req =>
+            req.FilterExpression == "TenantId = :tid" &&
+            req.ExpressionAttributeValues[":tid"].S == "tenant-a"),
+            default), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetAllUserEventsAsync_ShouldScopeToTenant()
+    {
+        _mockDynamoDb
+            .Setup(d => d.ScanAsync(It.IsAny<ScanRequest>(), default))
+            .ReturnsAsync(new ScanResponse
+            {
+                Items = new List<Dictionary<string, AttributeValue>>(),
+                LastEvaluatedKey = new Dictionary<string, AttributeValue>(),
+            });
+
+        await _repository.GetAllUserEventsAsync("user-1");
+
+        _mockDynamoDb.Verify(d => d.ScanAsync(It.Is<ScanRequest>(req =>
+            req.FilterExpression.StartsWith("TenantId = :tid AND ") &&
+            req.ExpressionAttributeValues[":tid"].S == "tenant-a"),
+            default), Times.Once);
+    }
+
     private static Dictionary<string, AttributeValue> CreateDynamoDbItem(
-        string id, string userId, string action, string resourceType, string resourceId)
+        string id, string userId, string action, string resourceType, string resourceId, string tenantId = "tenant-a")
     {
         return new Dictionary<string, AttributeValue>
         {
+            ["TenantId"] = new AttributeValue { S = tenantId },
             ["Id"] = new AttributeValue { S = id },
             ["UserId"] = new AttributeValue { S = userId },
             ["Action"] = new AttributeValue { S = action },

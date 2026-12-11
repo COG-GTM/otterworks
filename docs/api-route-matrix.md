@@ -14,7 +14,7 @@ This matrix captures the primary API endpoints used to design and expand the bla
 | `/api/v1/search` | Search service | Search, suggest, advanced search, indexing. |
 | `/api/v1/analytics` | Analytics service | Event ingestion and aggregate metrics. |
 | `/api/v1/admin` | Admin service | User, quota, feature, announcement, audit-log, metrics, health admin APIs. |
-| `/api/v1/audit` | Audit service | Audit events, history, reports, export, archive. |
+| `/api/v1/audit` | Audit service | Admin-only, read-only: audit events, history, reports, export (tenant-scoped). |
 
 ## Critical user-flow routes
 
@@ -30,7 +30,7 @@ This matrix captures the primary API endpoints used to design and expand the bla
 | Search/discovery | `GET /api/v1/search`, `GET /api/v1/search/suggest`, `POST /api/v1/search/advanced`, `POST /api/v1/search/index/document`, `POST /api/v1/search/index/file`, `DELETE /api/v1/search/index/{type}/{id}`, `POST /api/v1/search/reindex` | Planned next API flow suite. |
 | Collaboration | `GET /api/v1/collab/documents`, `GET /api/v1/collab/documents/{id}/presence`, Socket.IO connection to collab service | Planned WebSocket/API suite. |
 | Notifications/preferences | `GET /api/v1/notifications`, notification lifecycle routes, `/api/v1/preferences` | Gateway prefix gap: preferences are not currently in `ServiceRoutes`. |
-| Audit | `POST /api/v1/audit/events`, `GET /api/v1/audit/events`, `GET /api/v1/audit/events/{id}`, `GET /api/v1/audit/resources/{resourceId}/history`, `GET /api/v1/audit/export`, `POST /api/v1/audit/archive` | Planned side-effect and direct API suite. |
+| Audit | `GET /api/v1/audit/events`, `GET /api/v1/audit/events/{id}`, `GET /api/v1/audit/reports/user/{userId}`, `GET /api/v1/audit/resources/{resourceId}/history`, `GET /api/v1/audit/reports/compliance`, `GET /api/v1/audit/export` | Admin-only (403 for other users). No client create or archive; events come from internal consumers. |
 | Reports | `POST /api/v1/reports`, `GET /api/v1/reports`, `GET /api/v1/reports/{id}`, `GET /api/v1/reports/{id}/download`, `DELETE /api/v1/reports/{id}` | Gateway prefix gap: report service is configured in Compose but not in `ServiceRoutes`. |
 
 ## Known route and behavior gaps to verify

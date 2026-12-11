@@ -66,7 +66,7 @@ def test_document_create_update_delete_eventually_reflects_in_search(api_client)
     )
 
 
-def test_file_share_eventually_creates_notification_and_audit_signal(api_client):
+def test_file_share_eventually_creates_notification(api_client):
     owner = api_client.register_user("side-effect-file-owner")
     collaborator = api_client.register_user("side-effect-file-collaborator")
 
@@ -100,22 +100,6 @@ def test_file_share_eventually_creates_notification_and_audit_signal(api_client)
         collaborator_notifications,
         lambda notifications: any(file_id in str(notification) for notification in notifications),
         description="file share notification for collaborator",
-    )
-
-    def file_audit_events():
-        response = api_client.client.get(
-            "/api/v1/audit/events",
-            headers=owner.auth_headers,
-            params={"resource": file_id, "page": 1, "size": 20},
-        )
-        if response.status_code != 200:
-            return []
-        return response.json().get("events", [])
-
-    api_client.poll_until(
-        file_audit_events,
-        lambda events: any(event.get("resourceId") == file_id for event in events),
-        description="file share audit event",
     )
 
 

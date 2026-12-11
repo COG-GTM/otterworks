@@ -7,12 +7,10 @@ public static class AuditController
 {
     public static void MapAuditEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/api/v1/audit");
-
-        group.MapPost("/events", RecordEvent)
-            .WithName("RecordAuditEvent")
-            .Produces<AuditEventResponse>(StatusCodes.Status201Created)
-            .Produces(StatusCodes.Status400BadRequest);
+        // Audit events are written by internal consumers only (SnsConsumer); the HTTP API is
+        // read-only and limited to admins. Data is scoped to this deployment's tenant by the repository.
+        var group = app.MapGroup("/api/v1/audit")
+            .AddEndpointFilter(RequireAdmin);
 
         group.MapGet("/events", QueryEvents)
             .WithName("QueryAuditEvents")
@@ -38,26 +36,20 @@ public static class AuditController
         group.MapGet("/export", ExportAuditLog)
             .WithName("ExportAuditLog")
             .Produces<ExportResult>(StatusCodes.Status200OK);
-
-        group.MapPost("/archive", ArchiveOldEvents)
-            .WithName("ArchiveOldEvents")
-            .Produces<ArchiveResult>(StatusCodes.Status200OK);
     }
 
-    private static async Task<IResult> RecordEvent(
-        AuditEventRequest request,
-        IAuditService auditService)
+    private static async ValueTask<object?> RequireAdmin(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
-        if (string.IsNullOrWhiteSpace(request.UserId) ||
-            string.IsNullOrWhiteSpace(request.Action) ||
-            string.IsNullOrWhiteSpace(request.ResourceType) ||
-            string.IsNullOrWhiteSpace(request.ResourceId))
-        {
-            return Results.BadRequest(new { error = "UserId, Action, ResourceType, and ResourceId are required." });
-        }
+        var headers = context.HttpContext.Request.Headers;
+        if (string.IsNullOrWhiteSpace(headers["X-User-ID"].ToString()))
+            return Results.Json(new { error = "Authentication required." }, statusCode: StatusCodes.Status401Unauthorized);
 
-        var response = await auditService.RecordEventAsync(request);
-        return Results.Created($"/api/v1/audit/events/{response.Id}", response);
+        var roles = headers["X-User-Roles"].ToString()
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (!roles.Contains("ADMIN", StringComparer.OrdinalIgnoreCase))
+            return Results.Json(new { error = "Admin role required." }, statusCode: StatusCodes.Status403Forbidden);
+
+        return await next(context);
     }
 
     private static async Task<IResult> QueryEvents(
@@ -130,13 +122,6 @@ public static class AuditController
         }
 
         var result = await auditService.ExportAsync(exportFrom, exportTo, exportFormat);
-        return Results.Ok(result);
-    }
-
-    private static async Task<IResult> ArchiveOldEvents(
-        IAuditService auditService)
-    {
-        var result = await auditService.ArchiveOldEventsAsync();
         return Results.Ok(result);
     }
 }

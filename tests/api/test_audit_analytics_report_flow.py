@@ -4,72 +4,52 @@ import pytest
 pytestmark = pytest.mark.api_flow
 
 
-def test_audit_event_query_reports_export_and_archive(api_client):
+AUDIT_READ_ROUTES = [
+    ("/api/v1/audit/events", None),
+    ("/api/v1/audit/events/any-event-id", None),
+    ("/api/v1/audit/reports/user/{user_id}", None),
+    ("/api/v1/audit/resources/any-resource/history", None),
+    ("/api/v1/audit/reports/compliance", {"period": "30d"}),
+    ("/api/v1/audit/export", {"format": "json"}),
+]
+
+
+def test_audit_reads_are_forbidden_for_non_admin_users(api_client):
     user = api_client.register_user("audit-flow")
-    resource_id = f"resource-{api_client.run_id}"
+
+    for route, params in AUDIT_READ_ROUTES:
+        path = route.format(user_id=user.id)
+        response = api_client.client.get(path, headers=user.auth_headers, params=params)
+        assert response.status_code == 403, f"{path}: {response.status_code} {response.text}"
+
+
+def test_audit_spoofed_role_header_does_not_grant_admin(api_client):
+    user = api_client.register_user("audit-spoof")
+
+    response = api_client.client.get(
+        "/api/v1/audit/events",
+        headers={**user.auth_headers, "X-User-Roles": "ADMIN", "X-User-ID": "someone-else"},
+    )
+    assert response.status_code == 403, response.text
+
+
+def test_audit_events_cannot_be_created_or_archived_by_clients(api_client):
+    user = api_client.register_user("audit-write")
 
     create_response = api_client.client.post(
         "/api/v1/audit/events",
         headers=user.auth_headers,
         json={
-            "userId": user.id,
-            "action": "create",
+            "userId": "another-user",
+            "action": "delete",
             "resourceType": "document",
-            "resourceId": resource_id,
-            "details": {"source": "api-flow-test"},
+            "resourceId": f"resource-{api_client.run_id}",
         },
     )
-    assert create_response.status_code == 201, create_response.text
-    event = create_response.json()
-    event_id = event["id"]
-
-    get_response = api_client.client.get(f"/api/v1/audit/events/{event_id}", headers=user.auth_headers)
-    assert get_response.status_code == 200, get_response.text
-
-    query_response = api_client.client.get(
-        "/api/v1/audit/events",
-        headers=user.auth_headers,
-        params={"user_id": user.id, "action": "create", "page": 1, "size": 10},
-    )
-    assert query_response.status_code == 200, query_response.text
-    assert query_response.json()["total"] >= 1
-
-    history_response = api_client.client.get(
-        f"/api/v1/audit/resources/{resource_id}/history",
-        headers=user.auth_headers,
-    )
-    assert history_response.status_code == 200, history_response.text
-
-    user_report_response = api_client.client.get(
-        f"/api/v1/audit/reports/user/{user.id}",
-        headers=user.auth_headers,
-        params={"period": "30d"},
-    )
-    assert user_report_response.status_code == 200, user_report_response.text
-
-    compliance_response = api_client.client.get(
-        "/api/v1/audit/reports/compliance",
-        headers=user.auth_headers,
-        params={"period": "30d"},
-    )
-    assert compliance_response.status_code == 200, compliance_response.text
-
-    export_response = api_client.client.get(
-        "/api/v1/audit/export",
-        headers=user.auth_headers,
-        params={"format": "json"},
-    )
-    assert export_response.status_code == 200, export_response.text
-
-    invalid_export = api_client.client.get(
-        "/api/v1/audit/export",
-        headers=user.auth_headers,
-        params={"format": "xml"},
-    )
-    assert invalid_export.status_code == 400
+    assert create_response.status_code in {404, 405}, create_response.text
 
     archive_response = api_client.client.post("/api/v1/audit/archive", headers=user.auth_headers)
-    assert archive_response.status_code == 200, archive_response.text
+    assert archive_response.status_code in {404, 405}, archive_response.text
 
 
 def test_analytics_event_ingestion_queries_and_export(api_client):
