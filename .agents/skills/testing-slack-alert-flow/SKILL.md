@@ -26,9 +26,10 @@ description: How to test OtterWorks' failed-upload → admin-service → Slack a
 - Web app registration is open at http://localhost:3000/register (min 8-char password).
   The JWT `email` claim of the logged-in user is what reaches the alert as `labels.reporter_email`
   (api-gateway injects `X-User-Email` from the JWT and strips any client-supplied value).
-- Admin dashboard (localhost:4200): no admin is seeded. Export `BOOTSTRAP_ADMIN_EMAIL` and
-  `BOOTSTRAP_ADMIN_PASSWORD` (12+ chars) before starting auth-service and it creates the first
-  admin on startup. Incidents page: /incidents.
+- Admin dashboard (localhost:4200): its login is a client-side mock that accepts any email and
+  non-empty password, so it does not prove an admin exists. For a real admin on the API, export
+  `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` (12+ chars) before starting auth-service.
+  Incidents page: /incidents.
 
 ## Verifying the Slack side
 - Alerts go to #automated-alerts (as of 2026-08: channel id C0ALNRR4PSQ, team "Cog GTM [DEMO]";
