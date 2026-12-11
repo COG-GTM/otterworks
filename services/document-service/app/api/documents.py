@@ -250,7 +250,7 @@ async def _do_filter_documents(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SQLAlchemyError as exc:
-        logger.warning("document_filter_failed", error=str(exc))
+        logger.warning("document_filter_failed", error_type=type(exc).__name__)
         raise HTTPException(status_code=400, detail="Invalid filter") from exc
     return DocumentListResponse(
         items=[DocumentResponse.model_validate(row) for row in rows],
