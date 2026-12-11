@@ -158,3 +158,17 @@ async def test_unlisted_sort_or_direction_is_rejected(
     assert "select" not in detail
     assert "syntax" not in detail
     assert "documents" not in detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("params", [{"sort": "TITLE", "direction": "ASC"}, {"sort": "id"}])
+async def test_listed_sort_spellings_are_accepted(
+    client: AsyncClient, owner_id: uuid.UUID, params: dict
+):
+    await _create(client, owner_id, "Beta")
+    await _create(client, owner_id, "Alpha")
+
+    resp = await client.get("/api/v1/documents/", params={"title": "a", **params})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["total"] == 2

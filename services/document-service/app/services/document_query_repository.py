@@ -34,7 +34,7 @@ COLUMNS = (
 )
 
 SORT_COLUMNS = frozenset(
-    {"title", "content_type", "word_count", "version", "created_at", "updated_at"}
+    {"id", "title", "content_type", "word_count", "version", "created_at", "updated_at"}
 )
 SORT_DIRECTIONS = frozenset({"asc", "desc"})
 
@@ -103,6 +103,7 @@ class DocumentQueryRepository:
 
         Raises ``ValueError`` when ``sort`` or ``direction`` is not allow-listed.
         """
+        sort, direction = sort.lower(), direction.lower()
         if sort not in SORT_COLUMNS:
             raise ValueError(f"Unsupported sort column; expected one of {sorted(SORT_COLUMNS)}")
         if direction not in SORT_DIRECTIONS:
