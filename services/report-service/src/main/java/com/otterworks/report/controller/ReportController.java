@@ -209,7 +209,10 @@ public class ReportController {
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
         Optional<Report> report = reportService.getReport(id);
-        if (report.isPresent() && !mayAccess(report.get().getCategory(), roles)) {
+        if (!report.isPresent()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!mayAccess(report.get().getCategory(), roles)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         boolean deleted = reportService.deleteReport(id);
