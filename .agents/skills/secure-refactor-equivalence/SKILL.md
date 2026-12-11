@@ -127,7 +127,9 @@ drops it: a stale export changes the app's auth behavior.
 Nine pre-existing failures in `tests/test_documents_api.py` (mutating endpoints
 called without an auth header, asserting `200` against a `401`) are on `main` and
 are **not** yours to fix — they are excluded because the gate compares against
-the recorded pass list, not against "everything green".
+the recorded pass list, not against "everything green". OW-SEC-402's recording
+was re-taken with those tests passing, so for that finding a failure there now
+fails the gate.
 
 ## Runtime proof
 
