@@ -403,6 +403,105 @@ paths:
               example:
                 detail: "Document or version not found"
 
+  /api/v1/documents/{document_id}/diff:
+    get:
+      operationId: diffDocumentVersions
+      summary: Return a structured line-level diff between two document versions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Structured line-level diff between two snapshots
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentDiffResponse"
+        "400":
+          description: from and to versions must differ
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Document or version not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/documents/{document_id}/restore/{version}:
+    post:
+      operationId: restoreVersionByNumber
+      summary: Restore a document to a target version number by creating a new version
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Document restored as a new version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentRestoreResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Access denied
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Document or version not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/documents/{document_id}/export:
     get:
       operationId: exportDocument
@@ -863,6 +962,89 @@ components:
         created_at:
           type: string
           format: date-time
+
+    DiffBlock:
+      type: object
+      required:
+        - type
+        - lines
+      properties:
+        type:
+          type: string
+          enum:
+            - added
+            - removed
+            - unchanged
+        lines:
+          type: array
+          items:
+            type: string
+        from_start:
+          type: integer
+          nullable: true
+        to_start:
+          type: integer
+          nullable: true
+
+    DocumentDiffSummary:
+      type: object
+      required:
+        - added
+        - removed
+        - unchanged
+      properties:
+        added:
+          type: integer
+        removed:
+          type: integer
+        unchanged:
+          type: integer
+
+    DocumentDiffResponse:
+      type: object
+      required:
+        - document_id
+        - from_version
+        - to_version
+        - from_title
+        - to_title
+        - title_changed
+        - blocks
+        - summary
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        from_version:
+          type: integer
+        to_version:
+          type: integer
+        from_title:
+          type: string
+        to_title:
+          type: string
+        title_changed:
+          type: boolean
+        blocks:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiffBlock"
+        summary:
+          $ref: "#/components/schemas/DocumentDiffSummary"
+
+    DocumentRestoreResponse:
+      allOf:
+        - $ref: "#/components/schemas/DocumentResponse"
+        - type: object
+          required:
+            - restored_from_version
+            - restored_by
+          properties:
+            restored_from_version:
+              type: integer
+            restored_by:
+              type: string
+              format: uuid
 
     CommentCreate:
       type: object

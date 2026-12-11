@@ -1,5 +1,7 @@
 """Document business logic service."""
 
+import asyncio
+import difflib
 import html as html_mod
 import math
 from uuid import UUID
@@ -11,7 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.document import Comment, Document, DocumentVersion, Template
 from app.schemas.document import (
     CommentCreate,
+    DiffBlock,
     DocumentCreate,
+    DocumentDiffResponse,
+    DocumentDiffSummary,
     DocumentFromTemplate,
     DocumentPatch,
     DocumentUpdate,
@@ -21,9 +26,85 @@ from app.services.event_publisher import event_publisher
 
 logger = structlog.get_logger()
 
+_MAX_VERSION_NUMBER = 2_147_483_647
+
 
 def _word_count(text: str) -> int:
     return len(text.split()) if text else 0
+
+
+def compute_line_diff(
+    from_content: str, to_content: str
+) -> tuple[list[DiffBlock], DocumentDiffSummary]:
+    """Compute structured line-level diff blocks between two text snapshots."""
+    from_lines = from_content.splitlines()
+    to_lines = to_content.splitlines()
+
+    matcher = difflib.SequenceMatcher(None, from_lines, to_lines, autojunk=False)
+    blocks: list[DiffBlock] = []
+    added = 0
+    removed = 0
+    unchanged = 0
+
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            lines = from_lines[i1:i2]
+            blocks.append(
+                DiffBlock(
+                    type="unchanged",
+                    lines=lines,
+                    from_start=i1 + 1,
+                    to_start=j1 + 1,
+                )
+            )
+            unchanged += len(lines)
+        elif tag == "delete":
+            lines = from_lines[i1:i2]
+            blocks.append(
+                DiffBlock(
+                    type="removed",
+                    lines=lines,
+                    from_start=i1 + 1,
+                    to_start=None,
+                )
+            )
+            removed += len(lines)
+        elif tag == "insert":
+            lines = to_lines[j1:j2]
+            blocks.append(
+                DiffBlock(
+                    type="added",
+                    lines=lines,
+                    from_start=None,
+                    to_start=j1 + 1,
+                )
+            )
+            added += len(lines)
+        elif tag == "replace":
+            del_lines = from_lines[i1:i2]
+            add_lines = to_lines[j1:j2]
+            blocks.append(
+                DiffBlock(
+                    type="removed",
+                    lines=del_lines,
+                    from_start=i1 + 1,
+                    to_start=None,
+                )
+            )
+            blocks.append(
+                DiffBlock(
+                    type="added",
+                    lines=add_lines,
+                    from_start=None,
+                    to_start=j1 + 1,
+                )
+            )
+            removed += len(del_lines)
+            added += len(add_lines)
+
+    return blocks, DocumentDiffSummary(
+        added=added, removed=removed, unchanged=unchanged
+    )
 
 
 def _document_index_payload(document: Document) -> dict[str, object]:
@@ -249,6 +330,84 @@ class DocumentService:
             {
                 **_document_index_payload(document),
                 "restored_from": version_id,
+            },
+        )
+        return document
+
+    async def get_version_by_number(
+        self, document_id: UUID, version_number: int
+    ) -> DocumentVersion | None:
+        if version_number < 1 or version_number > _MAX_VERSION_NUMBER:
+            return None
+        result = await self.db.execute(
+            select(DocumentVersion)
+            .where(
+                DocumentVersion.document_id == document_id,
+                DocumentVersion.version_number == version_number,
+            )
+            .order_by(DocumentVersion.created_at.desc(), DocumentVersion.id.desc())
+            .limit(1)
+        )
+        return result.scalars().first()
+
+    async def diff_versions(
+        self, document_id: UUID, from_version: int, to_version: int
+    ) -> DocumentDiffResponse | None:
+        if from_version == to_version:
+            raise ValueError("from_version and to_version must differ")
+
+        from_ver = await self.get_version_by_number(document_id, from_version)
+        to_ver = await self.get_version_by_number(document_id, to_version)
+        if not from_ver or not to_ver:
+            return None
+
+        blocks, summary = await asyncio.to_thread(
+            compute_line_diff, from_ver.content, to_ver.content
+        )
+        return DocumentDiffResponse(
+            document_id=document_id,
+            from_version=from_version,
+            to_version=to_version,
+            from_title=from_ver.title,
+            to_title=to_ver.title,
+            title_changed=from_ver.title != to_ver.title,
+            blocks=blocks,
+            summary=summary,
+        )
+
+    async def restore_version_by_number(
+        self, document_id: UUID, version_number: int, restored_by: UUID
+    ) -> Document | None:
+        document = await self.get(document_id)
+        if not document:
+            return None
+
+        target = await self.get_version_by_number(document_id, version_number)
+        if not target:
+            return None
+
+        document.title = target.title
+        document.content = target.content
+        document.word_count = _word_count(target.content)
+        document.version += 1
+
+        new_ver = DocumentVersion(
+            document_id=document.id,
+            version_number=document.version,
+            title=target.title,
+            content=target.content,
+            created_by=restored_by,
+        )
+        self.db.add(new_ver)
+        await self.db.commit()
+        await self.db.refresh(document)
+
+        await event_publisher.publish(
+            "document_updated",
+            {
+                **_document_index_payload(document),
+                "restored_from_version": version_number,
+                "restored_by": restored_by,
             },
         )
         return document
