@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  * V1 used to seed an ADMIN account with a published credential. Removing that seed changed V1's
  * checksum, so databases migrated by the old V1 would fail Flyway validation. Before validation,
  * this realigns the recorded V1 checksum only when it is one of the known seeding releases; any
- * other mismatch still fails. V5 then neutralizes the seeded account.
+ * other mismatch still fails. V5 then retires the seeded account.
  */
 @Component
 public class SeededAdminChecksumCallback implements Callback {

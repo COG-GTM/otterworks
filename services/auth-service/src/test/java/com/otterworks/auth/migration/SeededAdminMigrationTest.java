@@ -83,15 +83,15 @@ class SeededAdminMigrationTest {
   }
 
   @Test
-  void seededAdminWithRotatedPassword_isLeftAlone() throws SQLException {
+  void seededAdminWithChangedPassword_isRetiredToo() throws SQLException {
     flyway("4").migrate();
-    insertUser(SEEDED_ADMIN_ID, SEEDED_ADMIN_EMAIL, "$2a$12$rotatedByOperator", "ADMIN", "USER");
+    insertUser(SEEDED_ADMIN_ID, SEEDED_ADMIN_EMAIL, "$2a$12$changedAfterSeeding", "ADMIN", "USER");
 
     flyway(null).migrate();
 
     assertThat(string("SELECT password_hash FROM users WHERE id = '" + SEEDED_ADMIN_ID + "'"))
-        .isEqualTo("$2a$12$rotatedByOperator");
-    assertThat(string("SELECT count(*) FROM user_roles WHERE role = 'ADMIN'")).isEqualTo("1");
+        .isEqualTo("!disabled-published-seed-credential");
+    assertThat(string("SELECT count(*) FROM user_roles WHERE role = 'ADMIN'")).isEqualTo("0");
   }
 
   @Test
