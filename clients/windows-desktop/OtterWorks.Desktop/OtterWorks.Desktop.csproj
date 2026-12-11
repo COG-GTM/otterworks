@@ -8,6 +8,7 @@
     <AssemblyName>OtterWorks.Desktop</AssemblyName>
     <LangVersion>7.3</LangVersion>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- ProtectedData ships in the WindowsDesktop shared framework on .NET 10; the explicit reference is kept intentionally. -->
     <NoWarn>$(NoWarn);NU1510</NoWarn>
   </PropertyGroup>
@@ -22,6 +23,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="OtterWorks.Desktop.Tests" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 

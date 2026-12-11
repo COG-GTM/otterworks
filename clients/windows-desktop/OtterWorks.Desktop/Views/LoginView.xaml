@@ -24,7 +24,8 @@
                            TextWrapping="Wrap" Margin="0,14,0,0"
                            Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibility}}" />
 
-                <Button Content="Sign in" Style="{StaticResource PrimaryButton}"
+                <Button Content="Sign in" AutomationProperties.AutomationId="LoginSubmitButton"
+                        Style="{StaticResource PrimaryButton}"
                         Command="{Binding LoginCommand}" Margin="0,20,0,0" IsDefault="True" />
 
                 <ProgressBar IsIndeterminate="True" Height="3" Margin="0,10,0,0" BorderThickness="0"

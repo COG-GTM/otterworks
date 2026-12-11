@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <DesktopPortableTests Condition="'$(DesktopPortableTests)' == '' and '$(OS)' != 'Windows_NT'">true</DesktopPortableTests>
+    <TargetFrameworks Condition="'$(DesktopPortableTests)' != 'true'">net10.0-windows;net48</TargetFrameworks>
+    <TargetFramework Condition="'$(DesktopPortableTests)' == 'true'">net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <NuGetLockFilePath Condition="'$(DesktopPortableTests)' == 'true'">packages.portable.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <!-- The portable lane compiles SessionState but never calls its Windows-only DPAPI path. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Compile Include="../OtterWorks.Desktop/Models/*.cs" Link="Models/%(Filename)%(Extension)" />
+    <Compile Include="../OtterWorks.Desktop/Services/*.cs" Link="Services/%(Filename)%(Extension)" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows' or '$(TargetFramework)' == 'net48'">
+    <ProjectReference Include="../OtterWorks.Desktop/OtterWorks.Desktop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.3" />
+  </ItemGroup>
+</Project>

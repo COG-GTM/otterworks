@@ -19,11 +19,13 @@ namespace OtterWorks.Desktop.Services
         [JsonProperty("persistTokens")]
         public bool PersistTokens { get; set; }
 
-        public static AppSettings Load()
+        public static AppSettings Load() => LoadFromDirectory(AppDomain.CurrentDomain.BaseDirectory);
+
+        internal static AppSettings LoadFromDirectory(string directory)
         {
             try
             {
-                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
+                string path = Path.Combine(directory, "appsettings.json");
                 if (File.Exists(path))
                 {
                     string json = File.ReadAllText(path);

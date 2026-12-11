@@ -21,6 +21,11 @@ namespace OtterWorks.Desktop.Services
         private readonly string _baseUrl;
 
         public OtterWorksApiClient(AppSettings settings, SessionState session)
+            : this(settings, session, new HttpClient { Timeout = TimeSpan.FromSeconds(30) })
+        {
+        }
+
+        internal OtterWorksApiClient(AppSettings settings, SessionState session, HttpClient http)
         {
             if (settings == null)
             {
@@ -30,7 +35,7 @@ namespace OtterWorks.Desktop.Services
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _baseUrl = settings.ApiBaseUrl.TrimEnd('/');
 
-            _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            _http = http ?? throw new ArgumentNullException(nameof(http));
         }
 
         public async Task<AuthResponse> RegisterAsync(string displayName, string email, string password)
