@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -108,9 +109,18 @@ namespace OtterWorks.Desktop.Tests
         [Fact]
         public void SettingsFallBackToLocalGateway()
         {
-            AppSettings settings = AppSettings.Load();
-            Assert.Equal("http://localhost:8080/api/v1", settings.ApiBaseUrl);
-            Assert.False(settings.PersistTokens);
+            string directory = Path.Combine(Path.GetTempPath(), $"otterworks-settings-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(directory);
+            try
+            {
+                AppSettings settings = AppSettings.LoadFromDirectory(directory);
+                Assert.Equal("http://localhost:8080/api/v1", settings.ApiBaseUrl);
+                Assert.False(settings.PersistTokens);
+            }
+            finally
+            {
+                Directory.Delete(directory);
+            }
         }
 
         /// <summary>
