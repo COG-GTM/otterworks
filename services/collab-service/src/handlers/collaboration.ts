@@ -279,7 +279,10 @@ export class CollaborationManager {
     };
 
     const grant = socket.data.documentGrant as DocumentGrant | undefined;
-    if (!grant) return deny('Join the document first');
+    // Idle eviction removes the socket from awareness and the room without touching the grant.
+    if (!grant || this.deps.awareness.getUserDocument(socket.id) !== grant.documentId) {
+      return deny('Join the document first');
+    }
     if (payloadDocumentId !== undefined && payloadDocumentId !== grant.documentId) {
       return deny('Not joined to this document');
     }

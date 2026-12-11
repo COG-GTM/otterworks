@@ -78,6 +78,7 @@ describe('Socket.IO document authorization', () => {
   let io: SocketIOServer;
   let httpServer: HttpServer;
   let manager: CollaborationManager;
+  let awareness: AwarenessService;
   let port: number;
   // documentId -> userId -> access, standing in for document-service
   let grants: Map<string, Map<string, DocumentAccess>>;
@@ -94,7 +95,7 @@ describe('Socket.IO document authorization', () => {
     io = new SocketIOServer(httpServer, { cors: { origin: '*' } });
     io.use(createAuthMiddleware(JWT_SECRET, mockLogger));
 
-    const awareness = new AwarenessService(mockLogger);
+    awareness = new AwarenessService(mockLogger);
     manager = new CollaborationManager({
       io,
       documentStore: new DocumentStore(mockRedis, mockLogger),
@@ -321,6 +322,24 @@ describe('Socket.IO document authorization', () => {
       update: yjsUpdate('private'),
     });
     expect(await updatesSeenByReader).toEqual([]);
+  });
+
+  it('refuses events from a socket evicted for being idle until it rejoins', async () => {
+    const alice = await connect('alice');
+    await join(alice, ALICE_DOC);
+    await new Promise((r) => setTimeout(r, 100));
+
+    awareness.cleanupStaleUsers(-1);
+    const denied = nextEvent<{ event: string }>(alice, 'access-denied');
+    alice.emit('document-update', { documentId: ALICE_DOC, update: yjsUpdate('stale') });
+
+    expect((await denied).event).toBe('document-update');
+    expect(aliceDocText()).toBe('');
+
+    expect((await join(alice, ALICE_DOC)).success).toBe(true);
+    alice.emit('document-update', { documentId: ALICE_DOC, update: yjsUpdate('fresh') });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(aliceDocText()).toBe('fresh');
   });
 
   it('still lets an authorized user join and collaborate', async () => {
