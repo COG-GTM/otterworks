@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -74,7 +75,12 @@ public class AdminBootstrap implements ApplicationRunner {
     admin.setDisplayName("Administrator");
     admin.setEmailVerified(true);
     admin.setRoles(Set.of(User.Role.ADMIN, User.Role.USER));
-    userRepository.save(admin);
+    try {
+      userRepository.save(admin);
+    } catch (DataIntegrityViolationException e) {
+      log.info("Administrator {} was bootstrapped concurrently by another instance", email);
+      return;
+    }
     log.info("Bootstrapped first administrator: email={}", email);
   }
 }

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @ExtendWith(MockitoExtension.class)
@@ -40,6 +41,20 @@ class AdminBootstrapTest {
     assertThat(saved.getValue().getEmail()).isEqualTo(EMAIL);
     assertThat(saved.getValue().getPasswordHash()).isEqualTo("encoded");
     assertThat(saved.getValue().getRoles()).isEqualTo(Set.of(User.Role.ADMIN, User.Role.USER));
+  }
+
+  @Test
+  void toleratesConcurrentBootstrapByAnotherInstance() {
+    when(userRepository.existsByRolesContaining(User.Role.ADMIN)).thenReturn(false);
+    when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
+    when(userRepository.save(any()))
+        .thenThrow(new DataIntegrityViolationException("users_email_key"));
+
+    assertThatCode(
+            () ->
+                new AdminBootstrap(userRepository, passwordEncoder, VALIDATOR, EMAIL, PASSWORD)
+                    .run(null))
+        .doesNotThrowAnyException();
   }
 
   @Test
