@@ -8,6 +8,9 @@ import com.otterworks.report.util.ReportDateUtils;
 import org.apache.commons.lang.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
@@ -113,8 +116,13 @@ public class ReportDataFetcher {
 
                 logger.info("Fetching audit data from: {}", url);
 
+                // audit-service only serves admins; report-service reads it as an internal admin caller.
+                HttpHeaders headers = new HttpHeaders();
+                headers.set("X-User-ID", "report-service");
+                headers.set("X-User-Roles", "ADMIN");
+
                 // Let RestClientException propagate so fallback data is NOT cached.
-                ResponseEntity<Map> response = restTemplate.getForEntity(url, Map.class);
+                ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<Void>(headers), Map.class);
                 if (response.getBody() != null && response.getBody().containsKey("events")) {
                     return (List<Map<String, Object>>) response.getBody().get("events");
                 }
