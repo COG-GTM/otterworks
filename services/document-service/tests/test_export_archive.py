@@ -92,7 +92,7 @@ def archive_dir(tmp_path):
 
 
 def _write_owned(root, owner, name, body):
-    target = root / str(owner) / name
+    target = root / "users" / str(owner) / name
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(body, encoding="utf-8")
 
@@ -132,25 +132,32 @@ def test_rejects_symlink_escaping_archive(archive_dir):
 
 
 def test_owner_reads_own_and_shared_exports(archive_dir):
-    owner = uuid.uuid4()
+    owner, folder_id = uuid.uuid4(), uuid.uuid4()
     _write_owned(archive_dir, owner, "reports/q3.md", "# Mine\n")
+    (archive_dir / str(folder_id)).mkdir()
+    (archive_dir / str(folder_id) / "q3.md").write_text("# Folder\n", encoding="utf-8")
     archive = ExportArchive(base_dir=str(archive_dir))
 
-    assert archive.read_owned_export("reports/q3.md", owner) == "# Mine\n"
-    assert archive.read_owned_export(f"{owner}/reports/q3.md", owner) == "# Mine\n"
+    assert archive.read_owned_export(f"users/{owner}/reports/q3.md", owner) == "# Mine\n"
     assert archive.read_owned_export("dast-control.txt", owner) == "control\n"
+    assert archive.read_owned_export(f"{folder_id}/q3.md", owner) == "# Folder\n"
 
 
 def test_owner_cannot_read_another_owners_export(archive_dir):
     victim, attacker = uuid.uuid4(), uuid.uuid4()
     _write_owned(archive_dir, victim, "private.md", "# Victim\n")
-    (archive_dir / str(attacker)).mkdir()
-    (archive_dir / str(attacker) / "link.md").symlink_to(
-        archive_dir / str(victim) / "private.md"
+    _write_owned(archive_dir, attacker, "mine.md", "# Mine\n")
+    (archive_dir / "users" / str(attacker) / "link.md").symlink_to(
+        archive_dir / "users" / str(victim) / "private.md"
     )
     archive = ExportArchive(base_dir=str(archive_dir))
 
-    for name in (f"{victim}/private.md", f"../{victim}/private.md", "link.md"):
+    for name in (
+        f"users/{victim}/private.md",
+        f"users/{attacker}/../{victim}/private.md",
+        f"users/{attacker}/link.md",
+        "users",
+    ):
         with pytest.raises(FileNotFoundError):
             archive.read_owned_export(name, attacker)
 
@@ -189,9 +196,11 @@ async def test_export_endpoint_serves_only_the_callers_exports(
     _write_owned(archive_dir, victim, "private.md", "# Victim\n")
     monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(archive_dir))
 
-    own = await client.get("/api/v1/documents/exports", params={"name": "mine.md"})
+    own = await client.get(
+        "/api/v1/documents/exports", params={"name": f"users/{owner_id}/mine.md"}
+    )
     other = await client.get(
-        "/api/v1/documents/exports", params={"name": f"{victim}/private.md"}
+        "/api/v1/documents/exports", params={"name": f"users/{victim}/private.md"}
     )
 
     assert own.status_code == 200
