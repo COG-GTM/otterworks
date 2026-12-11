@@ -123,9 +123,19 @@ namespace OtterWorks.Desktop.Tests
             }
         }
 
+        [Theory]
+        [InlineData("http://localhost:8080")]
+        [InlineData("http://localhost:8080/")]
+        [InlineData("http://localhost:8080/api/v1")]
+        [InlineData("http://localhost:8080/api/v1/")]
+        public void LiveGatewayUrlAcceptsRootOrVersionedBase(string url)
+        {
+            Assert.Equal("http://localhost:8080/api/v1", LiveGatewayApiBaseUrl(url));
+        }
+
         /// <summary>
         /// Runs register → create → list → login against a real gateway when
-        /// OTTERWORKS_API_BASE_URL is set (e.g. http://localhost:8080/api/v1).
+        /// OTTERWORKS_API_BASE_URL is set (e.g. http://localhost:8080).
         /// </summary>
         [Fact]
         public async Task EndToEndAgainstLiveGateway()
@@ -133,7 +143,7 @@ namespace OtterWorks.Desktop.Tests
             string baseUrl = Environment.GetEnvironmentVariable("OTTERWORKS_API_BASE_URL");
             Assert.SkipWhen(string.IsNullOrEmpty(baseUrl), "OTTERWORKS_API_BASE_URL is not set");
 
-            var settings = new AppSettings { ApiBaseUrl = baseUrl };
+            var settings = new AppSettings { ApiBaseUrl = LiveGatewayApiBaseUrl(baseUrl) };
             var session = new SessionState(false);
             var client = new OtterWorksApiClient(settings, session);
             string email = $"desktop-{Guid.NewGuid():N}@example.com";
@@ -153,6 +163,13 @@ namespace OtterWorks.Desktop.Tests
             Assert.Contains(docs.Items, d => d.Id == created.Id);
 
             Assert.NotNull(await client.GetFilesAsync());
+        }
+
+        private static string LiveGatewayApiBaseUrl(string url)
+        {
+            const string apiPath = "/api/v1";
+            string baseUrl = url.TrimEnd('/');
+            return baseUrl.EndsWith(apiPath, StringComparison.Ordinal) ? baseUrl : baseUrl + apiPath;
         }
 
         private static AppSettings StubSettings => new AppSettings { ApiBaseUrl = "http://127.0.0.1/api/v1/" };
