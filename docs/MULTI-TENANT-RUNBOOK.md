@@ -70,6 +70,11 @@ through the one shared ingress/NLB.
 | Object storage | shared `otterworks-files-dev` bucket, but every tenant object lives under `tenants/<ID>/` and the tenant role can reach nothing else |
 | DynamoDB / S3 access | **per-tenant IRSA roles** `ot-<ID>.<svc>` (path `/otterworks-tenant/`, `otterworks-tenant-boundary` permissions boundary) trusted only by `system:serviceaccount:otterworks-<ID>:<svc>`, scoped to `tenants/<ID>/` and per-tenant DynamoDB tables `otterworks-tenant-<ID>.<table>`. The shared per-service roles trust only the golden namespace. |
 
+**Prerequisite:** tenant roles are created with the `otterworks-tenant-boundary`
+permissions boundary, which `demo-platform/infra/terraform` (`iam_dashboard.tf`)
+creates. Apply that stack before the first tenant deploy, or `ensure_tenant_aws`
+fails and the deploy aborts.
+
 **Tier A (default, implemented):** isolated as above. The S3 bucket is shared
 physically, but each tenant's role can only reach `tenants/<ID>/`; DynamoDB
 tables, Redis, MeiliSearch and the relational DB are per-tenant.
