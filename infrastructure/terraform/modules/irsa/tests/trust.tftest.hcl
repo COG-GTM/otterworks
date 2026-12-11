@@ -47,6 +47,16 @@ run "shared_roles_trust_only_their_own_service_account" {
   assert {
     condition = alltrue(flatten([
       for svc, doc in data.aws_iam_policy_document.assume_role : [
+        for s in doc.statement :
+        length([for c in s.condition : c if endswith(c.variable, ":sub")]) == 1
+      ]
+    ]))
+    error_message = "Every shared IRSA trust statement must pin a :sub; a statement without one trusts every service account."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for svc, doc in data.aws_iam_policy_document.assume_role : [
         for c in flatten([for s in doc.statement : s.condition]) : [
           for v in c.values : !strcontains(v, "*")
         ]
