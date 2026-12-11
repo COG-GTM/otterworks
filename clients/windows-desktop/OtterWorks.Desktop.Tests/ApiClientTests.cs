@@ -147,7 +147,7 @@ namespace OtterWorks.Desktop.Tests
             var session = new SessionState(false);
             var client = new OtterWorksApiClient(settings, session);
             string email = $"desktop-{Guid.NewGuid():N}@example.com";
-            const string password = "Password123!";
+            string password = $"Ow1!{Guid.NewGuid():N}";
 
             AuthResponse registered = await client.RegisterAsync("Desktop Test", email, password);
             Assert.False(string.IsNullOrEmpty(registered.AccessToken));
