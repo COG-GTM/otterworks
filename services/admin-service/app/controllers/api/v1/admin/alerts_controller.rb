@@ -147,7 +147,7 @@ module Api
           return nil unless uri.is_a?(URI::HTTPS) && uri.userinfo.nil? && hosts.include?(uri.host.to_s.downcase)
 
           uri.to_s
-        rescue URI::InvalidURIError
+        rescue URI::Error
           nil
         end
 
