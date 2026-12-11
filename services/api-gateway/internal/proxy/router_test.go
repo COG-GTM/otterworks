@@ -142,4 +142,12 @@ func TestProxyForwardsRolesFromJWTAndStripsSpoofedRoles(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.False(t, rolesPresent, "spoofed X-User-Roles must not reach the backend")
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/files/list", nil)
+	req.Header.Set("Authorization", "Bearer "+sign([]string{"ADMIN"}))
+	req.Header.Set("Connection", "X-User-Roles")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "ADMIN", gotRoles, "hop-by-hop Connection header must not strip gateway-set roles")
 }

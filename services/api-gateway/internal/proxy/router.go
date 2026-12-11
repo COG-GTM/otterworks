@@ -22,10 +22,10 @@ type Route struct {
 
 // RouterConfig holds configuration for the reverse proxy router.
 type RouterConfig struct {
-	Routes         []Route
-	CBManager      *CircuitBreakerManager
-	Logger         zerolog.Logger
-	EnableTracing  bool
+	Routes        []Route
+	CBManager     *CircuitBreakerManager
+	Logger        zerolog.Logger
+	EnableTracing bool
 }
 
 // NewRouter creates a chi router with all service routes mounted.
@@ -60,32 +60,34 @@ func newProxyHandler(route Route, cfg RouterConfig) http.HandlerFunc {
 		cfg.Logger.Fatal().Err(err).Str("target", route.TargetURL).Msg("invalid proxy target URL")
 	}
 
-	proxy := httputil.NewSingleHostReverseProxy(target)
-
-	// Wrap the default director to forward authenticated user identity.
+	// Forward authenticated user identity. Rewrite (not Director) is used so that
+	// hop-by-hop handling cannot strip the identity headers set here.
 	// The auth-service issues JWTs with the user ID in the standard "sub" claim
 	// (claims.Subject). Fall back to the custom "user_id" claim for compatibility.
-	defaultDirector := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		defaultDirector(req)
+	proxy := &httputil.ReverseProxy{}
+	proxy.Rewrite = func(pr *httputil.ProxyRequest) {
+		pr.SetURL(target)
+		pr.Out.Host = pr.In.Host
+		pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
+		pr.SetXForwarded()
 		// Identity headers are derived from the validated JWT only;
 		// client-supplied values must never reach the backends.
-		req.Header.Del("X-User-ID")
-		req.Header.Del("X-User-Email")
-		req.Header.Del("X-User-Roles")
-		if claims := middleware.GetJWTClaims(req.Context()); claims != nil {
+		pr.Out.Header.Del("X-User-ID")
+		pr.Out.Header.Del("X-User-Email")
+		pr.Out.Header.Del("X-User-Roles")
+		if claims := middleware.GetJWTClaims(pr.In.Context()); claims != nil {
 			userID := claims.Subject
 			if userID == "" {
 				userID = claims.UserID
 			}
 			if userID != "" {
-				req.Header.Set("X-User-ID", userID)
+				pr.Out.Header.Set("X-User-ID", userID)
 			}
 			if claims.Email != "" {
-				req.Header.Set("X-User-Email", claims.Email)
+				pr.Out.Header.Set("X-User-Email", claims.Email)
 			}
 			if len(claims.Roles) > 0 {
-				req.Header.Set("X-User-Roles", strings.Join(claims.Roles, ","))
+				pr.Out.Header.Set("X-User-Roles", strings.Join(claims.Roles, ","))
 			}
 		}
 	}
