@@ -72,17 +72,22 @@ def _get_jwt_secret() -> str:
 def _extract_user_id(request: Request) -> UUID | None:
     """Extract user ID from the Authorization JWT."""
     auth_header = request.headers.get("Authorization")
-    if auth_header and auth_header.startswith("Bearer "):
-        token = auth_header[len("Bearer "):]
+    scheme, _, token = (auth_header or "").partition(" ")
+    if scheme.lower() == "bearer" and token:
         secret = _get_jwt_secret()
         if secret:
             try:
-                payload = jwt.decode(token, secret, algorithms=["HS256", "HS384"])
-                user_id_str = payload.get("user_id") or payload.get("sub")
-                if user_id_str:
+                payload = jwt.decode(token, secret, algorithms=["HS256", "HS384", "HS512"])
+            except jwt.PyJWTError:
+                payload = {}
+            if payload.get("type") == "refresh":
+                raise HTTPException(status_code=401, detail="Authentication required")
+            user_id_str = payload.get("user_id") or payload.get("sub")
+            if user_id_str:
+                try:
                     return UUID(str(user_id_str))
-            except (jwt.PyJWTError, ValueError):
-                pass
+                except ValueError:
+                    pass
         else:
             forwarded_user_id = request.headers.get("X-User-ID")
             if forwarded_user_id:
@@ -174,11 +179,11 @@ async def search_documents(
 
 
 @router.get("/exports", response_class=PlainTextResponse)
-async def read_export(name: str = Query(..., min_length=1)):
-    """Return a previously rendered export from the export archive."""
-    archive = ExportArchive()
+async def read_export(request: Request, name: str = Query(..., min_length=1)):
+    """Return one of the caller's exports, or a shared one, from the export archive."""
+    user_id = _require_user_id(request)
     try:
-        return archive.read_export(name)
+        return ExportArchive().read_owned_export(name, user_id)
     except (OSError, UnicodeDecodeError) as exc:
         raise HTTPException(status_code=404, detail="Export not found") from exc
 

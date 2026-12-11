@@ -2,16 +2,21 @@
 
 Exports are rendered to disk by the export worker under ``EXPORT_ARCHIVE_DIR``
 (optionally in per-folder subdirectories) and served back to the caller by name.
+A user's own exports live under ``<archive>/users/<owner_id>/``; everything
+else in the archive is shared with every signed-in user of the tenant.
 """
 
 from __future__ import annotations
 
+import errno
 import os
+from uuid import UUID
 
 import structlog
 
 logger = structlog.get_logger()
 
+USER_EXPORTS_DIR = "users"
 DEFAULT_ARCHIVE_DIR = "/var/lib/otterworks/exports"
 
 
@@ -27,9 +32,40 @@ class ExportArchive:
         """Return the contents of the named export.
 
         ``name`` may include a subdirectory (``"reports/q3.md"``). Raises
-        ``FileNotFoundError`` when the export does not exist.
+        ``FileNotFoundError`` when the export does not exist or ``name`` resolves
+        outside the archive directory.
         """
-        path = os.path.join(self.base_dir, name)
+        path, _ = self._contained_path(self.base_dir, name)
         logger.debug("export_read", name=name)
         with open(path, encoding="utf-8") as handle:
             return handle.read()
+
+    def read_owned_export(self, name: str, owner_id: UUID) -> str:
+        """Return an export ``owner_id`` may read.
+
+        Like ``read_export``, but a path that resolves under another user's
+        ``users/<owner_id>/`` directory raises ``FileNotFoundError``.
+        """
+        path, resolved = self._contained_path(self.base_dir, name)
+        top, *rest = os.path.relpath(resolved, os.path.realpath(self.base_dir)).split(os.sep)
+        if top == USER_EXPORTS_DIR and rest[:1] != [str(owner_id)]:
+            logger.warning("export_read_other_owner", name=name)
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+        logger.debug("export_read", name=name)
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+
+    def _contained_path(self, base: str, name: str) -> tuple[str, str]:
+        """Join ``name`` onto ``base`` and require the resolved path (symlinks
+        followed) to stay strictly inside the resolved archive root."""
+        path = os.path.join(base, name)
+        root = os.path.realpath(self.base_dir)
+        try:
+            resolved = os.path.realpath(path)
+        except ValueError as exc:  # embedded NUL byte
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name) from exc
+        if not resolved.startswith(root + os.sep):
+            logger.warning("export_read_outside_archive", name=name)
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+        return path, resolved
+

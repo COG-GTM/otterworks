@@ -6,7 +6,10 @@
   "is a contract case: a fix that rejects every path separator closes the",
   "traversal but breaks a documented read, and the gate must say so.",
   "The fixture writes the outside file as a sibling of the archive directory, so",
-  "the traversal case reproduces from the seed alone."
+  "the traversal case reproduces from the seed alone.",
+  "The export route only serves an authenticated caller, so the HTTP cases sign in",
+  "as a seeded owner (the emitter runs without JWT_SECRET, so X-User-ID carries the",
+  "identity) and an anonymous read of an archived export is an attack case."
  ],
  "interface": [
   "app.services.export_archive:ExportArchive.read_export"
@@ -43,6 +46,7 @@
    "request": {
     "method": "GET",
     "path": "/api/v1/documents/exports",
+    "headers": {"Authorization": "Bearer fixture", "X-User-ID": "aaaaaaaa-0000-4000-8000-00000000000a"},
     "params": {"name": "report.md"}
    }
   },
@@ -53,6 +57,7 @@
    "request": {
     "method": "GET",
     "path": "/api/v1/documents/exports",
+    "headers": {"Authorization": "Bearer fixture", "X-User-ID": "aaaaaaaa-0000-4000-8000-00000000000a"},
     "params": {"name": "reports/q3.md"}
    }
   },
@@ -63,6 +68,7 @@
    "request": {
     "method": "GET",
     "path": "/api/v1/documents/exports",
+    "headers": {"Authorization": "Bearer fixture", "X-User-ID": "aaaaaaaa-0000-4000-8000-00000000000a"},
     "params": {"name": "absent.md"}
    }
   },
@@ -83,10 +89,23 @@
    "request": {
     "method": "GET",
     "path": "/api/v1/documents/exports",
+    "headers": {"Authorization": "Bearer fixture", "X-User-ID": "aaaaaaaa-0000-4000-8000-00000000000a"},
     "params": {"name": "../outside/tenant-secrets.env"}
    },
    "detect": {"kind": "text_matches", "pattern": "SUPPLIER_API_KEY"},
    "after": {"status": 404}
+  },
+  {
+   "id": "attack-http-anonymous-caller-reads-an-export",
+   "policy": "attack",
+   "kind": "http",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/documents/exports",
+    "params": {"name": "report.md"}
+   },
+   "detect": {"kind": "text_matches", "pattern": "Quarterly Revenue Report"},
+   "after": {"status": 401}
   }
  ]
 }

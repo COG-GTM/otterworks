@@ -35,8 +35,10 @@ does not flip the other two into refactor grading.
 
 Routes that reach them: `GET /api/v1/documents/` (filters `title`,
 `content_type`, `sort`, `direction`), `GET /api/v1/documents/exports?name=`,
-`GET /api/v1/documents/shared?document_id=&token=`. The exports and shared
-routes are deliberately unauthenticated **in this service**: in the deployed
+`GET /api/v1/documents/shared?document_id=&token=`. The exports route needs a
+caller identity (bearer JWT, else 401) and only serves that caller's
+`users/<id>/` exports plus shared ones (OW-SEC-402). The shared route is
+deliberately unauthenticated **in this service**: in the deployed
 topology they sit behind `api-gateway`, which owns authentication and tenant
 scoping at the edge. A real extraction of these handlers adds that boundary;
 closing the three findings here does not, and must not widen the routes'
@@ -125,7 +127,9 @@ drops it: a stale export changes the app's auth behavior.
 Nine pre-existing failures in `tests/test_documents_api.py` (mutating endpoints
 called without an auth header, asserting `200` against a `401`) are on `main` and
 are **not** yours to fix — they are excluded because the gate compares against
-the recorded pass list, not against "everything green".
+the recorded pass list, not against "everything green". OW-SEC-402's recording
+was re-taken with those tests passing, so for that finding a failure there now
+fails the gate.
 
 ## Runtime proof
 
