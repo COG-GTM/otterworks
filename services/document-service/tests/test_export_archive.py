@@ -2,10 +2,12 @@
 
 import uuid
 
+import jwt
 import pytest
 
 from app.services import export_archive
 from app.services.export_archive import ExportArchive
+from tests.conftest import TEST_JWT_SECRET
 
 
 @pytest.fixture
@@ -185,6 +187,25 @@ async def test_export_endpoint_requires_authentication(client, monkeypatch, arch
     )
 
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scheme", ["Bearer", "bearer"])
+async def test_export_endpoint_accepts_hs512_access_tokens(
+    client, monkeypatch, archive_dir, owner_id, scheme
+):
+    _write_owned(archive_dir, owner_id, "mine.md", "# Mine\n")
+    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(archive_dir))
+    token = jwt.encode({"sub": str(owner_id)}, TEST_JWT_SECRET, algorithm="HS512")
+
+    resp = await client.get(
+        "/api/v1/documents/exports",
+        params={"name": f"users/{owner_id}/mine.md"},
+        headers={"Authorization": f"{scheme} {token}"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.text == "# Mine\n"
 
 
 @pytest.mark.asyncio
