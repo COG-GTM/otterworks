@@ -61,7 +61,7 @@ case "${TIER}" in A|B) ;; *) err "--tier must be A or B"; exit 1 ;; esac
 case "${PROFILE}" in core|full) ;; *) err "--profile must be core or full"; exit 1 ;; esac
 [ -z "${IMAGE_TAG_OVERRIDE}" ] || require_image_tag "--image-tag" "${IMAGE_TAG_OVERRIDE}" || exit 1
 for var in ${!BUG_IMAGE_TAG_@}; do
-  require_image_tag "${var}" "${!var}" || exit 1
+  [ -z "${!var}" ] || require_image_tag "${var}" "${!var}" || exit 1
 done
 mapfile -t TENANT_SERVICES < <(profile_services "${PROFILE}")
 
