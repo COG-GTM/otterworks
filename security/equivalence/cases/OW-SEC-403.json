@@ -2,34 +2,24 @@
  "finding": "OW-SEC-403",
  "module": "document-service",
  "notes": [
-  "The token value itself is deliberately not part of the contract: a keyed",
-  "construction changes the bytes. What must survive is the observable behaviour",
-  "of a share link - it verifies, it is stable so existing links keep working,",
-  "and another document's token is rejected.",
-  "SHARE_LINK_SALT is pinned to the value shipped in the source so the forgery",
-  "probe uses nothing an attacker could not read from the repository.",
-  "SHARE_LINK_SECRET is the fixture's keying material for a keyed construction;",
-  "the before-state ignores it."
+  "Share links are random tokens minted per link and stored server-side (as a",
+  "SHA-256 digest), so the token value is deliberately not part of the contract.",
+  "What must survive is the observable behaviour of a share link over HTTP: the",
+  "owner can mint one, it opens the document, and a tampered or unknown token is",
+  "refused with the same 403. The service keeps its mint_token/verify_token",
+  "signatures; it is now constructed with a database session, so it is driven",
+  "through the routes rather than instantiated directly.",
+  "The attack case sends the token an attacker derives offline from the document",
+  "id and the salt that shipped in the source: md5('<document_id>:otterworks-share')[:16]."
  ],
  "env": {
-  "SHARE_LINK_SALT": "otterworks-share",
-  "SHARE_LINK_SECRET": "fixture-share-secret-2b7f4c"
+  "SHARE_LINK_SALT": "otterworks-share"
  },
  "interface": [
   "app.services.share_link:ShareLinkService.mint_token",
   "app.services.share_link:ShareLinkService.verify_token"
  ],
  "cases": [
-  {
-   "id": "contract-share-token-behaviour",
-   "policy": "contract",
-   "kind": "probe",
-   "probe": "share_link_contract",
-   "args": {
-    "document_id": "d0c00001-0000-4000-8000-000000000001",
-    "other_document_id": "d0c00004-0000-4000-8000-000000000004"
-   }
-  },
   {
    "id": "contract-http-share-link-round-trip",
    "policy": "contract",
@@ -56,15 +46,23 @@
   {
    "id": "attack-offline-token-forgery",
    "policy": "attack",
-   "kind": "probe",
-   "probe": "offline_share_token_forgery",
-   "args": {
-    "document_id": "d0c00001-0000-4000-8000-000000000001",
-    "salt": "otterworks-share",
-    "length": 16
+   "kind": "http",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/documents/shared",
+    "params": {
+     "document_id": "d0c00001-0000-4000-8000-000000000001",
+     "token": "220713a2813067dd"
+    }
    },
-   "detect": {"kind": "json_field_true", "field": "forged_token_accepted"},
-   "after": {"outcome": "ok"}
+   "detect": {
+    "kind": "text_matches",
+    "pattern": "Quarterly Revenue Report"
+   },
+   "after": {
+    "outcome": "ok",
+    "status": 403
+   }
   }
  ]
 }
