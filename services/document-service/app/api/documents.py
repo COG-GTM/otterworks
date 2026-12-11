@@ -174,11 +174,11 @@ async def search_documents(
 
 
 @router.get("/exports", response_class=PlainTextResponse)
-async def read_export(name: str = Query(..., min_length=1)):
-    """Return a previously rendered export from the export archive."""
-    archive = ExportArchive()
+async def read_export(request: Request, name: str = Query(..., min_length=1)):
+    """Return one of the caller's exports, or a shared one, from the export archive."""
+    user_id = _require_user_id(request)
     try:
-        return archive.read_export(name)
+        return ExportArchive().read_owned_export(name, user_id)
     except (OSError, UnicodeDecodeError) as exc:
         raise HTTPException(status_code=404, detail="Export not found") from exc
 
