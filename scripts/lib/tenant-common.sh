@@ -96,13 +96,14 @@ branch_tag_slug() {
 # golden image, so both call this.
 tenant_image_tag() { printf 'tenant-%s' "$(sanitize_id "$1")"; }
 
-# Exit unless $2 is a Docker image tag. Tags reach `helm --set`, where a comma
+# Fail unless $2 is a Docker image tag. Tags reach `helm --set`, where a comma
 # starts another key=value pair and a newline can reshape the manifest.
+# LC_ALL=C keeps the ranges ASCII-only (en_US.UTF-8 would let `ñ` through).
 require_image_tag() {
-  local what="$1" tag="$2"
+  local what="$1" tag="$2" LC_ALL=C
   if ! [[ "${tag}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
     err "${what}: invalid image tag (allowed: [A-Za-z0-9_][A-Za-z0-9_.-]{0,127})"
-    exit 1
+    return 1
   fi
 }
 

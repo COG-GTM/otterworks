@@ -26,6 +26,8 @@ chmod +x "${STUB_DIR}"/*
 export PATH="${STUB_DIR}:${PATH}"
 unset AWS_ACCOUNT_ID
 export DB_PASSWORD=x
+# Bash bracket ranges follow the locale; en_US.UTF-8 is where `[A-Za-z]` once matched `ñ`.
+if locale -a 2>/dev/null | grep -qix 'en_US.utf-\?8'; then export LC_ALL=en_US.UTF-8; fi
 
 BAD_TAGS=(
   "main,image.repository=example.invalid/x"
@@ -37,6 +39,7 @@ BAD_TAGS=(
   "main:latest"
   "main/x"
   "\$(id)"
+  "año"
   "$(printf 'a%.0s' {1..129})"
 )
 GOOD_TAGS=(main tenant-derek v1.2.3 sha-0123abc _x "$(printf 'a%.0s' {1..128})")
@@ -63,6 +66,15 @@ done
 out="$("${SCRIPT_DIR}/deploy-tenant.sh" t1 --image-tag v1.2.3 2>&1)"
 # Stops later, at the stubbed AWS lookup — but not on the tag.
 if [[ "${out}" != *"invalid image tag"* ]]; then ok "passes v1.2.3 through"; else nope "passes v1.2.3 through (${out})"; fi
+
+for t in "main,image.repository=example.invalid/x" $'main\nprivileged: true'; do
+  out="$(BUG_IMAGE_TAG_api_gateway="${t}" "${SCRIPT_DIR}/deploy-tenant.sh" t1 2>&1)"; rc=$?
+  if [ "${rc}" -ne 0 ] && [[ "${out}" == *"BUG_IMAGE_TAG_api_gateway: invalid image tag"* ]]; then
+    ok "exits up front on BUG_IMAGE_TAG_api_gateway=$(printf '%q' "${t}")"
+  else
+    nope "exits up front on BUG_IMAGE_TAG_api_gateway=$(printf '%q' "${t}") (rc=${rc}: ${out})"
+  fi
+done
 
 echo "inject-bug.sh code-variant --image-tag"
 for t in "${BAD_TAGS[@]}"; do
