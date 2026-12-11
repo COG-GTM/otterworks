@@ -45,7 +45,7 @@ class AdminBootstrapTest {
 
   @Test
   void toleratesConcurrentBootstrapByAnotherInstance() {
-    when(userRepository.existsByRolesContaining(User.Role.ADMIN)).thenReturn(false);
+    when(userRepository.existsByRolesContaining(User.Role.ADMIN)).thenReturn(false, true);
     when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
     when(userRepository.save(any()))
         .thenThrow(new DataIntegrityViolationException("users_email_key"));
@@ -55,6 +55,21 @@ class AdminBootstrapTest {
                 new AdminBootstrap(userRepository, passwordEncoder, VALIDATOR, EMAIL, PASSWORD)
                     .run(null))
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  void failsWhenTheInsertIsRejectedAndNoAdminExists() {
+    when(userRepository.existsByRolesContaining(User.Role.ADMIN)).thenReturn(false);
+    when(userRepository.existsByEmail(EMAIL)).thenReturn(false);
+    when(userRepository.save(any()))
+        .thenThrow(
+            new DataIntegrityViolationException("value too long for type character varying(255)"));
+
+    assertThatThrownBy(
+            () ->
+                new AdminBootstrap(userRepository, passwordEncoder, VALIDATOR, EMAIL, PASSWORD)
+                    .run(null))
+        .isInstanceOf(DataIntegrityViolationException.class);
   }
 
   @Test

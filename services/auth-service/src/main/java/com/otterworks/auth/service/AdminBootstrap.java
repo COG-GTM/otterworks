@@ -78,6 +78,9 @@ public class AdminBootstrap implements ApplicationRunner {
     try {
       userRepository.save(admin);
     } catch (DataIntegrityViolationException e) {
+      if (!userRepository.existsByRolesContaining(User.Role.ADMIN)) {
+        throw e;
+      }
       log.info("Administrator {} was bootstrapped concurrently by another instance", email);
       return;
     }
