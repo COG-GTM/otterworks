@@ -98,7 +98,8 @@ dotnet build OtterWorks.Desktop.sln -c Release -f net10.0-windows    # .NET 10 o
 dotnet build OtterWorks.Desktop.sln -c Release -f net48              # .NET Framework 4.8 only
 ```
 
-Or open `OtterWorks.Desktop.sln` in Visual Studio 2022 17.14+ and build.
+Or open `OtterWorks.Desktop.sln` in Visual Studio 2026 (18.0+) and build. Visual Studio 2022 17.14
+only loads .NET 10 SDK feature band 10.0.1xx.
 
 ## Run
 
