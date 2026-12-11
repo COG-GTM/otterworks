@@ -1,5 +1,6 @@
 """Document business logic service."""
 
+import asyncio
 import difflib
 import html as html_mod
 import math
@@ -360,7 +361,9 @@ class DocumentService:
         if not from_ver or not to_ver:
             return None
 
-        blocks, summary = compute_line_diff(from_ver.content, to_ver.content)
+        blocks, summary = await asyncio.to_thread(
+            compute_line_diff, from_ver.content, to_ver.content
+        )
         return DocumentDiffResponse(
             document_id=document_id,
             from_version=from_version,
