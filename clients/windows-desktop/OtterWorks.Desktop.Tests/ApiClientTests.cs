@@ -83,7 +83,7 @@ namespace OtterWorks.Desktop.Tests
         public async Task ErrorResponseSurfacesServerMessage()
         {
             using var http = new HttpClient(new RecordingHandler(
-                HttpStatusCode.Unauthorized, "{\"message\":\"Invalid credentials\"}"));
+                HttpStatusCode.Unauthorized, "{\"error\":\"Unauthorized\",\"message\":\"Invalid credentials\"}"));
             var client = new OtterWorksApiClient(StubSettings, new SessionState(false), http);
 
             ApiException ex = await Assert.ThrowsAsync<ApiException>(() => client.LoginAsync("a@b.c", "bad"));
