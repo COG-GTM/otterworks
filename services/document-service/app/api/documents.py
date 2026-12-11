@@ -79,7 +79,7 @@ def _extract_user_id(request: Request) -> UUID | None:
             try:
                 payload = jwt.decode(token, secret, algorithms=["HS256", "HS384", "HS512"])
                 user_id_str = payload.get("user_id") or payload.get("sub")
-                if user_id_str:
+                if user_id_str and payload.get("type") != "refresh":
                     return UUID(str(user_id_str))
             except (jwt.PyJWTError, ValueError):
                 pass

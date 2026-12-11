@@ -209,6 +209,23 @@ async def test_export_endpoint_accepts_hs512_access_tokens(
 
 
 @pytest.mark.asyncio
+async def test_export_endpoint_rejects_refresh_tokens(client, monkeypatch, archive_dir, owner_id):
+    _write_owned(archive_dir, owner_id, "mine.md", "# Mine\n")
+    monkeypatch.setenv("EXPORT_ARCHIVE_DIR", str(archive_dir))
+    token = jwt.encode(
+        {"sub": str(owner_id), "type": "refresh"}, TEST_JWT_SECRET, algorithm="HS512"
+    )
+
+    resp = await client.get(
+        "/api/v1/documents/exports",
+        params={"name": f"users/{owner_id}/mine.md"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_export_endpoint_serves_only_the_callers_exports(
     client, monkeypatch, archive_dir, owner_id
 ):
