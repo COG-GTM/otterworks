@@ -210,10 +210,12 @@ connections track concurrent queries rather than tenant count, capped globally a
 without complaint, so the isolation model itself scales; the constraint is
 connections, not databases.
 
-**IAM trust-policy churn.** Editing shared role trust policies on every
-deploy/teardown races and throttles under concurrent tenant operations. The
-`otterworks-*` wildcard trust rule already covers every tenant namespace, so
-per-tenant trust edits are unnecessary and are skipped.
+**IAM roles per tenant.** Each tenant gets its own IRSA roles (one per service
+with AWS access) instead of sharing the per-service roles, so a tenant's code
+can never reach another tenant's S3 objects or DynamoDB items. Shared role
+trust policies are never edited per tenant, which also avoids their size limit
+and update races; the cost is a few IAM roles per tenant against the account's
+role quota (1000 by default, raisable).
 
 **Control-plane state.** Tenant state lives in a DynamoDB table that is
 independent of the cluster, so a cluster rebuild does not lose the tenant

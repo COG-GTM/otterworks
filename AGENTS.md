@@ -124,7 +124,8 @@ Deploying tenant `<ID>` (namespace `otterworks-<ID>`) creates, **per tenant**:
   concerns and must **not** be duplicated per tenant.
 - The RDS **instance** (isolated only logically, via the per-tenant database), and the
   physical **S3 buckets** / **DynamoDB tables** (Tier-A logical prefixing/partitioning only —
-  see below). IAM/IRSA service roles are shared across `otterworks-*` via a wildcard trust.
+  see below). The shared IAM/IRSA service roles trust only the golden namespace; each tenant
+  gets its own roles scoped to `tenants/<ID>/` in S3 and its own DynamoDB tables.
 - SNS/SQS eventing is **disabled** for tenants to avoid cross-tenant queue consumers.
 
 ### Isolation tiers
@@ -178,7 +179,7 @@ section of the runbook.
 - Tenants are TTL-labeled (`deploy-tenant.sh <ID> --ttl 8h`). The platform reaper
   (`demo-platform/reaper/reaper.sh`, scheduled from the ops dashboard) does the **full**
   teardown of an expired tenant: namespace, the `otterworks_<ID>` database, its S3 prefix
-  and DynamoDB partitions, IRSA trust and DNS records. `scripts/teardown-tenant.sh <ID>`
+  and DynamoDB partitions, its IRSA roles and tables, and DNS records. `scripts/teardown-tenant.sh <ID>`
   does the same thing on demand for a single tenant.
 - Idle cost control: tenants that take no ingress traffic for an hour are scaled to zero
   automatically (`demo-platform/reaper/idle-suspend.sh`); the dashboard wakes them on

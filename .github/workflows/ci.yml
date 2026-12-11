@@ -368,6 +368,8 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform init -backend=false
       - run: terraform validate
+      - run: terraform init -backend=false && terraform test
+        working-directory: infrastructure/terraform/modules/irsa
 
   # The tenant control plane: dashboard typecheck/lint, plus the shell tests for
   # the reaper and idle-suspend. Those two decide what gets deleted and what gets
@@ -398,6 +400,10 @@ jobs:
       - run: ./demo-platform/reaper/test-idle-suspend.sh
       - run: ./demo-platform/reaper/test-infra-sweep.sh
       - run: ./demo-platform/reaper/test-orphan-sweep.sh
+      # Tenant IRSA isolation: tenants get their own scoped roles, never the
+      # shared per-service ones.
+      - run: shellcheck scripts/tests/test-tenant-irsa.sh
+      - run: ./scripts/tests/test-tenant-irsa.sh
 
   # Terraform validation for the demo control plane's own stack
   demo-platform-terraform:

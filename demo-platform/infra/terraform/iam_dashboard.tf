@@ -1,6 +1,6 @@
 # IRSA role assumed by the dashboard web pod + runner Jobs (SA
 # otterworks-platform:demo-ops-dashboard). Deliberately scoped — this is NOT the
-# broad otterworks-* tenant wildcard; it grants only what the control plane needs.
+# tenant wildcard; it grants only what the control plane needs.
 data "aws_iam_policy_document" "dashboard_trust" {
   statement {
     effect  = "Allow"
@@ -201,13 +201,49 @@ data "aws_iam_policy_document" "dashboard" {
     }
   }
 
-  # Teardown maintains IRSA trust on the shared per-service roles (add/remove the
-  # tenant namespace SA). Scoped to the otterworks-* service roles only.
+  # deploy-tenant.sh derives each tenant role's policy from the shared
+  # per-service role's policy. Read-only: the runner can no longer change the
+  # shared roles' trust, so it cannot hand them to a tenant namespace.
   statement {
-    sid       = "TenantIrsaTrust"
+    sid       = "SharedServiceRoleRead"
     effect    = "Allow"
-    actions   = ["iam:GetRole", "iam:UpdateAssumeRolePolicy"]
+    actions   = ["iam:GetRole", "iam:GetRolePolicy"]
     resources = ["arn:aws:iam::${local.account_id}:role/otterworks-*"]
+  }
+
+  # Per-tenant IRSA roles (ensure_tenant_aws / delete_tenant_aws). Creating a
+  # role or writing its policy requires the tenant permissions boundary, so a
+  # tenant role can never reach beyond tenants/* objects and
+  # otterworks-tenant-* tables whatever policy it is given.
+  statement {
+    sid       = "TenantRoleCreate"
+    effect    = "Allow"
+    actions   = ["iam:CreateRole", "iam:PutRolePolicy"]
+    resources = ["arn:aws:iam::${local.account_id}:role/otterworks-tenant/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.tenant_boundary.arn]
+    }
+  }
+  statement {
+    sid    = "TenantRoleManage"
+    effect = "Allow"
+    actions = [
+      "iam:GetRole", "iam:TagRole", "iam:UpdateAssumeRolePolicy",
+      "iam:ListRolePolicies", "iam:DeleteRolePolicy", "iam:DeleteRole",
+    ]
+    resources = ["arn:aws:iam::${local.account_id}:role/otterworks-tenant/*"]
+  }
+
+  # Per-tenant copies of the app tables, created at deploy and deleted at
+  # teardown. DescribeTable on the shared tables (to clone their schema) is
+  # covered by SharedTenantDataGC.
+  statement {
+    sid       = "TenantTables"
+    effect    = "Allow"
+    actions   = ["dynamodb:CreateTable", "dynamodb:DescribeTable", "dynamodb:DeleteTable", "dynamodb:TagResource"]
+    resources = ["arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/otterworks-tenant-*"]
   }
 
   # deploy/teardown resolve shared RDS/S3/DynamoDB coordinates by reading the
@@ -269,4 +305,46 @@ resource "aws_iam_role_policy" "dashboard" {
   name   = "control-plane"
   role   = aws_iam_role.dashboard.id
   policy = data.aws_iam_policy_document.dashboard.json
+}
+
+# Permissions boundary on every per-tenant IRSA role: the most any tenant role
+# can ever be granted, whatever its inline policy says. Each role's own policy
+# narrows this further to tenants/<id>/ and otterworks-tenant-<id>.* tables.
+data "aws_iam_policy_document" "tenant_boundary" {
+  statement {
+    sid       = "TenantObjects"
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*/tenants/*"]
+  }
+  statement {
+    sid       = "TenantPrefixList"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::${var.shared_s3_bucket_prefix}*"]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["tenants/*"]
+    }
+  }
+  statement {
+    sid    = "TenantTables"
+    effect = "Allow"
+    actions = [
+      "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem",
+      "dynamodb:Query", "dynamodb:Scan", "dynamodb:BatchGetItem", "dynamodb:BatchWriteItem",
+      "dynamodb:DescribeTable",
+    ]
+    resources = [
+      "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/otterworks-tenant-*",
+      "arn:aws:dynamodb:${var.aws_region}:${local.account_id}:table/otterworks-tenant-*/index/*",
+    ]
+  }
+}
+
+resource "aws_iam_policy" "tenant_boundary" {
+  # deploy-tenant.sh refers to this by name (TENANT_BOUNDARY_POLICY).
+  name   = "otterworks-tenant-boundary"
+  policy = data.aws_iam_policy_document.tenant_boundary.json
 }
