@@ -63,9 +63,18 @@ for t in "${BAD_TAGS[@]}"; do
     nope "exits on $(printf '%q' "${t}") (rc=${rc}: ${out})"
   fi
 done
-out="$("${SCRIPT_DIR}/deploy-tenant.sh" t1 --image-tag v1.2.3 2>&1)"
-# Stops later, at the stubbed AWS lookup — but not on the tag.
-if [[ "${out}" != *"invalid image tag"* ]]; then ok "passes v1.2.3 through"; else nope "passes v1.2.3 through (${out})"; fi
+# With every tool succeeding, a valid tag (and an empty override) must reach helm as a string.
+OK_DIR="${STUB_DIR}/ok"; mkdir -p "${OK_DIR}"
+for bin in aws kubectl terraform jq; do printf '#!/usr/bin/env bash\nexit 0\n' > "${OK_DIR}/${bin}"; done
+chmod +x "${OK_DIR}"/*
+rm -f "${HELM_LOG}"
+PATH="${OK_DIR}:${PATH}" AWS_ACCOUNT_ID=123456789012 BUG_IMAGE_TAG_api_gateway="" \
+  "${SCRIPT_DIR}/deploy-tenant.sh" t1 --image-tag v1.2.3 --profile core >/dev/null 2>&1
+if [ "$(grep -x -B1 "image.tag=v1.2.3" "${HELM_LOG}" 2>/dev/null | head -1)" = "--set-string" ]; then
+  ok "passes v1.2.3 to helm as --set-string"
+else
+  nope "passes v1.2.3 to helm as --set-string ($(tr '\n' ' ' < "${HELM_LOG}" 2>/dev/null))"
+fi
 
 for t in "main,image.repository=example.invalid/x" $'main\nprivileged: true'; do
   out="$(BUG_IMAGE_TAG_api_gateway="${t}" "${SCRIPT_DIR}/deploy-tenant.sh" t1 2>&1)"; rc=$?
@@ -88,7 +97,7 @@ for t in "${BAD_TAGS[@]}"; do
 done
 rm -f "${HELM_LOG}"
 "${SCRIPT_DIR}/inject-bug.sh" t1 code-variant --image-tag v1.2.3 >/dev/null 2>&1
-if grep -qx -- "--set-string" "${HELM_LOG}" 2>/dev/null && grep -qx "image.tag=v1.2.3" "${HELM_LOG}"; then
+if [ "$(grep -x -B1 "image.tag=v1.2.3" "${HELM_LOG}" 2>/dev/null | head -1)" = "--set-string" ]; then
   ok "passes v1.2.3 to helm as --set-string"
 else
   nope "passes v1.2.3 to helm as --set-string ($(tr '\n' ' ' < "${HELM_LOG}" 2>/dev/null))"
