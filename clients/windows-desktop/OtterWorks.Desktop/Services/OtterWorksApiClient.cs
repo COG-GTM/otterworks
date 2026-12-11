@@ -16,6 +16,8 @@ namespace OtterWorks.Desktop.Services
     /// </summary>
     public class OtterWorksApiClient
     {
+        private const string NetFrameworkSendFailureMessage = "An error occurred while sending the request.";
+
         private readonly HttpClient _http;
         private readonly SessionState _session;
         private readonly string _baseUrl;
@@ -102,7 +104,7 @@ namespace OtterWorks.Desktop.Services
                 throw new ApiException(
                     0,
                     "Could not reach the OtterWorks backend. Verify it is running and that the " +
-                    "API base URL is correct.\n\n" + ex.Message);
+                    "API base URL is correct.\n\n" + DescribeSendFailure(ex));
             }
             catch (TaskCanceledException)
             {
@@ -139,6 +141,25 @@ namespace OtterWorks.Desktop.Services
                         "The OtterWorks backend returned an unexpected (non-JSON) response.");
                 }
             }
+        }
+
+        /// <summary>
+        /// .NET Framework reports every transport failure with the generic
+        /// <see cref="NetFrameworkSendFailureMessage"/>, while modern .NET surfaces the socket,
+        /// DNS or TLS error text instead. Keep the .NET Framework wording on every runtime.
+        /// </summary>
+        private static string DescribeSendFailure(HttpRequestException ex)
+        {
+#if NET8_0_OR_GREATER
+            switch (ex.HttpRequestError)
+            {
+                case HttpRequestError.ConnectionError:
+                case HttpRequestError.NameResolutionError:
+                case HttpRequestError.SecureConnectionError:
+                    return NetFrameworkSendFailureMessage;
+            }
+#endif
+            return ex.Message;
         }
 
         private void ApplyAuth(HttpRequestMessage request)
