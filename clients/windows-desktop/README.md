@@ -122,7 +122,8 @@ dotnet test --project OtterWorks.Desktop.Tests -f net48 -c Release
 On Linux, `dotnet test --project OtterWorks.Desktop.Tests -c Release -p:EnableWindowsTargeting=true`
 runs the same service and model tests against source-linked code, without WPF or DPAPI persistence.
 The optional live-gateway test is skipped unless `OTTERWORKS_API_BASE_URL` points to a disposable
-OtterWorks backend; it creates an account and a document.
+OtterWorks backend; it creates an account and a document. Use the gateway root
+(e.g. `http://localhost:8080`) as in the API suite, or include `/api/v1` for the desktop test.
 
 The desktop migration workflow also checks `appsettings.json` and the visible sign-in button
 in both Windows build outputs and the .NET 10 publish output.

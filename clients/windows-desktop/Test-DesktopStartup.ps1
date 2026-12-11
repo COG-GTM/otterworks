@@ -16,7 +16,7 @@ if ($settings.apiBaseUrl -cne 'http://localhost:8080/api/v1' -or
 
 $signInButton = [System.Windows.Automation.AndCondition]::new(
     [System.Windows.Automation.PropertyCondition]::new(
-        [System.Windows.Automation.AutomationElement]::NameProperty, 'Sign in'),
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'LoginSubmitButton'),
     [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
         [System.Windows.Automation.ControlType]::Button))
@@ -35,13 +35,13 @@ try {
             $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
             $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $signInButton)
             if ($null -ne $button -and -not $button.Current.IsOffscreen) {
-                Write-Host "Verified default config and visible sign-in: $directory"
+                Write-Host "Verified default config and visible LoginSubmitButton: $directory"
                 return
             }
         }
         Start-Sleep -Milliseconds 250
     }
-    throw "$exe did not show a visible sign-in button within 30 seconds."
+    throw "$exe did not show a visible LoginSubmitButton within 30 seconds."
 }
 finally {
     if (-not $app.HasExited) {
