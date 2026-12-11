@@ -53,7 +53,8 @@ aws() {
     "iam get-role-policy")  echo "${SHARED_FILE_POLICY}" ;;
     "iam get-role")
       local role="$4"
-      case " ${EXISTING_ROLES} " in *" ${role} "*) ;; *) return 254 ;; esac
+      [ "${GET_ROLE_BROKEN:-}" = true ] && { echo "AccessDenied" >&2; return 254; }
+      case " ${EXISTING_ROLES} " in *" ${role} "*) ;; *) echo "An error occurred (NoSuchEntity)" >&2; return 254 ;; esac
       echo "arn:aws:iam::${ACCT}:role/otterworks-tenant/${role}" ;;
     "iam create-role")
       EXISTING_ROLES="${EXISTING_ROLES} $4" ;;
@@ -162,6 +163,18 @@ check "deletes only this tenant's roles" "$(grep '^iam delete-role ' "${CALLS}" 
 check "deletes only this tenant's tables" "$(grep '^dynamodb delete-table' "${CALLS}" | awk '{print $4}' | tr '\n' ' ')" \
   "otterworks-tenant-alice.otterworks-folders-dev "
 check "purges the tenant S3 prefix" "$(grep '^s3 rm' "${CALLS}" | awk '{print $3}')" "s3://${BUCKET}/tenants/alice/"
+
+GET_ROLE_BROKEN=true
+if delete_tenant_aws; then nope "reports failure when roles cannot be looked up"; else ok "reports failure when roles cannot be looked up"; fi
+GET_ROLE_BROKEN=false
+
+echo "reaper gc_s3"
+eval "$(sed -n '/^gc_s3()/,/^}/p' "${REPO_ROOT}/demo-platform/reaper/reaper.sh")"
+list_shared_buckets() { echo "${BUCKET}"; }
+: > "${CALLS}"
+gc_s3 tenants
+check "a tenant named 'tenants' never purges every tenant's root" \
+  "$(grep -c "^s3 rm s3://${BUCKET}/tenants/ " "${CALLS}")" "0"
 
 echo
 echo "${PASS} passed, ${FAIL} failed"

@@ -314,11 +314,14 @@ ensure_tenant_aws() {
 # prefixes. Returns non-zero if anything could not be removed.
 # Requires ATTENDEE_ID; S3_FILE_BUCKET/S3_AUDIT_BUCKET from load_infra_outputs.
 delete_tenant_aws() {
-  local rc=0 svc role p table bucket sid
+  local rc=0 svc role p table tables bucket sid out
   sid="$(sanitize_id "${ATTENDEE_ID}")"
   for svc in "${BACKEND_SERVICES[@]}"; do
     role="ot-${sid}.${svc}"
-    aws iam get-role --role-name "${role}" >/dev/null 2>&1 || continue
+    if ! out="$(aws iam get-role --role-name "${role}" 2>&1 >/dev/null)"; then
+      case "${out}" in *NoSuchEntity*) continue ;; esac
+      warn "  cannot look up role ${role}"; rc=1; continue
+    fi
     for p in $(aws iam list-role-policies --role-name "${role}" --query 'PolicyNames[]' --output text 2>/dev/null); do
       aws iam delete-role-policy --role-name "${role}" --policy-name "${p}" >/dev/null || rc=1
     done
@@ -328,8 +331,10 @@ delete_tenant_aws() {
       warn "  failed to delete role ${role}"; rc=1
     fi
   done
-  for table in $(aws dynamodb list-tables --region "${AWS_REGION}" --output json 2>/dev/null \
-      | jq -r --arg p "${TENANT_TABLE_PREFIX}${sid}." '.TableNames[]? | select(startswith($p))'); do
+  if ! tables="$(aws dynamodb list-tables --region "${AWS_REGION}" --output json)"; then
+    warn "  cannot list DynamoDB tables"; rc=1; tables="{}"
+  fi
+  for table in $(echo "${tables}" | jq -r --arg p "${TENANT_TABLE_PREFIX}${sid}." '.TableNames[]? | select(startswith($p))'); do
     if aws dynamodb delete-table --table-name "${table}" --region "${AWS_REGION}" >/dev/null; then
       log "  deleted table ${table}"
     else
