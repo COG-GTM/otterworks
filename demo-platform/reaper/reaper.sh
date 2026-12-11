@@ -83,6 +83,9 @@ gc_s3() {
   local sid="$1" bucket prefix
   for bucket in $(list_shared_buckets); do
     for prefix in "${S3_TENANT_ROOT}${sid}/" "${sid}/"; do
+      # A tenant whose id is "tenants" must not take the legacy "<sid>/" path,
+      # which is every tenant's root.
+      [ "${prefix}" = "${S3_TENANT_ROOT}" ] && continue
       aws s3 rm "s3://${bucket}/${prefix}" --recursive >/dev/null 2>&1 || true
     done
   done
