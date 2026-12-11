@@ -108,6 +108,36 @@ public class ReportControllerIntegrationTest {
     }
 
     @Test
+    public void auditReportIsHiddenFromNonAdmins() throws Exception {
+        String userId = "audit-admin-" + System.currentTimeMillis();
+        ReportRequest request = buildRequest("Admin audit report", ReportCategory.AUDIT_LOG, ReportType.CSV, userId);
+        MvcResult created = mockMvc.perform(post("/api/v1/reports")
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isAccepted())
+                .andReturn();
+        long id = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(get("/api/v1/reports/" + id).header("X-User-Roles", "USER"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/reports/" + id + "/download").header("X-User-Roles", "USER"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/reports/" + id).header("X-User-Roles", "USER"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/reports").param("userId", userId).header("X-User-Roles", "USER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total", is(0)));
+
+        mockMvc.perform(get("/api/v1/reports/" + id).header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/reports").param("userId", userId).header("X-User-Roles", "ADMIN"))
+                .andExpect(jsonPath("$.total", is(1)));
+        mockMvc.perform(delete("/api/v1/reports/" + id).header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
     public void createExcelReportReturns202() throws Exception {
         ReportRequest request = buildRequest("Integration Excel Report",
                 ReportCategory.STORAGE_SUMMARY, ReportType.EXCEL, "integration-user-3");

@@ -75,12 +75,7 @@ public class ReportController {
             @Valid @RequestBody ReportRequest request,
             @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
-        // Audit and compliance reports are built from the tenant's audit trail, which only admins may read.
-        boolean auditData = request.getCategory() == ReportCategory.AUDIT_LOG
-                || request.getCategory() == ReportCategory.COMPLIANCE;
-        boolean admin = roles != null && java.util.Arrays.stream(roles.split(","))
-                .anyMatch(role -> role.trim().equalsIgnoreCase("ADMIN"));
-        if (auditData && !admin) {
+        if (!mayAccess(request.getCategory(), roles)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
@@ -101,11 +96,15 @@ public class ReportController {
     })
     public ResponseEntity<ReportResponse> getReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
         Optional<Report> report = reportService.getReport(id);
         if (!report.isPresent()) { // LEGACY: !isPresent() instead of isEmpty()
             return ResponseEntity.notFound().build();
+        }
+        if (!mayAccess(report.get().getCategory(), roles)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         return ResponseEntity.ok(ReportResponse.fromEntity(report.get()));
     }
@@ -116,7 +115,8 @@ public class ReportController {
             @ApiParam(value = "Filter by user ID")
             @RequestParam(required = false) String userId,
             @ApiParam(value = "Filter by status")
-            @RequestParam(required = false) ReportStatus status) {
+            @RequestParam(required = false) ReportStatus status,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
         List<Report> reports;
         if (userId != null) {
@@ -128,6 +128,7 @@ public class ReportController {
         }
 
         List<ReportResponse> responses = reports.stream()
+                .filter(report -> mayAccess(report.getCategory(), roles))
                 .map(ReportResponse::fromEntity)
                 .collect(Collectors.toList()); // LEGACY: .toList() available in Java 16+
 
@@ -148,7 +149,8 @@ public class ReportController {
     })
     public ResponseEntity<Resource> downloadReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
         Optional<Report> optReport = reportService.getReport(id);
         if (!optReport.isPresent()) {
@@ -156,6 +158,9 @@ public class ReportController {
         }
 
         Report report = optReport.get();
+        if (!mayAccess(report.getCategory(), roles)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
 
         if (report.getStatus() == ReportStatus.GENERATING || report.getStatus() == ReportStatus.PENDING) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
@@ -200,8 +205,13 @@ public class ReportController {
     })
     public ResponseEntity<Void> deleteReport(
             @ApiParam(value = "Report ID", required = true)
-            @PathVariable Long id) {
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", required = false) String roles) {
 
+        Optional<Report> report = reportService.getReport(id);
+        if (report.isPresent() && !mayAccess(report.get().getCategory(), roles)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         boolean deleted = reportService.deleteReport(id);
         if (!deleted) {
             return ResponseEntity.notFound().build();
@@ -210,6 +220,15 @@ public class ReportController {
     }
 
     // ----- Private helpers -----
+
+    /** Audit and compliance reports are built from the tenant's audit trail, which only admins may read. */
+    private static boolean mayAccess(ReportCategory category, String roles) {
+        if (category != ReportCategory.AUDIT_LOG && category != ReportCategory.COMPLIANCE) {
+            return true;
+        }
+        return roles != null && java.util.Arrays.stream(roles.split(","))
+                .anyMatch(role -> role.trim().equalsIgnoreCase("ADMIN"));
+    }
 
     private String getContentType(com.otterworks.report.model.ReportType reportType) {
         // LEGACY: switch without enhanced syntax
