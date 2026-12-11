@@ -77,10 +77,12 @@ describe('CollaborationManager', () => {
       documentStore,
       awareness,
       presenceHandler,
+      accessChecker: { checkAccess: async () => 'write' },
       metrics,
       logger: mockLogger,
       persistIntervalMs: 600000, // long interval so it doesn't fire during tests
       snapshotIntervalMs: 600000,
+      accessRecheckIntervalMs: 600000,
     });
     manager.start();
 
