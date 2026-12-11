@@ -13,8 +13,9 @@ Deploys the OtterWorks **Demo Platform control plane** into the
 - the **Ops Dashboard** Deployment + Service + Ingress (`ops.otterworks.app`,
   ingress class `nginx`);
 - a templated **Secret** `demo-ops-dashboard` holding `DASHBOARD_PASSCODE` +
-  `SESSION_SECRET` (and optionally `DB_PASSWORD` / `JWT_SECRET` /
-  `SECRET_KEY_BASE`);
+  `SESSION_SECRET` (and optionally `DB_PASSWORD` / `SECRET_KEY_BASE`). There
+  is no platform JWT secret: each tenant's deploy creates its own signing key
+  in the `tenant-jwt` Secret of its namespace;
 - the **reaper v2 CronJob** (runs the runner image with `OP=reap`).
 
 ## Prerequisites
@@ -48,7 +49,6 @@ secret:
   sessionSecret: "<random-32-bytes>"
   # optional — enables per-tenant DB drop/create by the reaper + runner Jobs:
   dbPassword: "<rds-app-password>"
-  jwtSecret: "<jwt-signing-key>"
   secretKeyBase: "<rails-secret-key-base>"
 ```
 

@@ -12,7 +12,7 @@ os.environ.setdefault("JWT_SECRET", TEST_JWT_SECRET)
 
 
 def _make_jwt(user_id: str) -> str:
-    return jwt.encode({"user_id": user_id}, TEST_JWT_SECRET, algorithm="HS256")
+    return jwt.encode({"user_id": user_id, "aud": "otterworks"}, TEST_JWT_SECRET, algorithm="HS256")
 
 
 @pytest.mark.asyncio
@@ -249,7 +249,9 @@ async def test_create_document_via_jwt(client: AsyncClient):
 async def test_create_document_via_jwt_hs384(client: AsyncClient):
     """Create a document using an HS384-signed JWT (matches auth-service algorithm)."""
     user_id = uuid.uuid4()
-    token = jwt.encode({"sub": str(user_id)}, TEST_JWT_SECRET, algorithm="HS384")
+    token = jwt.encode(
+        {"sub": str(user_id), "aud": "otterworks"}, TEST_JWT_SECRET, algorithm="HS384"
+    )
     resp = await client.post(
         "/api/v1/documents/",
         json={"title": "HS384 Doc"},
@@ -257,6 +259,29 @@ async def test_create_document_via_jwt_hs384(client: AsyncClient):
     )
     assert resp.status_code == 201
     assert resp.json()["owner_id"] == str(user_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "claims",
+    [
+        pytest.param({"aud": "otterworks-attacker"}, id="other-tenant"),
+        pytest.param({}, id="no-audience"),
+    ],
+)
+async def test_create_document_rejects_token_for_another_tenant(
+    client: AsyncClient, claims: dict
+):
+    """A validly signed token issued for another tenant is not an identity here."""
+    token = jwt.encode(
+        {"sub": str(uuid.uuid4()), **claims}, TEST_JWT_SECRET, algorithm="HS256"
+    )
+    resp = await client.post(
+        "/api/v1/documents/",
+        json={"title": "Cross-tenant Doc"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 401
 
 
 @pytest.mark.asyncio

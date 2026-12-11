@@ -19,6 +19,7 @@ class JwtTokenProviderTest {
     jwtTokenProvider =
         new JwtTokenProvider(
             "test-jwt-secret-otterworks-must-be-at-least-32-bytes-long-for-hmac",
+            "otterworks-a",
             3600,
             2592000); // nosemgrep: java.lang.security.audit.crypto.no-static-initialization-vector
   }
@@ -92,6 +93,7 @@ class JwtTokenProviderTest {
     JwtTokenProvider shortLivedProvider =
         new JwtTokenProvider(
             "test-jwt-secret-otterworks-must-be-at-least-32-bytes-long-for-hmac",
+            "otterworks-a",
             -1,
             -1); // nosemgrep: java.lang.security.audit.crypto.no-static-initialization-vector
     User user = createTestUser();
@@ -119,5 +121,43 @@ class JwtTokenProviderTest {
         "$2a$12$hashedpassword"); // nosemgrep: generic.secrets.security.detected-bcrypt-hash
     user.setRoles(Set.of(User.Role.USER));
     return user;
+  }
+
+  @Test
+  void generateAccessToken_shouldBindTokenToTenantAudience() {
+    String token = jwtTokenProvider.generateAccessToken(createTestUser());
+
+    assertThat(jwtTokenProvider.validateAndGetClaims(token).getAudience())
+        .containsExactly("otterworks-a");
+  }
+
+  @Test
+  void validateAndGetClaims_shouldRejectTokenIssuedForAnotherTenant() {
+    JwtTokenProvider otherTenant =
+        new JwtTokenProvider(
+            "test-jwt-secret-otterworks-must-be-at-least-32-bytes-long-for-hmac",
+            "otterworks-b",
+            3600,
+            2592000); // nosemgrep: java.lang.security.audit.crypto.no-static-initialization-vector
+    User user = createTestUser();
+
+    assertThat(jwtTokenProvider.isTokenValid(otherTenant.generateAccessToken(user))).isFalse();
+    assertThat(jwtTokenProvider.isTokenValid(otherTenant.generateRefreshToken(user))).isFalse();
+  }
+
+  @Test
+  void validateAndGetClaims_shouldRejectTokenWithoutAudience() {
+    String token =
+        io.jsonwebtoken.Jwts.builder()
+            .subject(UUID.randomUUID().toString())
+            .claim("roles", List.of("OWNER"))
+            .signWith(
+                io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+                    "test-jwt-secret-otterworks-must-be-at-least-32-bytes-long-for-hmac"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+            .compact(); // nosemgrep:
+    // java.lang.security.audit.crypto.no-static-initialization-vector
+
+    assertThat(jwtTokenProvider.isTokenValid(token)).isFalse();
   }
 }

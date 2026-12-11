@@ -4,6 +4,7 @@ module JwtHelper
       sub: user_id,
       email: email,
       role: role,
+      aud: 'otterworks',
       exp: 24.hours.from_now.to_i,
       iat: Time.current.to_i
     }

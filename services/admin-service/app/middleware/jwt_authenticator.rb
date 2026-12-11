@@ -51,11 +51,18 @@ class JwtAuthenticator
     header.split.last
   end
 
+  def jwt_audience
+    ENV['JWT_AUDIENCE'].presence || 'otterworks'
+  end
+
   def decode_token(token)
     secret = Rails.application.credentials.jwt_secret || ENV.fetch('JWT_SECRET', Rails.application.secrets.jwt_secret)
     # auth-service signs with HS512 (jjwt picks the algorithm from the key
     # length), so every real user token is rejected without it in this list.
-    decoded = JWT.decode(token, secret, true, algorithms: %w[HS256 HS384 HS512])
+    # `aud` is this tenant: a token issued for (or forged for) another tenant is
+    # rejected even when it is signed with a key this service accepts.
+    decoded = JWT.decode(token, secret, true, algorithms: %w[HS256 HS384 HS512],
+                                              aud: jwt_audience, verify_aud: true)
     decoded.first
   rescue JWT::DecodeError, JWT::ExpiredSignature, JWT::VerificationError => e
     Rails.logger.warn("JWT authentication failed: #{e.message}")

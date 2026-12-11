@@ -27,8 +27,11 @@ cluster, one per attendee/demo run (`ATTENDEE_ID` → namespace
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_DEFAULT_REGION=us-east-1
 # aws sts get-caller-identity  -> expect the workshop account (<AWS_ACCOUNT_ID>) and a Devin-PartnerWorkshops-Internal IAM identity
 export DB_PASSWORD='<shared RDS master password>'
-# Stable across redeploys so issued JWTs / Rails sessions stay valid:
-export JWT_SECRET='<hex>' SECRET_KEY_BASE='<hex>'
+# Stable across redeploys so Rails sessions stay valid:
+export SECRET_KEY_BASE='<hex>'
+# No JWT_SECRET: each tenant gets its own signing key, kept in the `tenant-jwt`
+# Secret of its namespace and reused on redeploy. Tokens carry the tenant's
+# namespace as `aud` and are rejected by every other tenant.
 ```
 
 Env vars do not persist between separate shell commands in some runners —

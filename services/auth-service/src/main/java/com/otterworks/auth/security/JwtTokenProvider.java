@@ -19,14 +19,23 @@ import org.springframework.stereotype.Component;
 public class JwtTokenProvider {
 
   private final SecretKey key;
+  // The tenant tokens are issued for, carried in `aud` and required on every
+  // token this service (and every other validating service) accepts, so a token
+  // from one tenant is never honoured by another.
+  private final String audience;
   private final long accessTokenExpiry;
   private final long refreshTokenExpiry;
 
   public JwtTokenProvider(
       @Value("${jwt.secret}") String secret,
+      @Value("${jwt.audience:otterworks}") String audience,
       @Value("${jwt.access-token-expiry:3600}") long accessTokenExpiry,
       @Value("${jwt.refresh-token-expiry:2592000}") long refreshTokenExpiry) {
+    if (audience == null || audience.isBlank()) {
+      throw new IllegalArgumentException("jwt.audience must not be blank");
+    }
     this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    this.audience = audience;
     this.accessTokenExpiry = accessTokenExpiry;
     this.refreshTokenExpiry = refreshTokenExpiry;
   }
@@ -39,6 +48,9 @@ public class JwtTokenProvider {
         .claim("name", user.getDisplayName())
         .claim("roles", user.getRoles().stream().map(Enum::name).collect(Collectors.toList()))
         .claim("type", "access")
+        .audience()
+        .add(audience)
+        .and()
         .issuedAt(Date.from(now))
         .expiration(Date.from(now.plus(accessTokenExpiry, ChronoUnit.SECONDS)))
         .signWith(key)
@@ -52,6 +64,9 @@ public class JwtTokenProvider {
         .subject(user.getId().toString())
         .id(jti)
         .claim("type", "refresh")
+        .audience()
+        .add(audience)
+        .and()
         .issuedAt(Date.from(now))
         .expiration(Date.from(now.plus(refreshTokenExpiry, ChronoUnit.SECONDS)))
         .signWith(key)
@@ -59,7 +74,12 @@ public class JwtTokenProvider {
   }
 
   public Claims validateAndGetClaims(String token) {
-    return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+    return Jwts.parser()
+        .verifyWith(key)
+        .requireAudience(audience)
+        .build()
+        .parseSignedClaims(token)
+        .getPayload();
   }
 
   public String validateTokenAndGetUserId(String token) {

@@ -30,6 +30,8 @@ type Config struct {
 
 	// JWT
 	JWTSecret string
+	// JWTAudience is the tenant tokens must be issued for (the `aud` claim).
+	JWTAudience string
 
 	// CORS
 	CORSAllowedOrigins []string
@@ -41,16 +43,19 @@ type Config struct {
 	ShutdownTimeout time.Duration
 
 	// Circuit breaker
-	CBMaxRequests   uint32
-	CBInterval      time.Duration
-	CBTimeout       time.Duration
-	CBFailureRatio  float64
+	CBMaxRequests  uint32
+	CBInterval     time.Duration
+	CBTimeout      time.Duration
+	CBFailureRatio float64
 }
 
 // Validate checks that required security-sensitive configuration is present.
 func (c *Config) Validate() error {
 	if c.JWTSecret == "" {
 		return fmt.Errorf("JWT_SECRET environment variable is required but not set")
+	}
+	if c.JWTAudience == "" {
+		return fmt.Errorf("JWT_AUDIENCE must not be empty")
 	}
 	return nil
 }
@@ -74,7 +79,8 @@ func Load() *Config {
 
 		RateLimitRPS: getEnvInt("RATE_LIMIT_RPS", 100),
 
-		JWTSecret: getEnv("JWT_SECRET", ""),
+		JWTSecret:   getEnv("JWT_SECRET", ""),
+		JWTAudience: getEnv("JWT_AUDIENCE", "otterworks"),
 
 		CORSAllowedOrigins: getEnvSlice("CORS_ALLOWED_ORIGINS", []string{"http://localhost:3000", "http://localhost:4200", "https://localhost", "capacitor://localhost"}),
 		CORSAllowedMethods: getEnvSlice("CORS_ALLOWED_METHODS", []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}),

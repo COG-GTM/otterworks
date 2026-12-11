@@ -257,9 +257,46 @@ YAML
 add_secret() { SECRET_KV+=("$1" "$2"); }
 urlencode()  { jq -rn --arg s "$1" '$s|@uri'; }
 
+# Every tenant signs its JWTs with its own key, kept in a Secret in its own
+# namespace and reused on redeploy so issued tokens stay valid. Never inherit a
+# platform-wide JWT_SECRET: with one key shared by all tenants, a token issued by
+# one tenant -- or an OWNER token forged by anyone who can read the key from a
+# tenant pod -- is accepted by every other tenant, t-main included.
+TENANT_JWT_SECRET_NAME="tenant-jwt"
+ensure_tenant_jwt_secret() {
+  local ns=$1 encoded value
+  # --ignore-not-found: a missing Secret reads as empty, any other API error
+  # fails, so a transient error never rotates (and invalidates) the key.
+  encoded="$(kubectl -n "${ns}" get secret "${TENANT_JWT_SECRET_NAME}" \
+    --ignore-not-found -o jsonpath='{.data.JWT_SECRET}')" || return 1
+  if [ -n "${encoded}" ]; then
+    printf '%s' "${encoded}" | base64 -d
+    return
+  fi
+  value="$(openssl rand -hex 32)"
+  # `create`, not `apply`: never overwrite a key another deploy just wrote. The
+  # value travels on stdin, never on argv.
+  kubectl create -f - >/dev/null <<YAML || return 1
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ${TENANT_JWT_SECRET_NAME}
+  namespace: ${ns}
+  labels:
+    app.kubernetes.io/managed-by: otterworks-tenant
+type: Opaque
+stringData:
+  JWT_SECRET: "${value}"
+YAML
+  printf '%s' "${value}"
+}
+
 # Build per-service Helm --set flags (EXTRA_ARGS) + secret pairs (SECRET_KV) for
 # a tenant. Requires these tenant-scoped globals to be set by the caller:
-#   T_REDIS_HOST, T_MEILI_URL, T_DB_NAME, T_WIRE_EVENTING (true/false)
+#   T_REDIS_HOST, T_MEILI_URL, T_DB_NAME, T_WIRE_EVENTING (true/false),
+#   T_JWT_AUDIENCE (the tenant's namespace: auth-service puts it in every
+#   token's `aud` and every validating service rejects any other audience),
+#   JWT_SECRET (the tenant's own key, from ensure_tenant_jwt_secret)
 build_helm_args() {
   local service=$1
   EXTRA_ARGS=()
@@ -295,6 +332,12 @@ build_helm_args() {
     case "$service" in
       api-gateway|auth-service|document-service|collab-service|admin-service)
         add_secret JWT_SECRET "${JWT_SECRET}" ;;
+    esac
+  fi
+  if [ -n "${T_JWT_AUDIENCE:-}" ]; then
+    case "$service" in
+      api-gateway|auth-service|document-service|collab-service|admin-service)
+        EXTRA_ARGS+=(--set-string "config.JWT_AUDIENCE=${T_JWT_AUDIENCE}") ;;
     esac
   fi
 

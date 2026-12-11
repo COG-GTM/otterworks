@@ -20,8 +20,10 @@
 #       [--ttl 8h] [--host-suffix demo.example.com] [--skip-db] \
 #       [--profile core|full]
 #
-# Required env: AWS creds (exported), DB_PASSWORD. Stable JWT_SECRET /
-#   SECRET_KEY_BASE recommended across redeploys (auto-generated if unset).
+# Required env: AWS creds (exported), DB_PASSWORD. Stable SECRET_KEY_BASE
+#   recommended across redeploys (auto-generated if unset). JWT_SECRET from the
+#   environment is ignored: each tenant gets its own signing key, stored in the
+#   `tenant-jwt` Secret of its namespace and reused on redeploy.
 # ------------------------------------------------------------------------------
 set -euo pipefail
 
@@ -66,7 +68,6 @@ AWS_ACCOUNT_ID="${AWS_ACCOUNT_ID:-$(aws sts get-caller-identity --query Account 
 [ -n "${AWS_ACCOUNT_ID}" ] || { err "Unable to resolve AWS account (are creds exported?)"; exit 1; }
 ECR_REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 DB_PASSWORD="${DB_PASSWORD:?ERROR: DB_PASSWORD must be set}"
-JWT_SECRET="${JWT_SECRET:-$(openssl rand -hex 32)}"
 SECRET_KEY_BASE="${SECRET_KEY_BASE:-$(openssl rand -hex 64)}"
 
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
@@ -192,6 +193,14 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
 YAML
+
+# ---------- Per-tenant JWT signing key + audience ----------
+# Tokens from one tenant must never validate on another, so the platform-wide
+# JWT_SECRET is never used here. See ensure_tenant_jwt_secret.
+JWT_SECRET="$(ensure_tenant_jwt_secret "${NS}")" ||
+  { err "Unable to read or create the JWT signing key in ${NS}"; exit 1; }
+[ -n "${JWT_SECRET}" ] || { err "Empty JWT signing key in ${NS}"; exit 1; }
+T_JWT_AUDIENCE="${NS}"
 
 # ---------- IRSA trust: allow this tenant namespace to assume the shared roles ----------
 ensure_irsa_trust() {
