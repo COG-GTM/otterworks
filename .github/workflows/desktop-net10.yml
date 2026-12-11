@@ -1,0 +1,60 @@
+name: Desktop .NET 10 migration
+
+on:
+  pull_request:
+    branches:
+      - main
+      - migration/desktop-net10-abhay
+      - abhay/sdk-style-net10
+      - abhay/backend-error-text-net10
+      - devin/desktop-net10-tests
+      - devin/desktop-net10-error-text-tests
+    paths:
+      - 'clients/windows-desktop/**'
+      - '.github/workflows/desktop-net10.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: clients/windows-desktop
+
+jobs:
+  windows-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: clients/windows-desktop/global.json
+      - run: dotnet restore OtterWorks.Desktop.sln
+      - run: dotnet build OtterWorks.Desktop.sln -c Release --no-restore
+      - name: Test on .NET 10 for Windows
+        run: dotnet test --project OtterWorks.Desktop.Tests -f net10.0-windows -c Release --no-build
+      - name: Test on .NET Framework 4.8
+        run: dotnet test --project OtterWorks.Desktop.Tests -f net48 -c Release --no-build
+      - name: Publish .NET 10 desktop client
+        run: dotnet publish OtterWorks.Desktop -f net10.0-windows -c Release --no-restore --no-self-contained -o "$env:RUNNER_TEMP/otterworks-desktop"
+      - name: Verify output config and launch sign-in
+        shell: powershell
+        run: |
+          $outputs = @(
+            "./OtterWorks.Desktop/bin/Release/net48"
+            "./OtterWorks.Desktop/bin/Release/net10.0-windows"
+            "$env:RUNNER_TEMP/otterworks-desktop"
+          )
+          foreach ($output in $outputs) {
+            ./Test-DesktopStartup.ps1 -OutputDirectory $output
+          }
+
+  linux-portable-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: clients/windows-desktop/global.json
+      - run: dotnet test --project OtterWorks.Desktop.Tests -c Release -p:EnableWindowsTargeting=true
