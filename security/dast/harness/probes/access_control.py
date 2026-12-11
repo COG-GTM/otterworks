@@ -445,8 +445,8 @@ def _forge_share_token(document_id: str, salt: str, length: int) -> str:
     cwe="CWE-328",
     service="document-service",
     remediation=(
-        "Mint share tokens as an HMAC over the document id keyed with a server-held "
-        "secret, and compare them in constant time."
+        "Mint share tokens from a CSPRNG, store them server-side (hashed) and look "
+        "them up on access, so they cannot be derived and can be revoked."
     ),
 )
 def share_token_forgery(ctx: ScanContext) -> Result:

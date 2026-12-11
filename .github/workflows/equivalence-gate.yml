@@ -24,8 +24,10 @@ jobs:
         with:
           version: latest
       # The harness shells into the module and runs its emitter and its suite with
-      # the module's own toolchain, so document-service must be installed.
-      - run: pipx install poetry==1.8.5
+      # the module's own toolchain, so document-service must be installed. Pin
+      # pipx to the setup-python interpreter: the runner image's default Python
+      # is newer than asyncpg's pinned release can build against.
+      - run: pipx install --python "$(command -v python)" poetry==1.8.5
       - run: poetry install --no-interaction
         working-directory: services/document-service
       - run: uv run --with ruff==0.9.10 ruff check --config security/equivalence/harness/ruff.toml security/equivalence/harness
