@@ -11,7 +11,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-from alembic import op
+from alembic import context, op
 
 revision: str = "002"
 down_revision: str | None = "001"
@@ -21,7 +21,8 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     # The service's startup create_all may already have made the table.
-    if sa.inspect(op.get_bind()).has_table("share_links"):
+    # Offline (--sql) runs have no database to inspect, so they always emit it.
+    if not context.is_offline_mode() and sa.inspect(op.get_bind()).has_table("share_links"):
         return
     op.create_table(
         "share_links",
