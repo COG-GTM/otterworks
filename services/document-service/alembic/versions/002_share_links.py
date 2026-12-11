@@ -20,6 +20,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # The service's startup create_all may already have made the table.
+    if sa.inspect(op.get_bind()).has_table("share_links"):
+        return
     op.create_table(
         "share_links",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
