@@ -146,20 +146,30 @@ namespace OtterWorks.Desktop.Tests
             Assert.Equal("Scheduled maintenance", ex.Message);
         }
 
-        [Fact]
-        public void SettingsFallBackToLocalGateway()
+        [Theory]
+        [InlineData(null, "http://localhost:8080/api/v1", false)]
+        [InlineData(
+            "{\"apiBaseUrl\":\"https://gateway.example.test/api/v1\",\"persistTokens\":true}",
+            "https://gateway.example.test/api/v1", true)]
+        public void SettingsLoadConfiguredGatewayOrFallBackToLocalGateway(
+            string configJson, string expectedBaseUrl, bool expectedPersistTokens)
         {
             string directory = Path.Combine(Path.GetTempPath(), $"otterworks-settings-{Guid.NewGuid():N}");
             Directory.CreateDirectory(directory);
             try
             {
+                if (configJson != null)
+                {
+                    File.WriteAllText(Path.Combine(directory, "appsettings.json"), configJson);
+                }
+
                 AppSettings settings = AppSettings.LoadFromDirectory(directory);
-                Assert.Equal("http://localhost:8080/api/v1", settings.ApiBaseUrl);
-                Assert.False(settings.PersistTokens);
+                Assert.Equal(expectedBaseUrl, settings.ApiBaseUrl);
+                Assert.Equal(expectedPersistTokens, settings.PersistTokens);
             }
             finally
             {
-                Directory.Delete(directory);
+                Directory.Delete(directory, recursive: true);
             }
         }
 
