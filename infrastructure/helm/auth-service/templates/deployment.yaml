@@ -23,7 +23,7 @@ spec:
       serviceAccountName: {{ .Release.Name }}
       containers:
         - name: {{ .Chart.Name }}
-          image: {{ printf "%s:%s" .Values.image.repository (required "image.tag must be set (ECR uses IMMUTABLE tags)" .Values.image.tag) | quote }}
+          image: {{ printf "%v:%v" .Values.image.repository (required "image.tag must be set (ECR uses IMMUTABLE tags)" .Values.image.tag) | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
           ports:
             - name: http

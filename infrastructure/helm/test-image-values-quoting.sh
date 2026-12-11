@@ -28,6 +28,13 @@ for chart in "${HELM_DIR}"/*/; do
   else
     ok "${name}: image values stay one scalar"
   fi
+  # Plain `--set` (deploy-dev.sh, spinup-dev.sh) parses a numeric tag as an int.
+  out="$(helm template "${name}" "${chart}" --set image.repository=r.example/svc --set image.tag=20240101 2>&1)"
+  if grep -q 'image: "r.example/svc:20240101"' <<<"${out}"; then
+    ok "${name}: numeric tag renders as-is"
+  else
+    nope "${name}: numeric tag renders as-is ($(grep -m1 'image:' <<<"${out}"))"
+  fi
 done
 
 echo
