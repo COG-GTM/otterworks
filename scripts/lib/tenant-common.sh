@@ -273,7 +273,7 @@ ensure_tenant_jwt_secret() {
     printf '%s' "${encoded}" | base64 -d
     return
   fi
-  value="$(openssl rand -hex 32)"
+  value="$(openssl rand -hex 32)" && [ -n "${value}" ] || return 1
   # `create`, not `apply`: never overwrite a key another deploy just wrote. The
   # value travels on stdin, never on argv.
   kubectl create -f - >/dev/null <<YAML || return 1
