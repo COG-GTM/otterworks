@@ -1,8 +1,10 @@
 using System;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using OtterWorks.Desktop.Models;
@@ -87,15 +89,56 @@ namespace OtterWorks.Desktop.Tests
         }
 
         [Fact]
-        public async Task UnreachableBackendRaisesFriendlyError()
+        public async Task UnreachableBackendPreservesTheExactLegacyMessage()
         {
-            var settings = new AppSettings { ApiBaseUrl = $"http://127.0.0.1:{StubServer.FreePort()}/api/v1" };
-            var client = new OtterWorksApiClient(settings, new SessionState(false));
+            using var http = new HttpClient(new StubHandler(_ => Task.FromException<HttpResponseMessage>(
+                new HttpRequestException("Connection refused (socket diagnostic)."))));
+            var client = new OtterWorksApiClient(new AppSettings(), new SessionState(false), http);
 
             ApiException ex = await Assert.ThrowsAsync<ApiException>(() => client.GetFilesAsync());
 
             Assert.Equal((HttpStatusCode)0, ex.StatusCode);
-            Assert.StartsWith("Could not reach the OtterWorks backend.", ex.Message);
+            Assert.Equal(
+                "Could not reach the OtterWorks backend. Verify it is running and that the " +
+                "API base URL is correct.\n\nAn error occurred while sending the request.",
+                ex.Message);
+        }
+
+        [Fact]
+        public async Task RequestTimeoutKeepsItsOwnMessage()
+        {
+            using var http = new HttpClient(new StubHandler(async cancellationToken =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                throw new InvalidOperationException("HttpClient did not cancel its timed-out request.");
+            }))
+            {
+                Timeout = TimeSpan.FromMilliseconds(250)
+            };
+            var client = new OtterWorksApiClient(new AppSettings(), new SessionState(false), http);
+
+            ApiException ex = await Assert.ThrowsAsync<ApiException>(() => client.GetFilesAsync());
+
+            Assert.Equal((HttpStatusCode)0, ex.StatusCode);
+            Assert.Equal(
+                "The request to the OtterWorks backend timed out. Verify the server is running and responsive.",
+                ex.Message);
+        }
+
+        [Fact]
+        public async Task HttpUnavailableResponseKeepsItsStatusAndBackendMessage()
+        {
+            using var http = new HttpClient(new StubHandler(_ => Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("{\"detail\":\"Scheduled maintenance\"}", Encoding.UTF8, "application/json")
+                })));
+            var client = new OtterWorksApiClient(new AppSettings(), new SessionState(false), http);
+
+            ApiException ex = await Assert.ThrowsAsync<ApiException>(() => client.GetFilesAsync());
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, ex.StatusCode);
+            Assert.Equal("Scheduled maintenance", ex.Message);
         }
 
         [Fact]
@@ -136,6 +179,19 @@ namespace OtterWorks.Desktop.Tests
             Assert.Contains(docs.Items, d => d.Id == created.Id);
 
             Assert.NotNull(await client.GetFilesAsync());
+        }
+
+        private sealed class StubHandler : HttpMessageHandler
+        {
+            private readonly Func<CancellationToken, Task<HttpResponseMessage>> _send;
+
+            public StubHandler(Func<CancellationToken, Task<HttpResponseMessage>> send)
+            {
+                _send = send;
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request, CancellationToken cancellationToken) => _send(cancellationToken);
         }
 
         private sealed class StubServer : IDisposable
