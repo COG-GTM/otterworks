@@ -110,6 +110,23 @@ only loads .NET 10 SDK feature band 10.0.1xx.
 
 Or `dotnet run --project OtterWorks.Desktop -f net10.0-windows`.
 
+## Automated tests
+
+Run these commands from `clients/windows-desktop`:
+
+```powershell
+dotnet test --project OtterWorks.Desktop.Tests -f net10.0-windows -c Release
+dotnet test --project OtterWorks.Desktop.Tests -f net48 -c Release
+```
+
+On Linux, `dotnet test --project OtterWorks.Desktop.Tests -c Release -p:EnableWindowsTargeting=true`
+runs the same service and model tests against source-linked code, without WPF or DPAPI persistence.
+The optional live-gateway test is skipped unless `OTTERWORKS_API_BASE_URL` points to a disposable
+OtterWorks backend; it creates an account and a document.
+
+The desktop migration workflow also checks `appsettings.json` and the visible sign-in button
+in both Windows build outputs and the .NET 10 publish output.
+
 ## End-to-end flow
 
 1. **Register** a new user (display name, email, password ≥ 8 chars).
