@@ -21,7 +21,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /** Runs the real Flyway migrations on PostgreSQL. */
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 class SeededAdminMigrationTest {
 
   private static final String SEEDED_ADMIN_ID = "a0000000-0000-0000-0000-000000000001";
