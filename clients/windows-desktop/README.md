@@ -102,7 +102,8 @@ dotnet build OtterWorks.Desktop.sln -c Release -f net10.0-windows
 dotnet build OtterWorks.Desktop.sln -c Release -f net48
 ```
 
-Visual Studio 2022 (17.14+ with the .NET 10 SDK) can also open and build the solution.
+Visual Studio 2026 can also open and build the solution; Visual Studio 2022 cannot target
+.NET 10, so use `dotnet build` there.
 
 ## Run
 
