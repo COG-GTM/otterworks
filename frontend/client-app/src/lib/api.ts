@@ -15,6 +15,8 @@ import type {
   UserSettings,
   PaginatedResponse,
   SharedUser,
+  InsightsRange,
+  WritingInsights,
 } from "@/types";
 
 // Shape after the axios camelCase interceptor transforms the file-service response
@@ -377,6 +379,16 @@ export const documentsApi = {
       params: { page: 1, size: limit },
     });
     return data.items ?? [];
+  },
+};
+
+// ── Writing insights ──────────────────────────────────────────
+export const insightsApi = {
+  get: async (days: InsightsRange = 30): Promise<WritingInsights> => {
+    const { data } = await apiClient.get<WritingInsights>("/documents/insights", {
+      params: { days },
+    });
+    return data;
   },
 };
 
