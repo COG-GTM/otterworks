@@ -154,32 +154,34 @@ function InsightsContent() {
 
           <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             <h2 className="text-sm font-semibold text-gray-700 px-5 pt-5 pb-3">Most revised documents</h2>
-            <table className="w-full text-sm" data-testid="top-documents">
-              <thead className="bg-gray-50 text-left text-gray-500">
-                <tr>
-                  <th className="px-5 py-2.5 font-medium">Title</th>
-                  <th className="px-5 py-2.5 font-medium text-right">Versions</th>
-                  <th className="px-5 py-2.5 font-medium text-right">Words</th>
-                  <th className="px-5 py-2.5 font-medium text-right">Last updated</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {data.topDocuments.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-gray-50">
-                    <td className="px-5 py-2.5">
-                      <Link to={`/documents/${doc.id}`} className="font-medium text-otter-600 hover:underline">
-                        {doc.title || "Untitled"}
-                      </Link>
-                    </td>
-                    <td className="px-5 py-2.5 text-right tabular-nums">{doc.versions}</td>
-                    <td className="px-5 py-2.5 text-right tabular-nums">{doc.wordCount.toLocaleString()}</td>
-                    <td className="px-5 py-2.5 text-right text-gray-500">
-                      {format(parseISO(doc.updatedAt), "PP")}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm" data-testid="top-documents">
+                <thead className="bg-gray-50 text-left text-gray-500">
+                  <tr>
+                    <th className="px-5 py-2.5 font-medium">Title</th>
+                    <th className="px-5 py-2.5 font-medium text-right">Versions</th>
+                    <th className="px-5 py-2.5 font-medium text-right">Words</th>
+                    <th className="px-5 py-2.5 font-medium text-right">Last updated</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {data.topDocuments.map((doc) => (
+                    <tr key={doc.id} className="hover:bg-gray-50">
+                      <td className="px-5 py-2.5">
+                        <Link to={`/documents/${doc.id}`} className="font-medium text-otter-600 hover:underline">
+                          {doc.title || "Untitled"}
+                        </Link>
+                      </td>
+                      <td className="px-5 py-2.5 text-right tabular-nums">{doc.versions}</td>
+                      <td className="px-5 py-2.5 text-right tabular-nums">{doc.wordCount.toLocaleString()}</td>
+                      <td className="px-5 py-2.5 text-right text-gray-500">
+                        {format(parseISO(doc.updatedAt), "PP")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}
