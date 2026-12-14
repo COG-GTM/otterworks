@@ -15,7 +15,13 @@ import type {
   UserSettings,
   PaginatedResponse,
   SharedUser,
+  InsightsRange,
+  WritingInsights,
 } from "@/types";
+import { mockWritingInsights } from "./insights-mock";
+
+// PAR-54: typed mock until the document-service endpoint lands (VITE_INSIGHTS_MOCK=false hits the real API).
+const USE_INSIGHTS_MOCK = import.meta.env.VITE_INSIGHTS_MOCK !== "false";
 
 // Shape after the axios camelCase interceptor transforms the file-service response
 interface RawShareItem {
@@ -377,6 +383,17 @@ export const documentsApi = {
       params: { page: 1, size: limit },
     });
     return data.items ?? [];
+  },
+};
+
+// ── Writing insights ──────────────────────────────────────────
+export const insightsApi = {
+  get: async (days: InsightsRange = 30): Promise<WritingInsights> => {
+    if (USE_INSIGHTS_MOCK) return mockWritingInsights(days);
+    const { data } = await apiClient.get<WritingInsights>("/documents/insights", {
+      params: { days },
+    });
+    return data;
   },
 };
 
