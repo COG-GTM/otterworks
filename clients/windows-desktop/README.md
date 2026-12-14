@@ -49,12 +49,9 @@ clients/windows-desktop/
 - **.NET Framework 4.8 runtime** (preinstalled on current Windows) and the
   **.NET Framework 4.8 Developer Pack** (targeting pack / reference assemblies), required to
   *build* the project.
-- One of the following to build:
-  - **Visual Studio 2022** with the **.NET desktop development** workload, **or**
-  - **Visual Studio Build Tools 2022** with the **.NET desktop build tools** workload
-    (`Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools`), which provides MSBuild,
-    the WPF build targets, and the 4.8 targeting pack.
-- **.NET 10 SDK** (and the .NET 10 Windows Desktop runtime to run the `net10.0-windows` build).
+- **.NET 10 SDK**, which builds both targets with `dotnet build`, plus the **.NET 10 Windows
+  Desktop runtime** to run the `net10.0-windows` build. Visual Studio is optional; if used,
+  it must ship the .NET 10 SDK (Visual Studio 2022 does not).
 
 ## Configuration
 
@@ -109,11 +106,9 @@ older SDK and fails with `NETSDK1045` on the `net10.0-windows` target.
 
 ```powershell
 # .NET 10
-.\OtterWorks.Desktopin\Release
-et10.0-windows\OtterWorks.Desktop.exe
+.\OtterWorks.Desktop\bin\Release\net10.0-windows\OtterWorks.Desktop.exe
 # .NET Framework 4.8
-.\OtterWorks.Desktopin\Release
-et48\OtterWorks.Desktop.exe
+.\OtterWorks.Desktop\bin\Release\net48\OtterWorks.Desktop.exe
 ```
 
 > If the .NET 10 runtime is installed somewhere other than `C:\Program Files\dotnet`
