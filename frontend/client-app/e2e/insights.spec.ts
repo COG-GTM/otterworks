@@ -1,7 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// PAR-54 Writing Insights. Run with VITE_INSIGHTS_MOCK=false while the runtime mock
-// exists. The API is route-intercepted so this spec runs
+// PAR-54 Writing Insights. The API is route-intercepted so this spec runs
 // without a backend; the signed-in state is seeded the same way the app
 // stores it (otter_access_token in localStorage + /auth/profile).
 const TOKEN = "e2e.insights.token";
