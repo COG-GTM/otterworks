@@ -48,7 +48,7 @@ function InsightsContent() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Writing Insights</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Your documents and editing activity over the last {days} days
+            Activity over the last {days} days. Totals, word lengths and most revised documents are all-time.
           </p>
         </div>
         <div
