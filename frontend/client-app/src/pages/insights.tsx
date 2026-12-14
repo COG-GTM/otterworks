@@ -39,6 +39,7 @@ function InsightsContent() {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["documents", "insights", days],
     queryFn: () => insightsApi.get(days),
+    staleTime: 0,
   });
 
   return (
