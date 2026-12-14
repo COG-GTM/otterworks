@@ -22,6 +22,7 @@ from app.schemas.document import (
     DocumentResponse,
     DocumentUpdate,
     DocumentVersionResponse,
+    InsightsResponse,
 )
 from app.services.document_query_repository import DocumentQueryRepository
 from app.services.document_service import DocumentService
@@ -171,6 +172,18 @@ async def search_documents(
         size=size,
         pages=service.paginate(total, page, size),
     )
+
+
+@router.get("/insights", response_model=InsightsResponse)
+async def get_insights(
+    request: Request,
+    days: int = Query(30, ge=7, le=90),
+    db: AsyncSession = Depends(get_db),
+):
+    """Writing insights for the caller's own documents over the last ``days`` days."""
+    await _maybe_inject_latency()
+    user_id = _require_user_id(request)
+    return await DocumentService(db).get_insights(user_id, days)
 
 
 @router.get("/exports", response_class=PlainTextResponse)
