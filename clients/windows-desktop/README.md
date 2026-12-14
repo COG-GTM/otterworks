@@ -46,9 +46,9 @@ clients/windows-desktop/
 ## Prerequisites
 
 - **Windows 10/11 or Windows Server 2019/2022**
-- **.NET Framework 4.8 runtime** (preinstalled on current Windows) and the
-  **.NET Framework 4.8 Developer Pack** (targeting pack / reference assemblies), required to
-  *build* the project.
+- **.NET Framework 4.8 runtime** (preinstalled on current Windows) to run the `net48` build.
+  The .NET Framework 4.8 Developer Pack is optional: without it, `dotnet build` restores the
+  `net48` reference assemblies from NuGet.
 - **.NET 10 SDK**, which builds both targets with `dotnet build`, plus the **.NET 10 Windows
   Desktop runtime** to run the `net10.0-windows` build. Visual Studio is optional; if used,
   it must ship the .NET 10 SDK (Visual Studio 2022 does not).
