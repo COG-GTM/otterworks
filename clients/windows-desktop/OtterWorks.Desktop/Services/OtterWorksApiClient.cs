@@ -30,7 +30,9 @@ namespace OtterWorks.Desktop.Services
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _baseUrl = settings.ApiBaseUrl.TrimEnd('/');
 
-            _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            bool isLoopback = Uri.TryCreate(_baseUrl, UriKind.Absolute, out Uri baseUri) && baseUri.IsLoopback;
+            var handler = new HttpClientHandler { UseProxy = !isLoopback };
+            _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
         }
 
         public async Task<AuthResponse> RegisterAsync(string displayName, string email, string password)
