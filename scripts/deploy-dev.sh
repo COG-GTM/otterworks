@@ -205,6 +205,17 @@ load_infra_outputs() {
   RDS_HOST="${rds%%:*}"; RDS_PORT="${rds##*:}"
   [ "$RDS_PORT" = "$rds" ] && RDS_PORT=5432 || true
   REDIS_HOST="$(terraform -chdir="$d" output -raw redis_endpoint 2>/dev/null || echo "")"
+  # ElastiCache with in-transit encryption refuses plaintext clients; detect it so
+  # services that support TLS connect with rediss://.
+  if [ -z "${REDIS_TLS:-}" ]; then
+    local rg="${REDIS_HOST#master.}"; rg="${rg%%.*}"
+    REDIS_TLS="$(aws elasticache describe-replication-groups --region "$AWS_REGION" --replication-group-id "$rg" \
+      --query 'ReplicationGroups[0].TransitEncryptionEnabled' --output text 2>/dev/null | tr '[:upper:]' '[:lower:]' || echo "")"
+    if [ -z "$REDIS_TLS" ] || [ "$REDIS_TLS" = "none" ]; then
+      echo "[deploy] WARNING: could not read TransitEncryptionEnabled for Redis group '${rg}'; assuming plaintext. Set REDIS_TLS=true if it requires TLS." >&2
+    fi
+    [ "$REDIS_TLS" = "true" ] || REDIS_TLS=false
+  fi
   S3_FILE_BUCKET="$(terraform -chdir="$d" output -raw s3_file_bucket 2>/dev/null || echo "")"
   S3_AUDIT_BUCKET="$(terraform -chdir="$d" output -raw s3_audit_archive_bucket 2>/dev/null || echo "")"
   DDB_FILE_META="$(terraform -chdir="$d" output -raw dynamodb_file_metadata_table 2>/dev/null || echo "")"
@@ -358,6 +369,7 @@ build_helm_args() {
       EXTRA_ARGS+=(--set-string "config.DYNAMODB_VERSIONS_TABLE=${DDB_VERSIONS}")
       EXTRA_ARGS+=(--set-string "config.DYNAMODB_SHARES_TABLE=${DDB_SHARES}")
       EXTRA_ARGS+=(--set-string "config.REDIS_HOST=${REDIS_HOST}" --set-string "config.REDIS_PORT=6379")
+      EXTRA_ARGS+=(--set-string "config.REDIS_TLS=${REDIS_TLS}")
       EXTRA_ARGS+=(--set-string "config.SNS_TOPIC_ARN=${SNS_TOPIC}") ;;
     document-service)
       EXTRA_ARGS+=(--set-string "config.REDIS_HOST=${REDIS_HOST}" --set-string "config.REDIS_PORT=6379")
@@ -393,10 +405,13 @@ build_helm_args() {
       # advisory lock, and Rails has one connection URL for both, so the whole
       # service uses the session-mode pooler port.
       EXTRA_ARGS+=(--set-string "config.DATABASE_HOST=${DB_ENDPOINT_HOST}" --set-string "config.DATABASE_PORT=${DB_SESSION_PORT}")
-      EXTRA_ARGS+=(--set-string "config.DATABASE_USER=${DB_USER}")
+      EXTRA_ARGS+=(--set-string "config.DATABASE_NAME=${DB_NAME}" --set-string "config.DATABASE_USER=${DB_USER}")
       EXTRA_ARGS+=(--set-string "config.RAILS_ENV=production" --set-string "config.RAILS_LOG_TO_STDOUT=true")
       # Settings (auto-investigate, Devin credentials) and chaos flags live in Redis.
       EXTRA_ARGS+=(--set-string "config.REDIS_HOST=${REDIS_HOST}" --set-string "config.REDIS_PORT=6379")
+      if [ "$REDIS_TLS" = "true" ]; then
+        EXTRA_ARGS+=(--set-string "config.REDIS_URL=rediss://${REDIS_HOST}:6379/0")
+      fi
       add_secret DATABASE_PASSWORD "${DB_PASSWORD}"
       add_secret SECRET_KEY_BASE "${SECRET_KEY_BASE}" ;;
     audit-service)

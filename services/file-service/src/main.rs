@@ -34,8 +34,15 @@ async fn main() -> std::io::Result<()> {
     let redis_url = {
         let host = std::env::var("REDIS_HOST").unwrap_or_else(|_| "localhost".into());
         let port = std::env::var("REDIS_PORT").unwrap_or_else(|_| "6379".into());
-        format!("redis://{}:{}", host, port)
+        // ElastiCache with in-transit encryption only accepts TLS connections.
+        let scheme = match std::env::var("REDIS_TLS").as_deref() {
+            Ok("true") => "rediss",
+            _ => "redis",
+        };
+        format!("{}://{}:{}", scheme, host, port)
     };
+    // aws-sdk and redis enable both rustls crypto backends, so one must be chosen explicitly.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let redis_client = redis::Client::open(redis_url).expect("invalid Redis URL");
     let redis_cm = redis::aio::ConnectionManager::new(redis_client)
         .await
