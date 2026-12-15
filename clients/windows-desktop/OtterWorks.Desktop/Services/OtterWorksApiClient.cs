@@ -99,10 +99,16 @@ namespace OtterWorks.Desktop.Services
             }
             catch (HttpRequestException ex)
             {
+                string detail = ex.Message;
+#if !NETFRAMEWORK
+                // SocketsHttpHandler puts socket-level detail in the message; keep the
+                // .NET Framework 4.8 wording so both targets show the same error text.
+                detail = "An error occurred while sending the request.";
+#endif
                 throw new ApiException(
                     0,
                     "Could not reach the OtterWorks backend. Verify it is running and that the " +
-                    "API base URL is correct.\n\n" + ex.Message);
+                    "API base URL is correct.\n\n" + detail);
             }
             catch (TaskCanceledException)
             {
