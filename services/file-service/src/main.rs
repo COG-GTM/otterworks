@@ -41,6 +41,8 @@ async fn main() -> std::io::Result<()> {
         };
         format!("{}://{}:{}", scheme, host, port)
     };
+    // aws-sdk and redis enable both rustls crypto backends, so one must be chosen explicitly.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let redis_client = redis::Client::open(redis_url).expect("invalid Redis URL");
     let redis_cm = redis::aio::ConnectionManager::new(redis_client)
         .await
