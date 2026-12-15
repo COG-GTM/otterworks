@@ -1,13 +1,14 @@
 # OtterWorks Desktop (Windows)
 
-A native **Windows desktop client** for the OtterWorks platform, built with **C# on .NET
-Framework 4.8** using **WPF** and the **MVVM** pattern. It talks to the OtterWorks REST API
+A native **Windows desktop client** for the OtterWorks platform, built with **C#** and
+**WPF** using the **MVVM** pattern. It is an SDK-style project that multi-targets
+**.NET 10** (`net10.0-windows`) and **.NET Framework 4.8** (`net48`). It talks to the OtterWorks REST API
 through the API gateway using `HttpClient`.
 
-> **Why .NET Framework 4.8?** This client is intentionally built on the *legacy* .NET
-> Framework (classic `.csproj` + `packages.config` + `Newtonsoft.Json`) so it can serve as a
-> realistic **framework-upgrade target** (net48 → .NET 8 / WinUI) alongside OtterWorks' other
-> upgrade candidates (e.g. the Java 8 `report-service`). It mirrors the core flow of the
+> **Why both targets?** The client started on the *legacy* .NET Framework 4.8 (classic
+> `.csproj` + `packages.config`). It is now an SDK-style project with `PackageReference`s
+> that builds for .NET 10 while keeping the .NET Framework 4.8 build working, so both can be
+> shipped side by side during the migration. It mirrors the core flow of the
 > `frontend/web-app` React client.
 
 ## Features
@@ -31,8 +32,7 @@ clients/windows-desktop/
 ├── README.md
 ├── docs/screenshots/                 # verification screenshots (embedded below)
 └── OtterWorks.Desktop/
-    ├── OtterWorks.Desktop.csproj      # classic .NET Framework 4.8 WPF project
-    ├── packages.config                # Newtonsoft.Json 13.0.3
+    ├── OtterWorks.Desktop.csproj      # SDK-style WPF project (net48;net10.0-windows)
     ├── app.config
     ├── appsettings.json               # configurable backend base URL
     ├── App.xaml(.cs)                  # DI-free composition root + navigation templates
@@ -46,20 +46,14 @@ clients/windows-desktop/
 ## Prerequisites
 
 - **Windows 10/11 or Windows Server 2019/2022**
-- **.NET Framework 4.8 runtime** (preinstalled on current Windows) and the
-  **.NET Framework 4.8 Developer Pack** (targeting pack / reference assemblies), required to
-  *build* the project.
-- One of the following to build:
-  - **Visual Studio 2022** with the **.NET desktop development** workload, **or**
-  - **Visual Studio Build Tools 2022** with the **.NET desktop build tools** workload
-    (`Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools`), which provides MSBuild,
-    the WPF build targets, and the 4.8 targeting pack.
-- **NuGet** (bundled with Visual Studio / `nuget.exe`) to restore `Newtonsoft.Json`.
+- **.NET 10 SDK** (10.0.100 or later), which builds both targets.
+- **.NET Framework 4.8 Developer Pack** (targeting pack) for the `net48` build, and the
+  **.NET Framework 4.8 runtime** (preinstalled on current Windows) to run it.
+- To run the `net10.0-windows` build: the **.NET 10 Desktop Runtime** (included with the SDK).
 
-> **Note on `dotnet build` / `dotnet format`:** those SDK commands target modern
-> `Microsoft.NET.Sdk` projects. This is a classic (legacy) `.csproj`, so it is built with
-> **MSBuild** as shown below. That is expected for a .NET Framework 4.8 app and is part of
-> what makes this a genuine upgrade exercise.
+> **Visual Studio:** .NET 10 projects need Visual Studio 2026 (MSBuild 18). The MSBuild in
+> Visual Studio 2022 resolves an older SDK and fails on the `net10.0-windows` target with
+> `NETSDK1045`; use `dotnet build` from the command line instead.
 
 ## Configuration
 
@@ -98,33 +92,27 @@ curl http://localhost:8080/health      # -> {"status":"healthy",...}
 
 ## Build
 
-Restore packages and build in Release with MSBuild:
+From `clients/windows-desktop` (restores NuGet packages automatically):
 
 ```powershell
-# From clients/windows-desktop
-nuget restore OtterWorks.Desktop.sln
-msbuild OtterWorks.Desktop.sln /p:Configuration=Release
+# Both targets
+dotnet build OtterWorks.Desktop.sln -c Release
+
+# One target only
+dotnet build OtterWorks.Desktop.sln -c Release -f net10.0-windows
+dotnet build OtterWorks.Desktop.sln -c Release -f net48
 ```
-
-Or simply open `OtterWorks.Desktop.sln` in Visual Studio 2022 and build (packages restore
-automatically).
-
-> **Note on `dotnet build` / `dotnet format`:** this is a *classic* (non-SDK-style)
-> .NET Framework 4.8 WPF project, chosen deliberately as an upgrade/modernization
-> baseline. The .NET SDK's `dotnet build` cannot compile classic WPF projects — it does
-> not run the XAML markup-compiler, so `InitializeComponent` is never generated and the
-> build fails with `CS0103`. **Full MSBuild** (from Visual Studio or Build Tools 2022) is
-> the authoritative build for this project and produces a clean Release build. This is
-> exactly the kind of friction a future migration to an SDK-style / modern .NET project
-> would remove.
 
 ## Run
 
 ```powershell
-.\OtterWorks.Desktop\bin\Release\OtterWorks.Desktop.exe
-```
+# .NET 10
+.\OtterWorks.Desktop\bin\Release\net10.0-windows\OtterWorks.Desktop.exe
+# or: dotnet run --project OtterWorks.Desktop -c Release -f net10.0-windows
 
-Or press **F5** in Visual Studio.
+# .NET Framework 4.8
+.\OtterWorks.Desktop\bin\Release\net48\OtterWorks.Desktop.exe
+```
 
 ## End-to-end flow
 
