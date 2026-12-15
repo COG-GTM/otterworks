@@ -211,6 +211,9 @@ load_infra_outputs() {
     local rg="${REDIS_HOST#master.}"; rg="${rg%%.*}"
     REDIS_TLS="$(aws elasticache describe-replication-groups --region "$AWS_REGION" --replication-group-id "$rg" \
       --query 'ReplicationGroups[0].TransitEncryptionEnabled' --output text 2>/dev/null | tr '[:upper:]' '[:lower:]' || echo "")"
+    if [ -z "$REDIS_TLS" ] || [ "$REDIS_TLS" = "none" ]; then
+      echo "[deploy] WARNING: could not read TransitEncryptionEnabled for Redis group '${rg}'; assuming plaintext. Set REDIS_TLS=true if it requires TLS." >&2
+    fi
     [ "$REDIS_TLS" = "true" ] || REDIS_TLS=false
   fi
   S3_FILE_BUCKET="$(terraform -chdir="$d" output -raw s3_file_bucket 2>/dev/null || echo "")"
