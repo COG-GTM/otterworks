@@ -409,6 +409,9 @@ build_helm_args() {
       EXTRA_ARGS+=(--set-string "config.RAILS_ENV=production" --set-string "config.RAILS_LOG_TO_STDOUT=true")
       # Settings (auto-investigate, Devin credentials) and chaos flags live in Redis.
       EXTRA_ARGS+=(--set-string "config.REDIS_HOST=${REDIS_HOST}" --set-string "config.REDIS_PORT=6379")
+      if [ "$REDIS_TLS" = "true" ]; then
+        EXTRA_ARGS+=(--set-string "config.REDIS_URL=rediss://${REDIS_HOST}:6379/0")
+      fi
       add_secret DATABASE_PASSWORD "${DB_PASSWORD}"
       add_secret SECRET_KEY_BASE "${SECRET_KEY_BASE}" ;;
     audit-service)
