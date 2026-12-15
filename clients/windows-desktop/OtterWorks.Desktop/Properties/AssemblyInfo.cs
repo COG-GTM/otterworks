@@ -1,6 +1,9 @@
 using System.Reflection;
 using System.Resources;
 using System.Runtime.InteropServices;
+#if NET
+using System.Runtime.Versioning;
+#endif
 using System.Windows;
 
 [assembly: AssemblyTitle("OtterWorks.Desktop")]
@@ -16,3 +19,6 @@ using System.Windows;
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: AssemblyFileVersion("1.0.0.0")]
 [assembly: NeutralResourcesLanguage("en-US")]
+#if NET
+[assembly: SupportedOSPlatform("windows")]
+#endif
