@@ -447,7 +447,12 @@ def run_backfill(
     def index_one(kind: str, item: dict[str, Any]) -> None:
         payload = dict(item)
         if kind == "file" and file_text is not None:
-            text = file_text(payload["owner_id"], payload["id"], payload.get("mime_type"))
+            text = call_with_retry(
+                lambda: file_text(payload["owner_id"], payload["id"], payload.get("mime_type")),
+                opts,
+                f"read file text {payload['id']}",
+                stats,
+            )
             if text:
                 payload["content_text"] = text
                 stats.add_file_text()

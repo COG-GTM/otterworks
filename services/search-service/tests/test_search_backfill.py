@@ -579,6 +579,26 @@ def test_urls_in_labels_lose_their_credentials():
     assert label == "postgres:|dynamodb:files@http://localstack:4566/r"
 
 
+def test_transient_file_text_failure_is_retried(tmp_path, sources, opts):
+    backend = FakeBackend()
+    failures = [ConnectionError("s3 reset")]
+
+    def file_text(_owner: str, file_id: str, _mime: str | None) -> str:
+        if failures:
+            raise failures.pop()
+        return f"body of {file_id}"
+
+    stats = backfill.run_backfill(
+        backend, sources, _checkpoint(tmp_path), opts, file_text=file_text
+    )
+
+    assert stats.retries == 1
+    assert all(
+        payload["content_text"] == f"body of {file_id}"
+        for file_id, payload in backend.store["file"].items()
+    )
+
+
 def test_private_write_refuses_symlinks_and_tightens_existing_files(tmp_path):
     existing = tmp_path / "report.json"
     existing.write_text("old contents, longer than the new ones")
