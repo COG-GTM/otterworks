@@ -486,6 +486,38 @@ def run_backfill(
     return stats
 
 
+class StrictWrites:
+    """Write to every store and raise if any of them fails.
+
+    ``DualBackend`` logs and swallows secondary failures, which suits live
+    traffic but would let a backfill checkpoint rows the secondary never got.
+    """
+
+    def __init__(self, stores: list[Any]) -> None:
+        self.stores = stores
+
+    def ensure_ready(self) -> None:
+        for store in self.stores:
+            store.ensure_ready()
+
+    def index_document(self, document: dict[str, Any]) -> None:
+        for store in self.stores:
+            store.index_document(document)
+
+    def index_file(self, file_data: dict[str, Any]) -> None:
+        for store in self.stores:
+            store.index_file(file_data)
+
+
+def stores_of(backend: Any) -> list[Any]:
+    """The concrete stores behind ``backend``: both sides of a dual backend."""
+    primary = getattr(backend, "primary", None)
+    secondary = getattr(backend, "secondary", None)
+    if primary is not None and secondary is not None:
+        return [*stores_of(primary), *stores_of(secondary)]
+    return [backend]
+
+
 # --------------------------------------------------------------------- report/verify
 
 
@@ -728,8 +760,16 @@ def main(
         target = target or getattr(backend, "name", "backend")
 
         if args.verify:
-            print(f"Verifying {target} against the sources:")
-            report = verify(backend, ids, opts, max_list=args.max_list)
+            stores = stores_of(backend)
+            reports = []
+            for store in stores:
+                label = target if len(stores) == 1 else f"{target} [{store.name}]"
+                print(f"Verifying {label} against the sources:")
+                reports.append(verify(store, ids, opts, max_list=args.max_list))
+            report = reports[0] if len(stores) == 1 else {
+                "ok": all(r["ok"] for r in reports),
+                "stores": {store.name: r for store, r in zip(stores, reports)},
+            }
             if args.report:
                 _write_private(Path(args.report).expanduser(), json.dumps(report, indent=2))
             return EXIT_OK if report["ok"] else EXIT_FAILED
@@ -741,8 +781,9 @@ def main(
         print(f"Backfilling {target}; checkpoint {checkpoint.path}")
         if checkpoint.resumed:
             print("Resuming from the checkpoint (--restart starts over).")
-        call_with_retry(backend.ensure_ready, opts, "ensure_ready")
-        stats = run_backfill(backend, sources, checkpoint, opts, file_text=file_text)
+        writer = StrictWrites(stores_of(backend))
+        call_with_retry(writer.ensure_ready, opts, "ensure_ready")
+        stats = run_backfill(writer, sources, checkpoint, opts, file_text=file_text)
         print(
             f"This run: {stats.indexed['document']} documents, {stats.indexed['file']} files "
             f"upserted, {stats.files_with_text} files with body text, {stats.retries} retries."
