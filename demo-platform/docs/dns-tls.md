@@ -41,7 +41,8 @@ Route53 (registered otterworks.app)
   force HTTPS. The ops dashboard chart adds that `tls` entry and
   `force-ssl-redirect` (`ingress.https.enabled`, on by default); set it to
   `false` only for a pre-TLS / nip.io install with no certificate yet, and once
-  the wildcard cert is Ready turn it back on with
+  the `letsencrypt-prod` wildcard cert is Ready (not the untrusted staging one)
+  turn it back on with
   `helm upgrade demo-platform demo-platform/helm/demo-platform -n otterworks-platform --reuse-values --set ingress.https.enabled=true --set dashboard.host=ops.otterworks.app`
   (setting the host moves a nip.io dashboard onto a name the wildcard cert covers).
 - **CA note.** The wildcard cert is issued by **Let's Encrypt** (free, standard,

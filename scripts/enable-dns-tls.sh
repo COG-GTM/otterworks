@@ -136,7 +136,8 @@ cat <<DONE
 Once the cert is Ready on staging, re-run with ISSUER=letsencrypt-prod for a
 browser-trusted certificate, then redeploy tenants (they already default to
 --host-suffix ${DEMO_SUFFIX}) and browse https://ops.${DOMAIN_ROOT}.
-If the dashboard was installed with ingress.https.enabled=false, re-enable it:
+If the dashboard was installed with ingress.https.enabled=false, re-enable it
+only once the letsencrypt-prod cert is Ready (a staging cert is untrusted):
     helm upgrade demo-platform demo-platform/helm/demo-platform -n otterworks-platform \\
       --reuse-values --set ingress.https.enabled=true --set dashboard.host=${OPS_HOST}
 DONE
