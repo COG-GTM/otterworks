@@ -450,6 +450,9 @@ class TestAdvancedSearch:
         assert {hit.id for hit in response.results} == {"d2", "late"}
         exact = seeded.advanced_search(owner_id=ALICE, date_to="2024-01-01T00:00:00Z")
         assert [hit.id for hit in exact.results] == ["d2"]
+        epoch = str(record_mapper.to_epoch("2024-01-01"))
+        assert len(epoch) == 10
+        assert [h.id for h in seeded.advanced_search(owner_id=ALICE, date_to=epoch).results] == ["d2"]
 
     def test_browse_without_query_lists_parents_newest_first(self, backend):
         backend.index_document(_doc("old", ALICE, "Old", LONG, created_at="2020-01-01T00:00:00Z"))

@@ -11,6 +11,7 @@ nothing.
 from __future__ import annotations
 
 import os
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -42,6 +43,7 @@ DELETE_BATCH = 1000
 FETCH_BATCH = 1000
 MAX_QUERY_CHARS = 2000
 SECONDS_PER_DAY = 86400
+_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
 # A semantic search always returns its nearest chunks, however unrelated.
 # Chunks scoring below this cosine similarity are dropped so a query with no
 # real match returns nothing, as it does on MeiliSearch.
@@ -203,7 +205,7 @@ class PineconeBackend(SearchBackend):
             epoch = record_mapper.to_epoch(value)
             if epoch is None:
                 raise ValueError(f"Invalid search filter: {label} is not a date: {value!r}")
-            if operator == "$lte" and len(str(value).strip()) == len("YYYY-MM-DD"):
+            if operator == "$lte" and _DATE_ONLY.fullmatch(str(value).strip()):
                 epoch += SECONDS_PER_DAY - 1  # a date-only upper bound includes that day
             clauses.append({"created_at_ts": {operator: epoch}})
         return _and(*clauses)
