@@ -52,8 +52,9 @@ fail() { echo "[tenant] ERROR: $*" >&2; exit 1; }
 # The login POST carries the passcode in its body, so it is out on the wire
 # before the dashboard's HTTP->HTTPS redirect can answer. There is no HTTP mode
 # to fall back to: the session cookie is Secure, so curl would not send it back.
+# Loopback is the exception (the local dev server; nothing crosses a network).
 case "$(printf '%s' "${OPS_HOST}" | tr '[:upper:]' '[:lower:]')" in
-  https://*) ;;
+  https://*|http://localhost|http://localhost[:/]*|http://127.0.0.1|http://127.0.0.1[:/]*) ;;
   *) fail "OPS_HOST must be https:// (got ${OPS_HOST})" ;;
 esac
 
