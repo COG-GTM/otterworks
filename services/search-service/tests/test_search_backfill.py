@@ -568,6 +568,17 @@ def test_env_dsn_quotes_values_with_spaces_and_quotes(monkeypatch):
     assert parsed["dbname"] == "ow"
 
 
+def test_urls_in_labels_lose_their_credentials():
+    assert backfill._without_userinfo("https://ops:s3cr@t@meili.example:7700/x?y=1") == (
+        "https://meili.example:7700/x?y=1"
+    )
+    assert backfill._without_userinfo("http://localhost:7700") == "http://localhost:7700"
+    label = backfill._source_label(
+        "dsn", "files", "http://key:secret@localstack:4566", parse=lambda _d: {}, region="r"
+    )
+    assert label == "postgres:|dynamodb:files@http://localstack:4566/r"
+
+
 def test_private_write_refuses_symlinks_and_tightens_existing_files(tmp_path):
     existing = tmp_path / "report.json"
     existing.write_text("old contents, longer than the new ones")

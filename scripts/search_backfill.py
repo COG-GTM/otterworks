@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit, urlunsplit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SEARCH_SERVICE_DIR = Path(
@@ -666,7 +667,16 @@ def _source_label(
         for key, value in sorted(parse(dsn).items())
         if value not in (None, "") and "pass" not in key
     )
-    return f"postgres:{database}|dynamodb:{table}@{endpoint_url or 'aws'}/{region}"
+    endpoint = _without_userinfo(endpoint_url) or "aws"
+    return f"postgres:{database}|dynamodb:{table}@{endpoint}/{region}"
+
+
+def _without_userinfo(url: str) -> str:
+    """Drop ``user:password@`` from a URL before it is printed or checkpointed."""
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
 
 
 def _build_backend(name: str) -> tuple[Any, str, Any]:
@@ -676,7 +686,8 @@ def _build_backend(name: str) -> tuple[Any, str, Any]:
 
     config = AppConfig(search=SearchConfig(backend=name, shadow=False))
     meili = (
-        f"meili:{config.meilisearch.url}/{config.meilisearch.documents_index}"
+        f"meili:{_without_userinfo(config.meilisearch.url)}"
+        f"/{config.meilisearch.documents_index}"
         f"+{config.meilisearch.files_index}"
     )
     pinecone = f"pinecone:{config.pinecone.index_name}/{config.pinecone.namespace}"
