@@ -644,13 +644,15 @@ def _source_label(
     table: str,
     endpoint_url: str,
     parse: Callable[[str], dict[str, Any]] = _parse_dsn,
+    region: str = "",
 ) -> str:
-    """Identify the sources in the checkpoint by host, port, database and user only."""
-    parts = parse(dsn)
+    """Identify the sources in the checkpoint by every connection setting but secrets."""
     database = " ".join(
-        f"{key}={parts[key]}" for key in ("host", "port", "dbname", "user") if parts.get(key)
+        f"{key}={value}"
+        for key, value in sorted(parse(dsn).items())
+        if value not in (None, "") and "pass" not in key
     )
-    return f"postgres:{database}|dynamodb:{table}@{endpoint_url or 'aws'}"
+    return f"postgres:{database}|dynamodb:{table}@{endpoint_url or 'aws'}/{region}"
 
 
 def _build_backend(name: str) -> tuple[Any, str, Any]:
@@ -749,12 +751,13 @@ def main(
     if sources is None:
         dsn = _postgres_dsn(args.postgres_dsn)
         endpoint_url = os.getenv("AWS_ENDPOINT_URL", "")
-        source_label = _source_label(dsn, args.files_table, endpoint_url)
+        region = os.getenv("AWS_REGION", "us-east-1")
+        source_label = _source_label(dsn, args.files_table, endpoint_url, region=region)
         sources = {
             "document": PostgresDocumentSource(dsn),
             "file": DynamoFileSource(
                 args.files_table,
-                region=os.getenv("AWS_REGION", "us-east-1"),
+                region=region,
                 endpoint_url=endpoint_url,
             ),
         }

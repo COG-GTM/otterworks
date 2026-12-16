@@ -554,11 +554,19 @@ def test_private_write_refuses_symlinks_and_tightens_existing_files(tmp_path):
 
 
 def test_source_label_omits_the_password():
-    parsed = {"host": "db", "dbname": "ow", "user": "ow", "password": "hunter2", "sslmode": "x"}
+    parsed = {
+        "host": "db", "dbname": "ow", "user": "ow", "password": "hunter2",
+        "sslpassword": "hunter3", "passfile": "/p", "hostaddr": "10.0.0.2", "port": None,
+    }
 
-    label = backfill._source_label("dsn", "files", "http://localhost:4566", parse=lambda _d: parsed)
+    label = backfill._source_label(
+        "dsn", "files", "http://localhost:4566", parse=lambda _d: parsed, region="us-east-1"
+    )
 
-    assert label == "postgres:host=db dbname=ow user=ow|dynamodb:files@http://localhost:4566"
+    assert label == (
+        "postgres:dbname=ow host=db hostaddr=10.0.0.2 user=ow"
+        "|dynamodb:files@http://localhost:4566/us-east-1"
+    )
 
 
 @pytest.mark.parametrize(
@@ -572,8 +580,8 @@ def test_source_label_omits_the_password():
 def test_source_label_parses_quoted_and_uri_dsns(dsn):
     pytest.importorskip("psycopg")
 
-    assert backfill._source_label(dsn, "files", "") == (
-        "postgres:host=db dbname=ow user=ow|dynamodb:files@aws"
+    assert backfill._source_label(dsn, "files", "", region="eu-west-1") == (
+        "postgres:dbname=ow host=db user=ow|dynamodb:files@aws/eu-west-1"
     )
 
 
