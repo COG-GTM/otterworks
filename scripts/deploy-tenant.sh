@@ -253,6 +253,7 @@ create_tenant_database() {
   [ -n "${RDS_HOST}" ] || { warn "RDS endpoint unknown; skipping per-tenant DB (services will share the default DB)"; return 0; }
   log "Ensuring per-tenant database ${T_DB_NAME} exists on shared RDS (in-cluster job)..."
   kubectl -n "${NS}" delete job tenant-db-init --ignore-not-found >/dev/null 2>&1 || true
+  prepare_rds_admin_conn "${NS}" || { warn "  could not publish the RDS CA bundle; skipping per-tenant DB init"; return 0; }
   apply_db_admin_secret "${NS}"
   kubectl apply -n "${NS}" -f - <<YAML
 apiVersion: batch/v1
@@ -275,7 +276,7 @@ spec:
           args:
             - |
               set -e
-              CONN="host=${RDS_HOST} port=${RDS_PORT} dbname=otterworks user=${DB_USER} sslmode=prefer connect_timeout=10"
+              CONN="${RDS_ADMIN_CONN}"
               if psql "\$CONN" -tAc "SELECT 1 FROM pg_database WHERE datname='${T_DB_NAME}'" | grep -q 1; then
                 echo "database ${T_DB_NAME} already exists"
               else
@@ -291,9 +292,14 @@ spec:
               # survives pooling. public stays first: everything else in this
               # app, including the other services' migrations, lives there.
               psql "\$CONN" -c 'ALTER DATABASE "${T_DB_NAME}" SET search_path = public, analytics'
+          volumeMounts:
+            - { name: rds-ca, mountPath: ${RDS_CA_DIR}, readOnly: true }
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 200m, memory: 128Mi }
+      volumes:
+        - name: rds-ca
+          configMap: { name: ${RDS_CA_CONFIGMAP} }
 YAML
   if kubectl -n "${NS}" wait --for=condition=complete job/tenant-db-init --timeout=120s >/dev/null 2>&1; then
     log "  per-tenant database ready."

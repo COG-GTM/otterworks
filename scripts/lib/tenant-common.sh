@@ -202,6 +202,29 @@ data:
 EOF
 }
 
+# AWS RDS global CA bundle, from
+# https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem. Mounted
+# into every admin psql Job so libpq can verify the instance certificate.
+RDS_CA_BUNDLE="${RDS_CA_BUNDLE:-$(dirname "${BASH_SOURCE[0]}")/rds-global-bundle.pem}"
+RDS_CA_CONFIGMAP="rds-ca-bundle"
+RDS_CA_DIR="/etc/rds-ca"
+
+# Publish the RDS CA bundle into ${ns} and set RDS_ADMIN_CONN: the one libpq
+# connection string every admin psql Job uses against the shared RDS instance.
+# Those Jobs authenticate as the RDS master user, which opens every tenant's
+# database, so the connection must never fall back to plaintext or trust an
+# unverified server (sslmode=prefer did both). The Job must mount
+# ${RDS_CA_CONFIGMAP} at ${RDS_CA_DIR}. Requires RDS_HOST/RDS_PORT/DB_USER.
+prepare_rds_admin_conn() {
+  local ns="$1"
+  [ -r "${RDS_CA_BUNDLE}" ] || { err "RDS CA bundle not found at ${RDS_CA_BUNDLE}"; return 1; }
+  # Server-side apply: the bundle is too large for the last-applied annotation.
+  kubectl -n "${ns}" create configmap "${RDS_CA_CONFIGMAP}" \
+      --from-file=global-bundle.pem="${RDS_CA_BUNDLE}" --dry-run=client -o yaml \
+    | kubectl -n "${ns}" apply --server-side --force-conflicts -f - >/dev/null || return 1
+  RDS_ADMIN_CONN="host=${RDS_HOST} port=${RDS_PORT} dbname=otterworks user=${DB_USER} sslmode=verify-full sslrootcert=${RDS_CA_DIR}/global-bundle.pem connect_timeout=10"
+}
+
 # Drop a per-tenant database via an in-cluster Job in ${run_ns}. Callers MUST
 # delete the tenant namespace first so no application pods are still connected
 # (otherwise DROP DATABASE races the pods' connection-pool reconnects). Requires
@@ -211,6 +234,7 @@ drop_tenant_db() {
   frag="$(k8s_name_fragment "${db}")"
   job="tenant-db-drop-${frag}"
   secret="tenant-db-admin-${frag}"
+  prepare_rds_admin_conn "${run_ns}" || return 1
   apply_db_admin_secret "${run_ns}" "${secret}"
   kubectl -n "${run_ns}" delete job "${job}" --ignore-not-found >/dev/null 2>&1 || true
   kubectl apply -n "${run_ns}" -f - >/dev/null <<YAML
@@ -233,11 +257,16 @@ spec:
           command: ["/bin/sh","-c"]
           args:
             - |
-              CONN="host=${RDS_HOST} port=${RDS_PORT} dbname=otterworks user=${DB_USER} sslmode=prefer connect_timeout=10"
+              CONN="${RDS_ADMIN_CONN}"
               psql "\$CONN" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"${db}\" WITH (FORCE)"
+          volumeMounts:
+            - { name: rds-ca, mountPath: ${RDS_CA_DIR}, readOnly: true }
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 200m, memory: 128Mi }
+      volumes:
+        - name: rds-ca
+          configMap: { name: ${RDS_CA_CONFIGMAP} }
 YAML
   local ok=1
   if kubectl -n "${run_ns}" wait --for=condition=complete "job/${job}" --timeout=90s >/dev/null 2>&1; then
