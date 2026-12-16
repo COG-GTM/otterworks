@@ -2,25 +2,59 @@
 
 from __future__ import annotations
 
-from typing import Any
+import os
+from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING, Any
 
 import requests
 import structlog
 
 from app.services.backends.base import SearchBackend
 
+if TYPE_CHECKING:
+    from app.services.file_source import FileTextSource
+
 logger = structlog.get_logger()
 
-DOCUMENT_SERVICE_URL = "http://document-service:8083"
-FILE_SERVICE_URL = "http://file-service:8082"
+DOCUMENT_SERVICE_URL = os.getenv("DOCUMENT_SERVICE_URL", "http://document-service:8083")
+FILE_SERVICE_URL = os.getenv("FILE_SERVICE_URL", "http://file-service:8082")
 FETCH_TIMEOUT = 30
+# Both source list APIs cap a page at 100 rows.
+SOURCE_PAGE_SIZE = 100
+FILE_TEXT_WORKERS = 8
+
+
+class SourceFetchError(RuntimeError):
+    """A source-of-truth service could not be read completely."""
 
 
 class Indexer:
-    """Handles document and file indexing into the search backend."""
+    """Routes every write to the backend selected by ``SEARCH_BACKEND``.
 
-    def __init__(self, search_service: SearchBackend) -> None:
+    ``file_text`` supplies the stored object's text, so each file payload
+    reaches the backend with ``content_text``.
+    """
+
+    def __init__(
+        self,
+        search_service: SearchBackend,
+        file_text: FileTextSource | None = None,
+    ) -> None:
         self.search = search_service
+        self.file_text = file_text
+
+    def _content_text(self, payload: dict[str, Any]) -> str:
+        """Text of the stored object: the caller's ``content_text`` or the S3 body."""
+        supplied = payload.get("content_text")
+        if isinstance(supplied, str) and supplied:
+            return supplied
+        if self.file_text is None:
+            return ""
+        return self.file_text.fetch_text(
+            str(payload.get("owner_id") or ""),
+            str(payload.get("id") or ""),
+            payload.get("mime_type"),
+        )
 
     def index_document(self, payload: dict[str, Any]) -> dict[str, str]:
         """Validate and index a document.
@@ -69,9 +103,14 @@ class Indexer:
             "created_at": payload.get("created_at"),
             "updated_at": payload.get("updated_at"),
         }
+        file_data["content_text"] = self._content_text(payload)
 
         self.search.index_file(file_data)
-        logger.info("indexer_file_indexed", file_id=file_data["id"])
+        logger.info(
+            "indexer_file_indexed",
+            file_id=file_data["id"],
+            content_chars=len(file_data["content_text"]),
+        )
         return {"status": "indexed", "id": file_data["id"], "type": "file"}
 
     def remove(self, doc_type: str, doc_id: str) -> dict[str, Any]:
@@ -84,103 +123,180 @@ class Indexer:
         logger.info("indexer_document_removed", doc_id=doc_id, doc_type=doc_type, status=status)
         return {"status": status, "id": doc_id, "type": doc_type}
 
-    def reindex(self) -> dict[str, Any]:
-        """Trigger a full reindex by crawling source-of-truth services.
+    def move_file(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Apply a ``file_moved`` event, which carries only id, owner and folder.
 
-        Fetches all documents from the document-service and all files
-        from the file-service, then passes them to MeiliSearch for
-        bulk re-indexing.  If a source service is unreachable the
-        corresponding index is still cleared and recreated empty.
+        The rest of the file's metadata is read from file-service and the file
+        is re-indexed with the new ``folder_id``.
+        """
+        file_id = payload.get("id")
+        if not file_id:
+            raise ValueError("File 'id' is required")
+
+        try:
+            resp = requests.get(
+                f"{FILE_SERVICE_URL}/api/v1/files/{file_id}", timeout=FETCH_TIMEOUT
+            )
+        except requests.RequestException as exc:
+            raise SourceFetchError(f"file-service unreachable for file {file_id}") from exc
+        if resp.status_code == 404:
+            logger.info("indexer_file_move_skipped", file_id=file_id, reason="not_found")
+            return {"status": "skipped", "id": file_id, "type": "file"}
+        if resp.status_code != 200:
+            raise SourceFetchError(
+                f"file-service returned {resp.status_code} for file {file_id}"
+            )
+
+        try:
+            item = resp.json()
+        except ValueError as exc:
+            raise SourceFetchError(
+                f"file-service returned invalid JSON for file {file_id}"
+            ) from exc
+        if not isinstance(item, dict):
+            raise SourceFetchError(f"file-service returned no metadata for file {file_id}")
+        if item.get("is_trashed"):
+            logger.info("indexer_file_move_skipped", file_id=file_id, reason="trashed")
+            return {"status": "skipped", "id": file_id, "type": "file"}
+
+        file_data = self._file_from_source(item)
+        # file-service commits a move before publishing it and the queue is
+        # unordered, so its folder wins over the event's; the event's is used
+        # only when the response carries none.
+        if "folder_id" not in item and "folderId" not in item and "folder_id" in payload:
+            file_data["folder_id"] = payload["folder_id"]
+        result = self.index_file(file_data)
+        logger.info("indexer_file_moved", file_id=file_id, folder_id=file_data["folder_id"])
+        return result
+
+    def reindex(self) -> dict[str, Any]:
+        """Rebuild the search backend from the source-of-truth services.
+
+        Raises ``SourceFetchError`` without touching the backend when either
+        source cannot be read completely, so a failed crawl never empties
+        search or reports success.
         """
         documents = self._fetch_all_documents()
         files = self._fetch_all_files()
+        self._attach_content_text(files)
         result = self.search.reindex(documents=documents, files=files)
         logger.info(
             "indexer_reindex_complete",
             documents=len(documents),
             files=len(files),
+            files_with_text=sum(1 for f in files if f.get("content_text")),
         )
         return result
 
-    @staticmethod
-    def _fetch_all_documents() -> list[dict[str, Any]]:
-        """Paginate through the document-service to collect all documents."""
-        docs: list[dict[str, Any]] = []
-        page = 1
-        while True:
-            try:
-                resp = requests.get(
-                    f"{DOCUMENT_SERVICE_URL}/api/v1/documents/",
-                    params={"page": page, "page_size": 100},
-                    timeout=FETCH_TIMEOUT,
-                )
-                if resp.status_code != 200:
-                    logger.warning("reindex_document_fetch_failed", status=resp.status_code)
-                    break
-                data = resp.json()
-                items = data.get("documents") or data.get("items") or data.get("data") or []
-                if not items:
-                    break
-                for item in items:
-                    docs.append({
-                        "id": item.get("id", ""),
-                        "title": item.get("title", ""),
-                        "content": item.get("content", ""),
-                        "owner_id": item.get("owner_id", ""),
-                        "tags": item.get("tags", []),
-                        "created_at": item.get("created_at"),
-                        "updated_at": item.get("updated_at"),
-                        "type": "document",
-                    })
-                page += 1
-            except requests.RequestException:
-                logger.exception("reindex_document_fetch_error")
-                break
-        return docs
+    def _attach_content_text(self, files: list[dict[str, Any]]) -> None:
+        if not files:
+            return
+        with ThreadPoolExecutor(max_workers=FILE_TEXT_WORKERS) as pool:
+            for file_data, text in zip(files, pool.map(self._content_text, files), strict=True):
+                file_data["content_text"] = text
 
     @staticmethod
-    def _fetch_all_files() -> list[dict[str, Any]]:
-        """Paginate through the file-service to collect all file metadata."""
-        files: list[dict[str, Any]] = []
+    def _fetch_pages(
+        source: str, url: str, size_param: str, item_keys: tuple[str, ...]
+    ) -> list[dict[str, Any]]:
+        """Collect every row of a paginated source list, or raise SourceFetchError."""
+        rows: dict[str, dict[str, Any]] = {}
+        total: int | None = None
         page = 1
         while True:
             try:
                 resp = requests.get(
-                    f"{FILE_SERVICE_URL}/api/v1/files",
-                    params={"page": page, "page_size": 100},
+                    url,
+                    params={"page": page, size_param: SOURCE_PAGE_SIZE},
                     timeout=FETCH_TIMEOUT,
                 )
-                if resp.status_code != 200:
-                    logger.warning("reindex_file_fetch_failed", status=resp.status_code)
-                    break
+            except requests.RequestException as exc:
+                logger.exception("reindex_source_fetch_error", source=source, page=page)
+                raise SourceFetchError(f"{source} unreachable on page {page}") from exc
+            if resp.status_code != 200:
+                logger.warning(
+                    "reindex_source_fetch_failed",
+                    source=source, page=page, status=resp.status_code,
+                )
+                raise SourceFetchError(
+                    f"{source} returned {resp.status_code} on page {page}"
+                )
+            try:
                 data = resp.json()
-                items = data.get("files") or data.get("items") or data.get("data") or []
-                if not items:
+            except ValueError as exc:
+                raise SourceFetchError(f"{source} returned invalid JSON on page {page}") from exc
+            items: list[dict[str, Any]] = []
+            for key in item_keys:
+                if data.get(key):
+                    items = data[key]
                     break
-                for item in items:
-                    files.append({
-                        "id": item.get("id", ""),
-                        "name": item.get("name", ""),
-                        "mime_type": item.get("mime_type", item.get("mimeType", "")),
-                        "owner_id": item.get("owner_id", item.get("ownerId", "")),
-                        "folder_id": item.get("folder_id", item.get("folderId", "")),
-                        "tags": item.get("tags", []),
-                        "size": item.get("size", item.get("size_bytes", item.get("sizeBytes", 0))),
-                        "created_at": item.get("created_at", item.get("createdAt")),
-                        "updated_at": item.get("updated_at", item.get("updatedAt")),
-                        "type": "file",
-                    })
-                page += 1
-            except requests.RequestException:
-                logger.exception("reindex_file_fetch_error")
+            if isinstance(data.get("total"), int):
+                total = data["total"]
+            if not items:
                 break
-        return files
+            for item in items:
+                rows[str(item.get("id", ""))] = item
+            page += 1
+
+        if total is not None and len(rows) < total:
+            raise SourceFetchError(
+                f"{source} returned {len(rows)} of {total} rows"
+            )
+        return list(rows.values())
+
+    @staticmethod
+    def _file_from_source(item: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": item.get("id", ""),
+            "name": item.get("name", ""),
+            "mime_type": item.get("mime_type", item.get("mimeType", "")),
+            "owner_id": item.get("owner_id", item.get("ownerId", "")),
+            "folder_id": item.get("folder_id", item.get("folderId", "")),
+            "tags": item.get("tags", []),
+            "size": item.get("size", item.get("size_bytes", item.get("sizeBytes", 0))),
+            "created_at": item.get("created_at", item.get("createdAt")),
+            "updated_at": item.get("updated_at", item.get("updatedAt")),
+        }
+
+    @classmethod
+    def _fetch_all_documents(cls) -> list[dict[str, Any]]:
+        """Paginate through the document-service to collect all documents."""
+        items = cls._fetch_pages(
+            "document-service",
+            f"{DOCUMENT_SERVICE_URL}/api/v1/documents/",
+            "size",
+            ("documents", "items", "data"),
+        )
+        return [
+            {
+                "id": item.get("id", ""),
+                "title": item.get("title", ""),
+                "content": item.get("content", ""),
+                "owner_id": item.get("owner_id", ""),
+                "tags": item.get("tags", []),
+                "created_at": item.get("created_at"),
+                "updated_at": item.get("updated_at"),
+                "type": "document",
+            }
+            for item in items
+        ]
+
+    @classmethod
+    def _fetch_all_files(cls) -> list[dict[str, Any]]:
+        """Paginate through the file-service to collect all file metadata."""
+        items = cls._fetch_pages(
+            "file-service",
+            f"{FILE_SERVICE_URL}/api/v1/files",
+            "page_size",
+            ("files", "items", "data"),
+        )
+        return [{**cls._file_from_source(item), "type": "file"} for item in items]
 
     def process_event(self, event: dict[str, Any]) -> dict[str, Any] | None:
         """Process an SQS event message.
 
         Expected event format:
-            {"action": "index_document"|"index_file"|"delete", "data": {...}}
+            {"action": "index_document"|"index_file"|"move_file"|"delete", "data": {...}}
         """
         action = event.get("action", "")
         data = event.get("data", {})
@@ -189,6 +305,8 @@ class Indexer:
             return self.index_document(data)
         elif action == "index_file":
             return self.index_file(data)
+        elif action == "move_file":
+            return self.move_file(data)
         elif action == "delete":
             doc_type = data.get("type", "document")
             doc_id = data.get("id", "")
