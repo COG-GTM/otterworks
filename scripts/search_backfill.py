@@ -243,6 +243,14 @@ class DynamoFileSource:
 # ------------------------------------------------------------------------ checkpoint
 
 
+def _write_private(path: Path, text: str) -> None:
+    """Write a file only its owner can read (ids and owner ids are in it)."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write(text)
+    os.chmod(path, 0o600)
+
+
 def _empty_kind() -> dict[str, Any]:
     return {"last_id": None, "indexed": 0, "complete": False, "per_owner": {}}
 
@@ -294,7 +302,8 @@ class Checkpoint:
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(
+        _write_private(
+            tmp,
             json.dumps(
                 {
                     "version": CHECKPOINT_VERSION,
@@ -304,7 +313,7 @@ class Checkpoint:
                     "kinds": self.kinds,
                 },
                 indent=2,
-            )
+            ),
         )
         os.replace(tmp, self.path)
 
@@ -689,7 +698,7 @@ def main(
             print(f"Verifying {target} against the sources:")
             report = verify(backend, ids, opts, max_list=args.max_list)
             if args.report:
-                Path(args.report).expanduser().write_text(json.dumps(report, indent=2))
+                _write_private(Path(args.report).expanduser(), json.dumps(report, indent=2))
             return EXIT_OK if report["ok"] else EXIT_FAILED
 
         checkpoint = Checkpoint.load(
