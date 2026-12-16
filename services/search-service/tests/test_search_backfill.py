@@ -536,14 +536,27 @@ def test_checkpoint_rejects_other_sources_and_is_private(tmp_path):
 
 
 def test_source_label_omits_the_password():
-    label = backfill._source_label(
-        "host=db password=hunter2 dbname=ow", "files", "http://localhost:4566"
-    )
-    url_label = backfill._source_label("postgresql://ow:hunter2@db/ow", "files", "")
+    parsed = {"host": "db", "dbname": "ow", "user": "ow", "password": "hunter2", "sslmode": "x"}
 
-    assert "hunter2" not in label + url_label
-    assert label == "postgres:host=db dbname=ow|dynamodb:files@http://localhost:4566"
-    assert url_label == "postgres:postgresql://ow@db/ow|dynamodb:files@aws"
+    label = backfill._source_label("dsn", "files", "http://localhost:4566", parse=lambda _d: parsed)
+
+    assert label == "postgres:host=db dbname=ow user=ow|dynamodb:files@http://localhost:4566"
+
+
+@pytest.mark.parametrize(
+    "dsn",
+    [
+        "host=db password='hun\\'ter2 x' dbname=ow user=ow",
+        "postgresql://ow:hunter2@db/ow",
+        "postgresql://db/?user=ow&password=hunter2&dbname=ow",
+    ],
+)
+def test_source_label_parses_quoted_and_uri_dsns(dsn):
+    pytest.importorskip("psycopg")
+
+    assert backfill._source_label(dsn, "files", "") == (
+        "postgres:host=db dbname=ow user=ow|dynamodb:files@aws"
+    )
 
 
 def test_files_table_defaults_to_the_file_service_setting(monkeypatch):

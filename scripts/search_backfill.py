@@ -27,7 +27,6 @@ import json
 import logging
 import os
 import random
-import re
 import signal
 import sys
 import threading
@@ -626,11 +625,30 @@ def _postgres_dsn(explicit: str | None) -> str:
     return f"{dsn} password={password}" if password else dsn
 
 
-def _source_label(dsn: str, table: str, endpoint_url: str) -> str:
-    """Identify the sources in the checkpoint, without the database password."""
-    dsn = re.sub(r"password\s*=\s*('[^']*'|\S+)", "", dsn)
-    dsn = re.sub(r"(://[^:/@\s]+):[^@\s]*@", r"\1@", dsn)
-    return f"postgres:{' '.join(dsn.split())}|dynamodb:{table}@{endpoint_url or 'aws'}"
+def _parse_dsn(dsn: str) -> dict[str, Any]:
+    """Split a keyword or URI connection string with the driver's own parser."""
+    try:
+        from psycopg.conninfo import conninfo_to_dict
+
+        return conninfo_to_dict(dsn)
+    except ImportError:
+        from psycopg2.extensions import parse_dsn
+
+        return parse_dsn(dsn)
+
+
+def _source_label(
+    dsn: str,
+    table: str,
+    endpoint_url: str,
+    parse: Callable[[str], dict[str, Any]] = _parse_dsn,
+) -> str:
+    """Identify the sources in the checkpoint by host, port, database and user only."""
+    parts = parse(dsn)
+    database = " ".join(
+        f"{key}={parts[key]}" for key in ("host", "port", "dbname", "user") if parts.get(key)
+    )
+    return f"postgres:{database}|dynamodb:{table}@{endpoint_url or 'aws'}"
 
 
 def _build_backend(name: str) -> tuple[Any, str, Any]:
