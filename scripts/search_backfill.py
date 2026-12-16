@@ -80,6 +80,12 @@ def _iso(value: Any) -> Any:
     return value.isoformat() if isinstance(value, datetime) else value
 
 
+NO_DRIVER = (
+    "search_backfill needs a Postgres driver: pip install 'psycopg[binary]' "
+    "(or psycopg2-binary)"
+)
+
+
 def _pg_connect(dsn: str) -> Any:
     try:
         import psycopg
@@ -90,10 +96,7 @@ def _pg_connect(dsn: str) -> Any:
     try:
         import psycopg2
     except ImportError as exc:
-        raise SystemExit(
-            "search_backfill needs a Postgres driver: pip install 'psycopg[binary]' "
-            "(or psycopg2-binary)"
-        ) from exc
+        raise SystemExit(NO_DRIVER) from exc
     return psycopg2.connect(dsn)
 
 
@@ -634,9 +637,12 @@ def _parse_dsn(dsn: str) -> dict[str, Any]:
 
         return conninfo_to_dict(dsn)
     except ImportError:
+        pass
+    try:
         from psycopg2.extensions import parse_dsn
-
-        return parse_dsn(dsn)
+    except ImportError as exc:
+        raise SystemExit(NO_DRIVER) from exc
+    return parse_dsn(dsn)
 
 
 def _source_label(
