@@ -549,6 +549,25 @@ def test_checkpoint_is_not_resumed_after_file_content_is_enabled(tmp_path, sourc
         run(lambda *_: "body")
 
 
+def test_env_dsn_quotes_values_with_spaces_and_quotes(monkeypatch):
+    monkeypatch.delenv("BACKFILL_POSTGRES_DSN", raising=False)
+    for key, value in {
+        "POSTGRES_HOST": "db", "POSTGRES_PORT": "5432", "POSTGRES_USER": "ow",
+        "POSTGRES_DB": "ow", "POSTGRES_PASSWORD": "pa ss'w\\rd dbname=x",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    dsn = backfill._postgres_dsn(None)
+
+    assert dsn == (
+        "host='db' port='5432' dbname='ow' user='ow' password='pa ss\\'w\\\\rd dbname=x'"
+    )
+    conninfo = pytest.importorskip("psycopg.conninfo")
+    parsed = conninfo.conninfo_to_dict(dsn)
+    assert parsed["password"] == "pa ss'w\\rd dbname=x"
+    assert parsed["dbname"] == "ow"
+
+
 def test_private_write_refuses_symlinks_and_tightens_existing_files(tmp_path):
     existing = tmp_path / "report.json"
     existing.write_text("old contents, longer than the new ones")

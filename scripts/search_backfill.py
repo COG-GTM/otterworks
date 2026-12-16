@@ -625,9 +625,17 @@ def _postgres_dsn(explicit: str | None) -> str:
     port = os.getenv("POSTGRES_PORT", "5432")
     user = os.getenv("POSTGRES_USER", "otterworks")
     name = os.getenv("POSTGRES_DB", "otterworks")
-    dsn = f"host={host} port={port} dbname={name} user={user}"
+    settings = {"host": host, "port": port, "dbname": name, "user": user}
     password = os.getenv("POSTGRES_PASSWORD")
-    return f"{dsn} password={password}" if password else dsn
+    if password:
+        settings["password"] = password
+    return " ".join(f"{key}={_dsn_quote(value)}" for key, value in settings.items())
+
+
+def _dsn_quote(value: str) -> str:
+    """Quote a libpq keyword value so spaces, quotes and backslashes survive."""
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{escaped}'"
 
 
 def _parse_dsn(dsn: str) -> dict[str, Any]:
