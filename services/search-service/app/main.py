@@ -71,7 +71,7 @@ def create_app(config: AppConfig | None = None) -> Flask:
 
     # Every write path (API and SQS) shares this indexer
     file_text_source = FileTextSource(config.files)
-    indexer = Indexer(search_service, file_text_source)
+    indexer = Indexer(search_service, file_text_source, confirm_source=True)
     app.config["FILE_TEXT_SOURCE"] = file_text_source
     app.config["INDEXER"] = indexer
 

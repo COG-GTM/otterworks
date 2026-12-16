@@ -522,3 +522,58 @@ class TestReindex:
         with patch("app.services.indexer.requests.get", side_effect=sources.get):
             result = Indexer(dual).reindex()
         assert result["indexed_counts"] == {"documents": 0, "files": 0}
+
+
+class TestStaleQueueEvents:
+    """An update consumed after its delete must not bring the item back."""
+
+    EVENT: ClassVar[dict[str, Any]] = {
+        "action": "index_document",
+        "data": {"id": "doc-9", "title": "Gone", "content": "x", "owner_id": "user-1"},
+    }
+
+    def _indexer(self) -> tuple[Indexer, MagicMock]:
+        backend = MagicMock()
+        return Indexer(backend, confirm_source=True), backend
+
+    def test_update_for_deleted_document_is_undone(self):
+        indexer, backend = self._indexer()
+        empty = _response(200, {"items": []})
+        with patch("app.services.indexer.requests.get", return_value=empty) as get:
+            result = indexer.process_event(self.EVENT)
+        assert result["status"] == "skipped"
+        backend.delete.assert_called_once_with("document", "doc-9")
+        assert get.call_count == 2
+        assert get.call_args_list[0].kwargs["params"]["title"] == "Gone"
+        assert "title" not in get.call_args_list[1].kwargs["params"]
+        assert get.call_args.kwargs["params"]["owner_id"] == "user-1"
+
+    def test_source_error_keeps_the_write(self):
+        indexer, backend = self._indexer()
+        with patch("app.services.indexer.requests.get", return_value=_response(500)):
+            assert indexer.process_event(self.EVENT)["status"] == "indexed"
+        backend.delete.assert_not_called()
+
+    def test_live_document_stays_indexed(self):
+        indexer, backend = self._indexer()
+        listed = _response(200, {"items": [{"id": "doc-9"}]})
+        with patch("app.services.indexer.requests.get", return_value=listed):
+            result = indexer.process_event(self.EVENT)
+        assert result["status"] == "indexed"
+        backend.delete.assert_not_called()
+
+    def test_trashed_file_is_undone(self):
+        indexer, backend = self._indexer()
+        event = {"action": "index_file", "data": {"id": "f-9", "name": "a.txt", "owner_id": "u"}}
+        source = _response(200, {"id": "f-9", "is_trashed": True})
+        with patch("app.services.indexer.requests.get", return_value=source):
+            assert indexer.process_event(event)["status"] == "skipped"
+        backend.delete.assert_called_once_with("file", "f-9")
+
+    def test_unreachable_source_keeps_the_write(self):
+        indexer, backend = self._indexer()
+        with patch(
+            "app.services.indexer.requests.get", side_effect=requests.ConnectionError("down")
+        ):
+            assert indexer.process_event(self.EVENT)["status"] == "indexed"
+        backend.delete.assert_not_called()

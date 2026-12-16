@@ -39,9 +39,84 @@ class Indexer:
         self,
         search_service: SearchBackend,
         file_text: FileTextSource | None = None,
+        confirm_source: bool = False,
     ) -> None:
         self.search = search_service
         self.file_text = file_text
+        # Queue events are unordered and consumed by several workers, so an
+        # update can be applied after the delete that followed it. When set,
+        # an indexed event is undone if its source no longer exists.
+        self.confirm_source = confirm_source
+
+    @staticmethod
+    def _document_listed(owner_id: str, doc_id: str, title: str | None) -> bool | None:
+        """Whether document-service lists the document for its owner; None if unknown.
+
+        Reading one document needs the owner's token, so the internal list
+        endpoint (the one ``/reindex`` reads) is used instead.
+        """
+        page = 1
+        while True:
+            params: dict[str, Any] = {"owner_id": owner_id, "page": page, "size": SOURCE_PAGE_SIZE}
+            if title:
+                params["title"] = title
+            try:
+                resp = requests.get(
+                    f"{DOCUMENT_SERVICE_URL}/api/v1/documents/",
+                    params=params,
+                    timeout=FETCH_TIMEOUT,
+                )
+                body = resp.json() if resp.status_code == 200 else None
+            except (requests.RequestException, ValueError):
+                return None
+            if not isinstance(body, dict):
+                return None
+            items = next(
+                (body[key] for key in ("documents", "items", "data") if key in body), None
+            )
+            if not isinstance(items, list):
+                return None
+            if any(str(item.get("id")) == doc_id for item in items):
+                return True
+            if len(items) < SOURCE_PAGE_SIZE:
+                return False
+            page += 1
+
+    @classmethod
+    def _source_gone(cls, doc_type: str, data: dict[str, Any]) -> bool:
+        """True only when the source service says the item is deleted or trashed."""
+        doc_id = str(data["id"])
+        if doc_type == "document":
+            owner_id = str(data.get("owner_id") or "")
+            if not owner_id:
+                return False
+            # The title filter keeps the common case to one request; a miss is
+            # confirmed against the owner's full list, since the title may be stale.
+            if cls._document_listed(owner_id, doc_id, data.get("title")):
+                return False
+            return cls._document_listed(owner_id, doc_id, None) is False
+        try:
+            resp = requests.get(f"{FILE_SERVICE_URL}/api/v1/files/{doc_id}", timeout=FETCH_TIMEOUT)
+        except requests.RequestException:
+            logger.warning("indexer_source_check_failed", doc_id=doc_id, doc_type=doc_type)
+            return False
+        if resp.status_code == 404:
+            return True
+        if resp.status_code != 200:
+            return False
+        try:
+            item = resp.json()
+        except ValueError:
+            return False
+        return isinstance(item, dict) and bool(item.get("is_trashed") or item.get("isTrashed"))
+
+    def _index_event(self, doc_type: str, data: dict[str, Any]) -> dict[str, Any]:
+        result = self.index_file(data) if doc_type == "file" else self.index_document(data)
+        if self.confirm_source and self._source_gone(doc_type, data):
+            logger.info("indexer_stale_event_undone", doc_id=data["id"], doc_type=doc_type)
+            self.search.delete(doc_type, str(data["id"]))
+            return {"status": "skipped", "id": data["id"], "type": doc_type}
+        return result
 
     def _content_text(self, payload: dict[str, Any]) -> str:
         """Text of the stored object: the caller's ``content_text`` or the S3 body."""
@@ -302,9 +377,9 @@ class Indexer:
         data = event.get("data", {})
 
         if action == "index_document":
-            return self.index_document(data)
+            return self._index_event("document", data)
         elif action == "index_file":
-            return self.index_file(data)
+            return self._index_event("file", data)
         elif action == "move_file":
             return self.move_file(data)
         elif action == "delete":
