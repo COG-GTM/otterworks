@@ -101,6 +101,8 @@ INSTALLER="${REPO_ROOT}/demo-platform/scripts/install-pgbouncer.sh"
 check_line="$(grep -n 'sh -c "${RDS_TLS_CHECK}"' "${INSTALLER}" | cut -d: -f1)"
 apply_line="$(grep -n 'kubectl apply -f -$' "${INSTALLER}" | tail -1 | cut -d: -f1)"
 check "RDS bundle is proven against RDS before rollout" "$([ -n "${check_line}" ] && [ "${check_line}" -lt "${apply_line}" ] && echo yes)" "yes"
+ca_line="$(grep -n 'create configmap pgbouncer-rds-ca' "${INSTALLER}" | cut -d: -f1)"
+check "a bundle failing the RDS check never reaches pgbouncer-rds-ca" "$([ -n "${ca_line}" ] && [ "${check_line}" -lt "${ca_line}" ] && echo yes)" "yes"
 check "RDS check is verify-full" "$(grep -c '^RDS_TLS_CHECK=.*sslmode=verify-full' "${INSTALLER}")" "1"
 check "renewed pooler cert restarts the pods" "$(grep -c 'checksum=.*"${tls_crt}"' "${INSTALLER}")" "1"
 echo

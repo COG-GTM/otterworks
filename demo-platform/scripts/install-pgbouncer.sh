@@ -96,11 +96,6 @@ rds_ca="$(curl -fsSL --proto '=https' --tlsv1.2 "${RDS_CA_BUNDLE_URL}")" \
   || fail "could not download the RDS CA bundle from ${RDS_CA_BUNDLE_SRC}"
 grep -q -- '-----BEGIN CERTIFICATE-----' <<<"${rds_ca}" \
   || fail "${RDS_CA_BUNDLE_SRC} did not return a PEM certificate bundle"
-printf '%s\n' "${rds_ca}" \
-  | kubectl -n "${NS}" create configmap pgbouncer-rds-ca --from-file=rds-ca-bundle.pem=/dev/stdin \
-      --dry-run=client -o yaml \
-  | kubectl label --local -f - app=pgbouncer -o yaml \
-  | kubectl apply -f - >/dev/null
 
 # PgBouncer reads its config and userlist only at startup, and a ConfigMap or
 # Secret changing underneath a running pod restarts nothing. Without this the
@@ -127,6 +122,12 @@ printf '%s\n%s\n' "${DB_PASSWORD}" "${rds_ca}" \
       --env=PGHOST="${RDS_HOST}" --env=PGPORT="${RDS_PORT}" --env=PGUSER="${DB_USER}" --env=PGDATABASE=postgres \
       --command -- sh -c "${RDS_TLS_CHECK}" >/dev/null \
   || fail "the RDS CA bundle from ${RDS_CA_BUNDLE_SRC} does not verify ${RDS_HOST}:${RDS_PORT}; nothing rolled out"
+# Only now: running pods read this on their next restart, rollout or not.
+printf '%s\n' "${rds_ca}" \
+  | kubectl -n "${NS}" create configmap pgbouncer-rds-ca --from-file=rds-ca-bundle.pem=/dev/stdin \
+      --dry-run=client -o yaml \
+  | kubectl label --local -f - app=pgbouncer -o yaml \
+  | kubectl apply -f - >/dev/null
 
 log "applying pooler (host=${RDS_HOST} port=${RDS_PORT} user=${DB_USER})..."
 printf '%s' "${rendered}" | sed -e "s#__CONFIG_CHECKSUM__#${checksum}#g" | kubectl apply -f -
