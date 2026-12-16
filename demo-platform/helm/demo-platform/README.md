@@ -27,7 +27,9 @@ Deploys the OtterWorks **Demo Platform control plane** into the
   controller's `--default-ssl-certificate` (see `demo-platform/docs/dns-tls.md`)
   or `ingress.https.secretName`. With no certificate yet (pre-TLS / nip.io), set
   `ingress.https.enabled=false`, or visitors are redirected to the controller's
-  self-signed fake cert.
+  self-signed fake cert. Signing in still needs HTTPS either way: the session
+  cookie is `Secure`, so a plain-HTTP dashboard serves the login page only.
+  Once a cert exists, turn it back on (see `demo-platform/docs/dns-tls.md`).
 - Runner + dashboard images pushed to ECR.
 
 ## Required values
