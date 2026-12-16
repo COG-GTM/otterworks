@@ -478,6 +478,10 @@ def test_document_create_update_delete_through_the_gateway(api_client, demo: Dem
         description="updated document to appear in search with its new title",
     )
     assert second in updated["content_snippet"] or second in json.dumps(updated["highlights"])
+    api_client.poll_until(
+        lambda: new_title in _suggestions(api_client, owner.auth_headers, second[:6]),
+        description="updated document title to appear in suggest",
+    )
     stale = _find(api_client, owner.auth_headers, first, doc_id)
     assert stale is None or stale["title"] == new_title
 
@@ -519,6 +523,10 @@ def test_file_upload_and_trash_through_the_gateway(api_client, demo: Demo, remov
     assert hit["mime_type"] == "text/plain"
     assert hit["size"] == len(body)
     assert HIT_REQUIRED <= set(hit) <= HIT_REQUIRED | HIT_OPTIONAL
+    api_client.poll_until(
+        lambda: name in _suggestions(api_client, owner.auth_headers, stem[:6]),
+        description="uploaded file name to appear in suggest",
+    )
     assert _find(api_client, owner.auth_headers, stem, file_id, type="file") is not None
     assert _find(api_client, owner.auth_headers, stem, file_id, type="document") is None
     assert _find(api_client, stranger.auth_headers, stem, file_id) is None
