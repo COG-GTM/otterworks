@@ -159,6 +159,11 @@ load_infra_outputs() {
 resolve_db_endpoint() {
   DB_ENDPOINT_HOST="${RDS_HOST}"
   DB_ENDPOINT_PORT="${RDS_PORT}"
+  # Every service connection string carries this. The pooler refuses plaintext
+  # clients (client_tls_sslmode = require in demo-platform/k8s/pgbouncer.yaml)
+  # and RDS always offers TLS, so require holds on either path; prefer would
+  # silently fall back to plaintext.
+  DB_CLIENT_SSLMODE=require
   # Schema migrations take session-level advisory locks, which a transaction
   # pooler breaks; they get the pooler's session-mode port instead. Same host,
   # so this is still one bounded set of connections to RDS.
@@ -169,6 +174,17 @@ resolve_db_endpoint() {
     warn "pgbouncer not found; wiring services straight to RDS (install with demo-platform/scripts/install-pgbouncer.sh)"
     return 0
   }
+  # Plaintext pooler pods refuse every sslmode=require client: an un-upgraded
+  # pooler, or old pods still serving mid-rollout. RDS always offers TLS, so go
+  # straight there unless a ready pod has the TLS mounts and no ready pod lacks
+  # them. One <tls-secret|Ready> per pod.
+  local pooler_pods
+  pooler_pods="$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get pods -l app=pgbouncer \
+      -o jsonpath='{range .items[*]}<{.spec.volumes[?(@.name=="tls")].secret.secretName}|{.status.conditions[?(@.type=="Ready")].status}>{end}' 2>/dev/null || true)"
+  if [[ "${pooler_pods}" != *"<pgbouncer-tls|True>"* || "${pooler_pods}" == *"<|True>"* ]]; then
+    warn "no ready pgbouncer pod serves TLS, or a ready one still serves plaintext; wiring services straight to RDS (upgrade with demo-platform/scripts/install-pgbouncer.sh)"
+    return 0
+  fi
 
   DB_ENDPOINT_HOST="pgbouncer.${PGBOUNCER_NAMESPACE:-otterworks-platform}.svc.cluster.local"
   DB_ENDPOINT_PORT=6432
@@ -307,12 +323,12 @@ build_helm_args() {
     api-gateway) : ;;
     auth-service)
       EXTRA_ARGS+=(--set-string "config.SPRING_PROFILES_ACTIVE=prod")
-      EXTRA_ARGS+=(--set-string "config.SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_ENDPOINT_PORT}/${T_DB_NAME}")
+      EXTRA_ARGS+=(--set-string "config.SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_ENDPOINT_PORT}/${T_DB_NAME}?sslmode=${DB_CLIENT_SSLMODE}")
       EXTRA_ARGS+=(--set-string "config.SPRING_DATASOURCE_USERNAME=${DB_USER}")
       # Flyway runs on boot and holds a session-level advisory lock for the
       # length of the migration, so it gets its own datasource on the pooler's
       # session port; the application's own queries stay on the transaction one.
-      EXTRA_ARGS+=(--set-string "config.SPRING_FLYWAY_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_SESSION_PORT}/${T_DB_NAME}")
+      EXTRA_ARGS+=(--set-string "config.SPRING_FLYWAY_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_SESSION_PORT}/${T_DB_NAME}?sslmode=${DB_CLIENT_SSLMODE}")
       EXTRA_ARGS+=(--set-string "config.SPRING_FLYWAY_USER=${DB_USER}")
       add_secret SPRING_FLYWAY_PASSWORD "${DB_PASSWORD}"
       add_secret SPRING_DATASOURCE_PASSWORD "${DB_PASSWORD}" ;;
@@ -329,7 +345,7 @@ build_helm_args() {
       EXTRA_ARGS+=(--set-string "config.REDIS_HOST=${T_REDIS_HOST}" --set-string "config.REDIS_PORT=6379")
       EXTRA_ARGS+=(--set-string "config.DOC_SVC_AWS_REGION=${AWS_REGION}")
       EXTRA_ARGS+=(--set-string "config.DOC_SVC_SNS_TOPIC_ARN=${sns_topic}")
-      add_secret DOC_SVC_DATABASE_URL "postgresql+asyncpg://$(urlencode "${DB_USER}"):$(urlencode "${DB_PASSWORD}")@${DB_ENDPOINT_HOST}:${DB_ENDPOINT_PORT}/${T_DB_NAME}" ;;
+      add_secret DOC_SVC_DATABASE_URL "postgresql+asyncpg://$(urlencode "${DB_USER}"):$(urlencode "${DB_PASSWORD}")@${DB_ENDPOINT_HOST}:${DB_ENDPOINT_PORT}/${T_DB_NAME}?ssl=${DB_CLIENT_SSLMODE}" ;;
     collab-service)
       EXTRA_ARGS+=(--set-string "config.HTTP_PORT=8084" --set-string "config.NODE_ENV=production")
       EXTRA_ARGS+=(--set-string "config.REDIS_HOST=${T_REDIS_HOST}" --set-string "config.REDIS_PORT=6379") ;;
@@ -359,7 +375,7 @@ build_helm_args() {
       # unhealthy. Session port for the whole service, as with Rails. Slick here
       # opens connections per query rather than holding a pool, so this costs
       # the session pooler far less than the connection count suggests.
-      EXTRA_ARGS+=(--set-string "config.DATABASE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_SESSION_PORT}/${T_DB_NAME}")
+      EXTRA_ARGS+=(--set-string "config.DATABASE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_SESSION_PORT}/${T_DB_NAME}?sslmode=${DB_CLIENT_SSLMODE}")
       EXTRA_ARGS+=(--set-string "config.DATABASE_USER=${DB_USER}")
       add_secret DATABASE_PASSWORD "${DB_PASSWORD}" ;;
     admin-service)
@@ -367,6 +383,7 @@ build_helm_args() {
       # from the image's CMD on every boot and shares one connection URL with
       # the app -- so the whole service uses the session-mode port.
       EXTRA_ARGS+=(--set-string "config.DATABASE_HOST=${DB_ENDPOINT_HOST}" --set-string "config.DATABASE_PORT=${DB_SESSION_PORT}")
+      EXTRA_ARGS+=(--set-string "config.PGSSLMODE=${DB_CLIENT_SSLMODE}")  # read by libpq under the pg gem
       EXTRA_ARGS+=(--set-string "config.DATABASE_USER=${DB_USER}")
       EXTRA_ARGS+=(--set-string "config.RAILS_ENV=production" --set-string "config.RAILS_LOG_TO_STDOUT=true")
       # Settings (auto-investigate, Devin credentials) and chaos flags live in
@@ -380,6 +397,7 @@ build_helm_args() {
       EXTRA_ARGS+=(--set-string "config.Aws__S3ArchiveBucket=${S3_AUDIT_BUCKET}") ;;
     report-service)
       EXTRA_ARGS+=(--set-string "config.DB_HOST=${DB_ENDPOINT_HOST}" --set-string "config.DB_PORT=${DB_ENDPOINT_PORT}")
+      EXTRA_ARGS+=(--set-string "config.SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_ENDPOINT_PORT}/${T_DB_NAME}?sslmode=${DB_CLIENT_SSLMODE}")
       EXTRA_ARGS+=(--set-string "config.DB_NAME=${T_DB_NAME}" --set-string "config.DB_USER=${DB_USER}")
       add_secret DB_PASSWORD "${DB_PASSWORD}" ;;
   esac
