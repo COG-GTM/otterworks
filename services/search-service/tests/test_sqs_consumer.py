@@ -157,6 +157,16 @@ class TestFileEvents:
             }))
         sqs.delete_message.assert_not_called()
 
+    def test_moved_is_retried_when_file_service_returns_invalid_json(self, consumer, dual, sqs):
+        bad = _response(200)
+        bad.json.side_effect = ValueError("not json")
+        with patch("app.services.indexer.requests.get", return_value=bad):
+            consumer._process_message(sqs, raw({
+                "eventType": "file_moved", "fileId": FILE_ID, "ownerId": OWNER,
+                "folderId": "folder-9",
+            }))
+        sqs.delete_message.assert_not_called()
+
     def test_shared_is_ignored(self, consumer, dual, sqs):
         consumer._process_message(sqs, raw(file_event("file_shared", sharedWith="someone")))
         for backend in stores(dual):

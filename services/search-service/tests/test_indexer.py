@@ -337,10 +337,33 @@ class TestMoveFile:
             assert stored["content_text"] == "quarterly otter census"
 
     def test_move_to_root_clears_folder(self, dual_indexer: Indexer, dual: DualBackend):
-        source = {**self.SOURCE, "folder_id": "folder-1"}
+        dual_indexer.index_file({**FILE_PAYLOAD, "folder_id": "folder-1"})
+        source = {**self.SOURCE, "folder_id": None}
         with patch("app.services.indexer.requests.get", return_value=_response(200, source)):
             dual_indexer.move_file({"id": "file-1", "owner_id": "user-1", "folder_id": None})
         assert dual.secondary.store["file"]["file-1"]["folder_id"] is None
+
+    def test_stale_move_event_keeps_the_source_folder(
+        self, dual_indexer: Indexer, dual: DualBackend
+    ):
+        with patch("app.services.indexer.requests.get", return_value=_response(200, self.SOURCE)):
+            dual_indexer.move_file({"id": "file-1", "owner_id": "user-1", "folder_id": "folder-1"})
+        for backend in (dual.primary, dual.secondary):
+            assert backend.store["file"]["file-1"]["folder_id"] == "folder-2"
+
+    def test_move_uses_event_folder_when_source_has_none(
+        self, dual_indexer: Indexer, dual: DualBackend
+    ):
+        source = {k: v for k, v in self.SOURCE.items() if k != "folder_id"}
+        with patch("app.services.indexer.requests.get", return_value=_response(200, source)):
+            dual_indexer.move_file({"id": "file-1", "folder_id": "folder-7"})
+        assert dual.primary.store["file"]["file-1"]["folder_id"] == "folder-7"
+
+    def test_move_raises_when_file_service_returns_invalid_json(self, dual_indexer: Indexer):
+        bad = _response(200)
+        bad.json.side_effect = ValueError("not json")
+        with patch("app.services.indexer.requests.get", return_value=bad), pytest.raises(SourceFetchError):
+            dual_indexer.move_file({"id": "file-1"})
 
     def test_move_of_trashed_file_is_skipped(self, dual_indexer: Indexer, dual: DualBackend):
         source = {**self.SOURCE, "is_trashed": True}

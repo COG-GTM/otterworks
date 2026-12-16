@@ -147,14 +147,23 @@ class Indexer:
                 f"file-service returned {resp.status_code} for file {file_id}"
             )
 
-        item = resp.json()
+        try:
+            item = resp.json()
+        except ValueError as exc:
+            raise SourceFetchError(
+                f"file-service returned invalid JSON for file {file_id}"
+            ) from exc
+        if not isinstance(item, dict):
+            raise SourceFetchError(f"file-service returned no metadata for file {file_id}")
         if item.get("is_trashed"):
             logger.info("indexer_file_move_skipped", file_id=file_id, reason="trashed")
             return {"status": "skipped", "id": file_id, "type": "file"}
 
         file_data = self._file_from_source(item)
-        # The event is the newer fact when file-service has not caught up.
-        if "folder_id" in payload:
+        # file-service commits a move before publishing it and the queue is
+        # unordered, so its folder wins over the event's; the event's is used
+        # only when the response carries none.
+        if "folder_id" not in item and "folderId" not in item and "folder_id" in payload:
             file_data["folder_id"] = payload["folder_id"]
         result = self.index_file(file_data)
         logger.info("indexer_file_moved", file_id=file_id, folder_id=file_data["folder_id"])
