@@ -799,7 +799,8 @@ def main(
 
         checkpoint = Checkpoint.load(
             _checkpoint_path(args.checkpoint, target), target,
-            restart=args.restart, source=source_label,
+            restart=args.restart,
+            source=f"{source_label}|file-content:{'on' if file_text else 'off'}",
         )
         print(f"Backfilling {target}; checkpoint {checkpoint.path}")
         if checkpoint.resumed:

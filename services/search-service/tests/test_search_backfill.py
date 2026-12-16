@@ -535,6 +535,20 @@ def test_checkpoint_rejects_other_sources_and_is_private(tmp_path):
     backfill.Checkpoint.load(path, "fake", restart=True, source="postgres:b")
 
 
+def test_checkpoint_is_not_resumed_after_file_content_is_enabled(tmp_path, sources):
+    backend = FakeBackend()
+
+    def run(file_text: Any) -> int:
+        return backfill.main(
+            ["--checkpoint", str(tmp_path / "cp.json"), "--rate", "0"],
+            backend=backend, sources=sources, target="fake", file_text=file_text,
+        )
+
+    assert run(None) == 0
+    with pytest.raises(SystemExit, match="written for sources"):
+        run(lambda *_: "body")
+
+
 def test_private_write_refuses_symlinks_and_tightens_existing_files(tmp_path):
     existing = tmp_path / "report.json"
     existing.write_text("old contents, longer than the new ones")
