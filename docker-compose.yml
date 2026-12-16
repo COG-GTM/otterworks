@@ -297,9 +297,10 @@ services:
       POSTGRES_DB: otterworks
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      MEILISEARCH_URL: http://meilisearch:7700
-      # meili | dual | pinecone. dual writes both stores and reads MeiliSearch.
-      SEARCH_BACKEND: ${SEARCH_BACKEND:-meili}
+      # pinecone | dual | meili. Rollback: run MeiliSearch, point MEILISEARCH_URL
+      # at it and set SEARCH_BACKEND=meili (or dual to keep mirroring to Pinecone).
+      MEILISEARCH_URL: ${MEILISEARCH_URL:-http://meilisearch:7700}
+      SEARCH_BACKEND: ${SEARCH_BACKEND:-pinecone}
       SEARCH_SHADOW: ${SEARCH_SHADOW:-0}
       SEARCH_TENANT_ID: ${SEARCH_TENANT_ID:-local}
       PINECONE_API_KEY: ${PINECONE_API_KEY:-}
@@ -310,7 +311,7 @@ services:
       SQS_QUEUE_URL: http://localstack:4566/000000000000/otterworks-search-events
       JWT_SECRET: ${JWT_SECRET:-otterworks-local-dev-jwt-secret-change-me-in-production}
     depends_on:
-      meilisearch:
+      localstack:
         condition: service_healthy
     healthcheck:
       test:

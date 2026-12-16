@@ -14,7 +14,7 @@ Individual service development may also require the language toolchains listed i
 ## Quick Start (Local Development)
 
 ```bash
-# Start infrastructure (Postgres, Redis, LocalStack, MeiliSearch, observability stack)
+# Start infrastructure (Postgres, Redis, LocalStack, observability stack)
 make infra-up
 
 # Start all application services (builds images on first run)
@@ -50,7 +50,7 @@ make down
 | Document Service | Python 3.12 | FastAPI | 8083 | Document CRUD, version history, snapshots |
 | Collaboration Service | Node.js 20 | Socket.io | 8084 (HTTP) / 8085 (WS) | Real-time collaborative editing (CRDT via Yjs) |
 | Notification Service | Kotlin 1.9 | Ktor 2.3 | 8086 | Event-driven notifications (email, in-app, webhook) |
-| Search Service | Python 3.12 | Flask 3.0 | 8087 | Full-text search via MeiliSearch |
+| Search Service | Python 3.12 | Flask 3.0 | 8087 | Hybrid keyword and semantic search via Pinecone (`SEARCH_BACKEND`, needs `PINECONE_API_KEY`) |
 | Analytics Service | Scala 3.4 | Akka HTTP | 8088 | Usage analytics, data aggregation |
 | Admin Service | Ruby 3.3 | Rails 7.1 | 8089 | Admin dashboard backend |
 | Audit Service | C# 12 | ASP.NET 8 | 8090 | Immutable audit trail, compliance |
@@ -79,7 +79,7 @@ Managed via Terraform in `infrastructure/terraform/`:
 - ElastiCache Redis
 - DynamoDB (file metadata, audit events, notifications)
 - SQS/SNS (event bus)
-- MeiliSearch (full-text search)
+- Pinecone (hybrid search; MeiliSearch remains in deployed tenants until platform sign-off)
 - Cognito (identity federation)
 - CloudFront (CDN)
 - ECR (container image repositories)
@@ -115,7 +115,6 @@ All observability services run locally via `docker-compose.infra.yml`.
 | Grafana | http://localhost:3001 | Dashboards and metrics visualization (admin / otterworks) |
 | Prometheus | http://localhost:9090 | Metrics collection and alerting rules |
 | Jaeger | http://localhost:16686 | Distributed tracing UI |
-| MeiliSearch | http://localhost:7700 | Search engine dashboard |
 
 - **Logging**: Structured JSON logs → Fluent Bit → CloudWatch (production) / stdout (local)
 - **Metrics**: Prometheus scraping `/metrics` endpoints + Grafana dashboards in `observability/grafana/dashboards/`
@@ -138,7 +137,7 @@ Run `make help` to list all available commands. Key targets:
 
 | Command | Description |
 |---------|-------------|
-| `make infra-up` | Start local infrastructure (Postgres, Redis, LocalStack, MeiliSearch, observability) |
+| `make infra-up` | Start local infrastructure (Postgres, Redis, LocalStack, observability) |
 | `make up` | Build and start all application services |
 | `make down` | Stop all services and infrastructure |
 | `make build` | Build all service Docker images |
