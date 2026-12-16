@@ -26,8 +26,15 @@ JAVA_SERVICES="auth-service notification-service analytics-service legacy-portal
 for svc in ${JAVA_SERVICES}; do
   df="${REPO_ROOT}/services/${svc}/Dockerfile"
   runtime="$(grep -E '^FROM ' "$df" | tail -1 | awk '{print $2}')"
-  major="$(sed -nE 's/^eclipse-temurin:([0-9]+).*/\1/p' <<<"$runtime")"
-  if [ -n "$major" ] && [ "$major" -ge 25 ]; then ok "$svc runtime ${runtime} ships X25519MLKEM768"
+  # Temurin first offers X25519MLKEM768 in 25.0.5 (25.0.4 and 26.0.2.1 do not), so
+  # accept the floating 25 tag or a pinned 25.0.N with N >= 5.
+  case "$runtime" in
+    eclipse-temurin:25-*) hybrid=true ;;
+    eclipse-temurin:25.0.*) patch="$(sed -nE 's/^eclipse-temurin:25\.0\.([0-9]+).*/\1/p' <<<"$runtime")"
+                            [ "${patch:-0}" -ge 5 ] && hybrid=true || hybrid=false ;;
+    *) hybrid=false ;;
+  esac
+  if $hybrid; then ok "$svc runtime ${runtime} ships X25519MLKEM768"
   else nope "$svc runtime ${runtime} has no ML-KEM hybrid group"; fi
   groups="$(awk '/^FROM /{s=""} {s=s"\n"$0} END{print s}' "$df" \
     | sed -nE 's/.*-Djdk\.tls\.namedGroups=([A-Za-z0-9_,]+).*/\1/p' | tail -1)"
