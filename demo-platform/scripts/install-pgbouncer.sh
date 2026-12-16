@@ -92,7 +92,8 @@ EOF
 # HTTPS from AWS's published trust store and sanity-checked, so a truncated or
 # HTML error body fails the install instead of every tenant's connections.
 log "fetching RDS CA bundle (${RDS_CA_BUNDLE_SRC})..."
-rds_ca="$(curl -fsSL --proto '=https' --tlsv1.2 "${RDS_CA_BUNDLE_URL}")" \
+# The URL goes to curl on stdin, not argv, so a presigned one stays out of ps.
+rds_ca="$(curl -fsSL --proto '=https' --tlsv1.2 -K - <<<"url = \"${RDS_CA_BUNDLE_URL}\"")" \
   || fail "could not download the RDS CA bundle from ${RDS_CA_BUNDLE_SRC}"
 grep -q -- '-----BEGIN CERTIFICATE-----' <<<"${rds_ca}" \
   || fail "${RDS_CA_BUNDLE_SRC} did not return a PEM certificate bundle"
