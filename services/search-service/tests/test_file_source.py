@@ -41,3 +41,17 @@ def test_s3_error_returns_empty():
     source, client = _source()
     client.get_object.side_effect = RuntimeError("NoSuchKey")
     assert source.fetch_text("u1", "f1", "text/plain") == ""
+
+
+def test_strict_raises_on_read_error_but_not_on_missing_object():
+    import pytest
+
+    source, client = _source()
+    client.get_object.side_effect = RuntimeError("timeout")
+    with pytest.raises(RuntimeError):
+        source.fetch_text("u1", "f1", "text/plain", strict=True)
+
+    missing = RuntimeError("missing")
+    missing.response = {"Error": {"Code": "NoSuchKey"}}
+    client.get_object.side_effect = missing
+    assert source.fetch_text("u1", "f1", "text/plain", strict=True) == ""

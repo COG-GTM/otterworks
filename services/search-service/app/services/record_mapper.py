@@ -23,7 +23,7 @@ TEXT_EXTRACTABLE_MIME_TYPES = frozenset({
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "text/plain",
+    "application/json",
 })
 
 _TOKEN_RE = re.compile(r"\S+")
@@ -159,4 +159,5 @@ def file_to_records(file_data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def is_text_extractable(mime_type: str | None) -> bool:
-    return (mime_type or "").split(";")[0].strip().lower() in TEXT_EXTRACTABLE_MIME_TYPES
+    mime = (mime_type or "").split(";")[0].strip().lower()
+    return mime.startswith("text/") or mime in TEXT_EXTRACTABLE_MIME_TYPES
