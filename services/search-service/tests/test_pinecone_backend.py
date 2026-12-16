@@ -236,6 +236,46 @@ class TestTextHelpers:
         assert suggest_query(" ** ") is None
 
 
+class TestWriteWait:
+    def test_single_write_waits_until_the_new_version_is_searchable(
+        self, backend, client, monkeypatch
+    ):
+        backend.write_wait_seconds = 5.0
+        calls = []
+        real_query = backend._query
+
+        def lagging(score_by, flt, top_k, fields):
+            calls.append(flt)
+            return [] if len(calls) < 3 else real_query(score_by, flt, top_k, fields)
+
+        monkeypatch.setattr(backend, "_query", lagging)
+        monkeypatch.setattr("app.services.backends.pinecone_backend.time.sleep", lambda _s: None)
+        backend.index_document(_doc("w1", ALICE, "Title", "body"))
+        assert len(calls) == 3
+        assert "owner_id" in str(calls[0])
+
+    def test_wait_is_off_at_zero(self, backend, monkeypatch):
+        backend.write_wait_seconds = 0
+        monkeypatch.setattr(backend, "_query", lambda *a, **k: pytest.fail("no wait expected"))
+        backend.index_document(_doc("w2", ALICE, "Title", "body"))
+
+
+class TestFusionHelpers:
+    def test_term_coverage(self):
+        from app.services.backends.pinecone_text import query_terms, term_coverage
+
+        terms = query_terms("factory outage incident review")
+        assert term_coverage("Incident reviews for the week", terms) == 0.5
+        assert term_coverage("", terms) == 0.0
+        assert term_coverage("anything", set()) == 0.0
+
+    def test_rrf_weights(self):
+        from app.services.backends.pinecone_text import rrf_fuse
+
+        fused = rrf_fuse([["a", "b"], ["b"], ["a"]], weights=(1.0, 1.0, 2.0))
+        assert [key for key, _ in fused] == ["a", "b"]
+
+
 class TestSetup:
     def test_existing_index_is_not_recreated(self, backend, client):
         backend.ensure_ready()
@@ -329,12 +369,30 @@ class TestSearch:
         response = seeded.search(query, owner_id=ALICE)
         assert [hit.id for hit in response.results] == ["d1"]
 
+    def test_lexical_match_on_one_common_word_is_dropped(self, backend, client):
+        backend.index_document(_doc("target", ALICE, "Conveyor halt postmortem", "belt stopped"))
+        backend.index_document(_doc("noise", ALICE, "Weekly notes", "incident review of lunch"))
+        query = "factory outage incident review"
+        client.documents.semantic[query] = [("target#0", 0.4)]
+        response = backend.search(query, owner_id=ALICE)
+        assert [hit.id for hit in response.results] == ["target"]
+
+    def test_title_match_outranks_body_matches(self, backend, client):
+        backend.index_document(_doc("guide", ALICE, "Onboarding Guide for Engineers", "welcome"))
+        backend.index_document(_doc("n1", ALICE, "Slides one", "onboarding guide checklist"))
+        backend.index_document(_doc("n2", ALICE, "Slides two", "onboarding guide checklist"))
+        query = "Onboarding Guide"
+        client.documents.semantic[query] = [("n1#0", 0.6), ("n2#0", 0.59)]
+        response = backend.search(query, owner_id=ALICE)
+        assert response.results[0].id == "guide"
+        assert {hit.id for hit in response.results} == {"guide", "n1", "n2"}
+
     def test_weak_semantic_matches_are_dropped(self, seeded):
         assert seeded.search("zxqv", owner_id=ALICE).total == 0
 
     def test_chunks_collapse_to_parent_and_fusion_ranks_agreement_first(self, backend, client):
         backend.index_document(_doc("long", ALICE, "Alpha", LONG))
-        backend.index_document(_doc("other", ALICE, "Beta", "word5 only"))
+        backend.index_document(_doc("other", ALICE, "Beta", "word5 word899 only"))
         chunk_ids = [rec_id for rec_id in _records(client) if rec_id.startswith("long#")]
         assert len(chunk_ids) > 2
         client.documents.semantic["word5 word899"] = [("long#0", 0.9), ("long#1", 0.8)]

@@ -88,12 +88,28 @@ def snippet(body: str, terms: set[str], length: int = SNIPPET_CHARS) -> tuple[st
     return highlight(window, terms) or window, True
 
 
-def rrf_fuse(rankings: Iterable[Sequence[str]], k: int = RRF_K) -> list[tuple[str, float]]:
-    """Reciprocal rank fusion of ranked key lists. Ties keep first-seen order."""
+def term_coverage(text: str, terms: set[str]) -> float:
+    """Share of ``terms`` (stems from ``query_terms``) that occur in ``text``."""
+    if not terms:
+        return 0.0
+    present = {light_stem(word) for word in tokens(text)}
+    return len(terms & present) / len(terms)
+
+
+def rrf_fuse(
+    rankings: Iterable[Sequence[str]],
+    k: int = RRF_K,
+    weights: Sequence[float] | None = None,
+) -> list[tuple[str, float]]:
+    """Reciprocal rank fusion of ranked key lists, optionally weighted per list.
+
+    Ties keep first-seen order.
+    """
     scores: dict[str, float] = {}
-    for ranking in rankings:
+    for position, ranking in enumerate(rankings):
+        weight = weights[position] if weights else 1.0
         for rank, key in enumerate(ranking, start=1):
-            scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank)
+            scores[key] = scores.get(key, 0.0) + weight / (k + rank)
     return sorted(scores.items(), key=lambda item: -item[1])
 
 
