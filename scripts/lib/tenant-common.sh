@@ -179,12 +179,17 @@ resolve_db_endpoint() {
   DB_ENDPOINT_PORT=6432
   DB_SESSION_PORT=6433
 
-  # Through the pooler only once it terminates client TLS itself; until then
-  # require would fail every connection, so stay on prefer and say so.
-  if ! kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get configmap pgbouncer-config \
-      -o jsonpath='{.data.pgbouncer\.ini}' 2>/dev/null \
-      | grep -Eq '^[[:space:]]*client_tls_sslmode[[:space:]]*=[[:space:]]*(allow|prefer|require|verify-ca|verify-full)'; then
-    warn "pgbouncer does not terminate client TLS; JDBC clients fall back to sslmode=prefer"
+  # Through the pooler only once both its listeners (transaction 6432 and
+  # session 6433) terminate client TLS; until then require would fail those
+  # connections, so stay on prefer and say so.
+  local ini pgb_tls=true
+  for ini in pgbouncer pgbouncer-session; do
+    grep -Eq '^[[:space:]]*client_tls_sslmode[[:space:]]*=[[:space:]]*(allow|prefer|require|verify-ca|verify-full)' \
+      <<<"$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get configmap pgbouncer-config \
+        -o jsonpath="{.data.${ini}\\.ini}" 2>/dev/null)" || pgb_tls=false
+  done
+  if ! $pgb_tls; then
+    warn "pgbouncer does not terminate client TLS on both listeners; JDBC clients fall back to sslmode=prefer"
     DB_JDBC_SSL="sslmode=prefer"
   fi
 }

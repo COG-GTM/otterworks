@@ -38,10 +38,11 @@ for svc in ${JAVA_SERVICES}; do
 done
 
 # ---- JDBC URLs ---------------------------------------------------------------
-PGB_INI=""; HAS_PGB=false
+PGB_INI=""; PGB_SESSION_INI=""; HAS_PGB=false
 kubectl() {
   case "$*" in
     *"get svc pgbouncer"*) $HAS_PGB ;;
+    *"get configmap pgbouncer-config"*"pgbouncer-session"*) printf '%s\n' "$PGB_SESSION_INI" ;;
     *"get configmap pgbouncer-config"*) printf '%s\n' "$PGB_INI" ;;
     *) return 0 ;;
   esac
@@ -85,8 +86,10 @@ expect_sslmode() {  # $1 label, $2 wanted sslmode
 echo "# JDBC URLs"
 DB_VIA_PGBOUNCER=false; expect_sslmode "direct to RDS" require
 DB_VIA_PGBOUNCER=true HAS_PGB=false; expect_sslmode "pgbouncer absent" require
-HAS_PGB=true; PGB_INI=$'[pgbouncer]\nclient_tls_sslmode = require'
+HAS_PGB=true; PGB_INI=$'[pgbouncer]\nclient_tls_sslmode = require'; PGB_SESSION_INI="$PGB_INI"
 expect_sslmode "pgbouncer with client TLS" require
+PGB_SESSION_INI=$'[pgbouncer]\nserver_tls_sslmode = require'
+expect_sslmode "pgbouncer with client TLS on the transaction listener only" prefer
 PGB_INI=$'[pgbouncer]\nserver_tls_sslmode = require\n;client_tls_sslmode = require'
 expect_sslmode "pgbouncer without client TLS" prefer
 DB_VIA_PGBOUNCER=false DB_SSLMODE=verify-full DB_SSLROOTCERT=/etc/ssl/rds.pem
