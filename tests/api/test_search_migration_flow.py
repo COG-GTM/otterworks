@@ -2,7 +2,7 @@
 
 Runs against the gateway with the seeded demo corpus, for whatever
 ``SEARCH_BACKEND`` the stack runs (set the same value in the test
-environment; default ``meili``). Inputs live outside the repository:
+environment; default ``pinecone``, as in docker-compose.yml). Inputs live outside the repository:
 
 * ``SEARCH_DEMO_KIT``: folder with ``golden_queries.json`` and ``golden_docs.json``
 * ``SEARCH_DEMO_STATE``: folder with the seed ``manifest.json``
@@ -25,7 +25,8 @@ import pytest
 
 KIT = os.getenv("SEARCH_DEMO_KIT", "").strip()
 STATE = Path(os.getenv("SEARCH_DEMO_STATE", "").strip() or "/home/ubuntu/search-demo/state")
-BACKEND = os.getenv("SEARCH_BACKEND", "meili").strip().lower() or "meili"
+# Same default as docker-compose.yml.
+BACKEND = os.getenv("SEARCH_BACKEND", "pinecone").strip().lower() or "pinecone"
 
 pytestmark = [
     pytest.mark.api_flow,

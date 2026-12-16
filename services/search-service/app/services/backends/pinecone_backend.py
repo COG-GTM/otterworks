@@ -37,7 +37,6 @@ logger = structlog.get_logger()
 TEXT_FIELD = "text"
 TITLE_FIELD = "title"
 MAX_RESULTS = 100  # deepest fused position that can be paged to
-CHUNK_OVERFETCH = 3  # chunks fetched per wanted parent, before collapsing
 UPSERT_BATCH = 90  # integrated embedding accepts at most 96 documents per request
 DELETE_BATCH = 1000
 FETCH_BATCH = 1000
@@ -229,9 +228,10 @@ class PineconeBackend(SearchBackend):
         parent = str(_get(match, "parent_id") or record_mapper.parent_id_of(str(match.id)))
         return f"{_get(match, 'kind', '')}:{parent}"
 
-    def _hybrid(self, query: str, flt: dict[str, Any], want: int) -> list[tuple[Any, float]]:
+    def _hybrid(self, query: str, flt: dict[str, Any]) -> list[tuple[Any, float]]:
         """Fused parents as ``(best chunk, fused score)``, best first."""
-        top_k = min(MAX_RESULTS, want * CHUNK_OVERFETCH)
+        # Always the full window, so ``total`` is the same on every page.
+        top_k = MAX_RESULTS
         jobs = []
         if tokens(query):
             lexical = {"type": "text", "fields": [TITLE_FIELD, TEXT_FIELD], "query": query}
@@ -332,8 +332,7 @@ class PineconeBackend(SearchBackend):
         query = (query or "").strip()[:MAX_QUERY_CHARS]
         fused: list[tuple[Any, float]] = []
         if flt is not None:
-            want = min(MAX_RESULTS, page * page_size)
-            fused = self._hybrid(query, flt, want) if query else self._browse(flt)
+            fused = self._hybrid(query, flt) if query else self._browse(flt)
         fused = fused[:MAX_RESULTS]
         terms = query_terms(query)
         start = (page - 1) * page_size

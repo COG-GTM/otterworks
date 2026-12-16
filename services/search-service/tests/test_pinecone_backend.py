@@ -422,6 +422,7 @@ class TestSearch:
         assert len(ids) == 7 and len(set(ids)) == 7
         client.documents.searches.clear()
         backend.search("report", owner_id=ALICE, page=50, page_size=20)
+        backend.search("report", owner_id=ALICE, page=1, page_size=1)
         assert {call["top_k"] for call in client.documents.searches} == {100}
 
     def test_same_id_document_and_file_stay_separate(self, backend):

@@ -34,6 +34,8 @@ docker compose -f docker-compose.infra.yml -f docker-compose.yml up -d --build
 
 On first run, `scripts/init-db.sql` creates the required Postgres databases and `scripts/localstack-init.sh` provisions S3 buckets, SQS queues, SNS topics, and DynamoDB tables in LocalStack automatically.
 
+Search runs on Pinecone: export `PINECONE_API_KEY` before `make up`, or search requests fail. Items created before the switch are not in Pinecone until you run `python scripts/search_backfill.py --backend pinecone` (add `--verify` to check counts). To use MeiliSearch instead, run it yourself and set `MEILISEARCH_URL` and `SEARCH_BACKEND=meili`.
+
 To stop everything:
 
 ```bash
