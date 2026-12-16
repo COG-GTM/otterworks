@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# SC2016: the greps match literal `${...}` text in the scripts under test.
+# SC2034: RDS_*/DB_VIA_PGBOUNCER are read by the eval'd resolve_db_endpoint.
+# shellcheck disable=SC2016,SC2034
+# ------------------------------------------------------------------------------
+# Transport-security tests for the shared PgBouncer and its clients.
+#
+# Every tenant's SQL crosses the pooler, so both hops must be TLS: tenant
+# services -> pooler (client_tls_*, refusing plaintext) and pooler -> RDS
+# (verify-full against the RDS CA bundle). And every connection string the
+# deploy scripts point at the pooler must ask for TLS, or it is rejected.
+# These tests pin those invariants against the manifests and scripts as
+# shipped. kubectl is stubbed; nothing here touches a cluster.
+# ------------------------------------------------------------------------------
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+MANIFEST="${REPO_ROOT}/demo-platform/k8s/pgbouncer.yaml"
+PASS=0; FAIL=0
+ok()   { PASS=$((PASS+1)); echo "  ok   - $1"; }
+nope() { FAIL=$((FAIL+1)); echo "  FAIL - $1"; }
+check() { if [ "$2" = "$3" ]; then ok "$1"; else nope "$1 (expected '$3', got '$2')"; fi; }
+
+# Value of `key` in one ini block of the ConfigMap ("" when unset).
+ini_value() {
+  local block="$1" key="$2"
+  awk -v blk="  ${block}: |" -v key="${key}" '
+    $0 == blk { inblk = 1; next }
+    inblk && /^  [^ ]/ { inblk = 0 }
+    inblk && /^---/ { inblk = 0 }
+    inblk {
+      line = $0; sub(/^ +/, "", line)
+      if (line ~ "^" key "[ ]*=") { sub("^" key "[ ]*=[ ]*", "", line); print line; exit }
+    }' "${MANIFEST}"
+}
+
+echo "pooler config"
+for block in pgbouncer.ini pgbouncer-session.ini; do
+  check "${block}: client_tls_sslmode refuses plaintext" "$(ini_value "${block}" client_tls_sslmode)" "require"
+  check "${block}: client cert"                          "$(ini_value "${block}" client_tls_cert_file)" "/etc/pgbouncer/tls/tls.crt"
+  check "${block}: client key"                           "$(ini_value "${block}" client_tls_key_file)" "/etc/pgbouncer/tls/tls.key"
+  check "${block}: client hop is TLS 1.3 only"           "$(ini_value "${block}" client_tls_protocols)" "tlsv1.3"
+  check "${block}: RDS hop verifies the server"          "$(ini_value "${block}" server_tls_sslmode)" "verify-full"
+  check "${block}: RDS CA bundle"                        "$(ini_value "${block}" server_tls_ca_file)" "/etc/pgbouncer/rds-ca/rds-ca-bundle.pem"
+done
+
+echo "manifest wiring"
+manifest_json="$(python3 -c 'import json,sys,yaml; print(json.dumps([d for d in yaml.safe_load_all(open(sys.argv[1])) if d]))' "${MANIFEST}")"
+q() { python3 -c "import json,sys; docs=json.loads(sys.argv[1]); $1" "${manifest_json}"; }
+check "server cert is ECDSA P-384" \
+  "$(q 'c=[d for d in docs if d["kind"]=="Certificate" and d["metadata"]["name"]=="pgbouncer-tls"][0]; print(c["spec"]["privateKey"]["algorithm"], c["spec"]["privateKey"]["size"])')" "ECDSA 384"
+check "server cert names the pooler Service" \
+  "$(q 'c=[d for d in docs if d["kind"]=="Certificate" and d["metadata"]["name"]=="pgbouncer-tls"][0]; print("pgbouncer.otterworks-platform.svc.cluster.local" in c["spec"]["dnsNames"])')" "True"
+check "issuers are namespaced, not cluster-wide" \
+  "$(q 'print(sorted({d["kind"] for d in docs if d["apiVersion"].startswith("cert-manager.io")}))')" "['Certificate', 'Issuer']"
+check "both pooler containers mount the cert and the RDS CA" \
+  "$(q 'dep=[d for d in docs if d["kind"]=="Deployment"][0]; print(all({"tls","rds-ca"} <= {m["name"] for m in c["volumeMounts"]} for c in dep["spec"]["template"]["spec"]["containers"]))')" "True"
+
+echo "client connection strings"
+kubectl() { return 0; }   # pretend the pooler Service exists
+warn() { :; }
+for script in scripts/lib/tenant-common.sh scripts/deploy-dev.sh; do
+  # Run the script's own resolve_db_endpoint, not a copy of it.
+  eval "$(sed -n '/^resolve_db_endpoint() {/,/^}/p' "${REPO_ROOT}/${script}")"
+  RDS_HOST=rds.example; RDS_PORT=5432; DB_CLIENT_SSLMODE=""; unset DB_VIA_PGBOUNCER
+  resolve_db_endpoint
+  check "${script}: services are wired to the pooler" "${DB_ENDPOINT_HOST}" "pgbouncer.otterworks-platform.svc.cluster.local"
+  check "${script}: client sslmode" "${DB_CLIENT_SSLMODE}" "require"
+  DB_VIA_PGBOUNCER=false; DB_CLIENT_SSLMODE=""
+  resolve_db_endpoint
+  check "${script}: client sslmode when wired straight to RDS" "${DB_CLIENT_SSLMODE}" "require"
+
+  # Every URL aimed at the endpoint must carry the sslmode; host/port-style
+  # config must be paired with an SSLMODE key for the same service.
+  bad="$(grep -nE '(jdbc:postgresql|postgresql\+asyncpg)://[^"]*\$\{DB_ENDPOINT_HOST\}' "${REPO_ROOT}/${script}" \
+           | grep -vE '\?(sslmode|ssl)=\$\{DB_CLIENT_SSLMODE\}"' || true)"
+  check "${script}: every pooler URL asks for TLS" "${bad}" ""
+  # admin-service (Rails) takes host/port, so libpq gets the mode from PGSSLMODE.
+  check "${script}: admin-service sslmode" \
+    "$(grep -c 'config.PGSSLMODE=${DB_CLIENT_SSLMODE}' "${REPO_ROOT}/${script}")" "1"
+  check "${script}: report-service gets a pooler URL" \
+    "$(sed -n '/^    report-service)/,/;;/p' "${REPO_ROOT}/${script}" | grep -c 'config.SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}')" "1"
+done
+
+echo
+echo "${PASS} passed, ${FAIL} failed"
+[ "${FAIL}" -eq 0 ]

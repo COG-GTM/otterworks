@@ -9,8 +9,69 @@
 # tenant, through the pooler, holds one.
 #
 # __RDS_HOST__ / __RDS_PORT__ / __DB_USER__ are substituted at apply time by
-# scripts/install-pgbouncer.sh, which also writes the userlist Secret. See
-# docs/scaling.md §3.
+# scripts/install-pgbouncer.sh, which also writes the userlist Secret and the
+# RDS CA bundle ConfigMap. See docs/scaling.md §3.
+#
+# Both hops are TLS. Tenant services -> pooler: the pooler presents a P-384
+# certificate issued in-cluster by cert-manager (below) and refuses plaintext
+# clients, TLS 1.3 only. Pooler -> RDS: verify-full against the RDS CA bundle,
+# so a spoofed endpoint on the VPC path is rejected rather than trusted. The
+# image's OpenSSL (3.5.x) offers the hybrid X25519MLKEM768 group by default.
+---
+# A private CA scoped to otterworks-platform. Namespaced Issuers rather than a
+# ClusterIssuer, so nothing cluster-wide changes and no other namespace can
+# mint certificates from this CA.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: pgbouncer-selfsigned
+  namespace: otterworks-platform
+  labels: { app: pgbouncer }
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: pgbouncer-ca
+  namespace: otterworks-platform
+  labels: { app: pgbouncer }
+spec:
+  isCA: true
+  commonName: otterworks-pgbouncer-ca
+  secretName: pgbouncer-ca
+  duration: 87600h
+  privateKey: { algorithm: ECDSA, size: 384, rotationPolicy: Always }
+  issuerRef: { name: pgbouncer-selfsigned, kind: Issuer, group: cert-manager.io }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: pgbouncer-ca
+  namespace: otterworks-platform
+  labels: { app: pgbouncer }
+spec:
+  ca: { secretName: pgbouncer-ca }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: pgbouncer-tls
+  namespace: otterworks-platform
+  labels: { app: pgbouncer }
+spec:
+  secretName: pgbouncer-tls
+  commonName: pgbouncer.otterworks-platform.svc.cluster.local
+  dnsNames:
+    - pgbouncer
+    - pgbouncer.otterworks-platform
+    - pgbouncer.otterworks-platform.svc
+    - pgbouncer.otterworks-platform.svc.cluster.local
+  duration: 8760h
+  renewBefore: 720h
+  usages: [server auth, digital signature]
+  privateKey: { algorithm: ECDSA, size: 384, rotationPolicy: Always }
+  issuerRef: { name: pgbouncer-ca, kind: Issuer, group: cert-manager.io }
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -84,12 +145,20 @@ data:
     # different server connection.
     track_extra_parameters = IntervalStyle,search_path
 
-    # require, not prefer: prefer silently falls back to plaintext, and every
-    # tenant's SQL crosses this hop authenticated as the RDS master user. RDS
-    # always offers TLS, so there is nothing to fall back for. Not verify-full,
-    # which additionally needs the RDS CA bundle mounted here -- worth doing,
-    # but it is a separate change with its own rotation story.
-    server_tls_sslmode = require
+    # Tenant services -> pooler. require refuses plaintext clients outright:
+    # every tenant's SQL, results and SCRAM exchange cross the pod network on
+    # this hop. TLS 1.3 only, so the hybrid ML-KEM group the image's OpenSSL
+    # offers is always in play.
+    client_tls_sslmode = require
+    client_tls_cert_file = /etc/pgbouncer/tls/tls.crt
+    client_tls_key_file = /etc/pgbouncer/tls/tls.key
+    client_tls_protocols = tlsv1.3
+
+    # Pooler -> RDS, authenticated as the RDS master user. verify-full checks
+    # the chain against the mounted RDS CA bundle and the hostname against
+    # __RDS_HOST__, so a spoofed endpoint is refused rather than trusted.
+    server_tls_sslmode = verify-full
+    server_tls_ca_file = /etc/pgbouncer/rds-ca/rds-ca-bundle.pem
     admin_users = __DB_USER__
     stats_users = __DB_USER__
 
@@ -138,7 +207,12 @@ data:
     server_lifetime = 900
     ignore_startup_parameters = extra_float_digits,options
     track_extra_parameters = IntervalStyle,search_path
-    server_tls_sslmode = require
+    client_tls_sslmode = require
+    client_tls_cert_file = /etc/pgbouncer/tls/tls.crt
+    client_tls_key_file = /etc/pgbouncer/tls/tls.key
+    client_tls_protocols = tlsv1.3
+    server_tls_sslmode = verify-full
+    server_tls_ca_file = /etc/pgbouncer/rds-ca/rds-ca-bundle.pem
     admin_users = __DB_USER__
     stats_users = __DB_USER__
     log_connections = 0
@@ -191,6 +265,8 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /etc/pgbouncer/pgbouncer.ini, subPath: pgbouncer.ini, readOnly: true }
             - { name: userlist, mountPath: /etc/pgbouncer/userlist.txt, subPath: userlist.txt, readOnly: true }
+            - { name: tls, mountPath: /etc/pgbouncer/tls, readOnly: true }
+            - { name: rds-ca, mountPath: /etc/pgbouncer/rds-ca, readOnly: true }
           readinessProbe:
             tcpSocket: { port: 6432 }
             initialDelaySeconds: 2
@@ -215,6 +291,8 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /etc/pgbouncer/pgbouncer-session.ini, subPath: pgbouncer-session.ini, readOnly: true }
             - { name: userlist, mountPath: /etc/pgbouncer/userlist.txt, subPath: userlist.txt, readOnly: true }
+            - { name: tls, mountPath: /etc/pgbouncer/tls, readOnly: true }
+            - { name: rds-ca, mountPath: /etc/pgbouncer/rds-ca, readOnly: true }
           readinessProbe:
             tcpSocket: { port: 6433 }
             initialDelaySeconds: 2
@@ -231,6 +309,19 @@ spec:
           configMap: { name: pgbouncer-config }
         - name: userlist
           secret: { secretName: pgbouncer-auth, defaultMode: 0440 }
+        # PgBouncer reads these only at startup, so a cert-manager renewal is
+        # picked up on the next restart (re-running install-pgbouncer.sh
+        # restarts the pods). Clients use sslmode=require, which does not check
+        # expiry, so a pod outliving a renewal keeps serving.
+        - name: tls
+          secret:
+            secretName: pgbouncer-tls
+            defaultMode: 0440
+            items:
+              - { key: tls.crt, path: tls.crt }
+              - { key: tls.key, path: tls.key }
+        - name: rds-ca
+          configMap: { name: pgbouncer-rds-ca }
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
