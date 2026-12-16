@@ -189,7 +189,12 @@ def client():
 
 @pytest.fixture
 def backend(client):
-    return PineconeBackend(PineconeConfig(api_key="k", index_name="ow-search", namespace=NAMESPACE), client=client)
+    backend = PineconeBackend(
+        PineconeConfig(api_key="k", index_name="ow-search", namespace=NAMESPACE), client=client
+    )
+    # The searchable wait issues its own queries; TestWriteWait turns it on.
+    backend.write_wait_seconds = 0
+    return backend
 
 
 @pytest.fixture
