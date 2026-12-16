@@ -5,6 +5,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.otterworks.legacyportal.announcements.AnnouncementRepository;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -18,6 +21,15 @@ import org.springframework.test.web.servlet.MockMvc;
 class LegacyPortalApplicationTest {
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private AnnouncementRepository announcements;
+    private Long createdAnnouncementId;
+
+    @AfterEach
+    void removeCreatedAnnouncement() {
+        if (createdAnnouncementId != null) {
+            announcements.deleteById(createdAnnouncementId);
+        }
+    }
 
     @Test
     void healthEndpointReportsUp() throws Exception {
@@ -34,13 +46,18 @@ class LegacyPortalApplicationTest {
 
     @Test
     void announcementsModuleRoundTrips() throws Exception {
-        mockMvc.perform(
-                        post("/api/announcements")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(
-                                        "{\"title\":\"Release\",\"body\":\"v1 is out\",\"published\":true}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").isNumber());
+        String created =
+                mockMvc.perform(
+                                post("/api/announcements")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                "{\"title\":\"Release\",\"body\":\"v1 is out\",\"published\":true}"))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.id").isNumber())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        createdAnnouncementId = JsonPath.parse(created).read("$.id", Long.class);
 
         mockMvc.perform(get("/api/announcements"))
                 .andExpect(status().isOk())

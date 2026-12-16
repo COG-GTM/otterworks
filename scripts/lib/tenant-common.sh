@@ -164,6 +164,11 @@ resolve_db_endpoint() {
   # so this is still one bounded set of connections to RDS.
   DB_SESSION_PORT="${RDS_PORT}"
 
+  # Every JDBC URL carries DB_JDBC_SSL. RDS always offers TLS, so direct
+  # connections require it (DB_SSLMODE=verify-full plus DB_SSLROOTCERT, a path
+  # to the RDS CA bundle inside the image, verifies the server too).
+  DB_JDBC_SSL="sslmode=${DB_SSLMODE:-require}${DB_SSLROOTCERT:+&sslrootcert=${DB_SSLROOTCERT}}"
+
   [ "${DB_VIA_PGBOUNCER:-true}" = "true" ] || return 0
   kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get svc pgbouncer >/dev/null 2>&1 || {
     warn "pgbouncer not found; wiring services straight to RDS (install with demo-platform/scripts/install-pgbouncer.sh)"
@@ -173,6 +178,23 @@ resolve_db_endpoint() {
   DB_ENDPOINT_HOST="pgbouncer.${PGBOUNCER_NAMESPACE:-otterworks-platform}.svc.cluster.local"
   DB_ENDPOINT_PORT=6432
   DB_SESSION_PORT=6433
+
+  # Through the pooler only once both its listeners (transaction 6432 and
+  # session 6433) terminate client TLS; until then require would fail those
+  # connections, so stay on prefer and say so.
+  local ini pgb_tls=true
+  for ini in pgbouncer pgbouncer-session; do
+    grep -Eq '^[[:space:]]*client_tls_sslmode[[:space:]]*=[[:space:]]*(allow|prefer|require|verify-ca|verify-full)' \
+      <<<"$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get configmap pgbouncer-config \
+        -o jsonpath="{.data.${ini}\\.ini}" 2>/dev/null)" || pgb_tls=false
+  done
+  # An explicit DB_SSLMODE is never downgraded: connections fail closed instead.
+  if ! $pgb_tls && [ -n "${DB_SSLMODE:-}" ]; then
+    warn "pgbouncer does not terminate client TLS on both listeners; keeping DB_SSLMODE=${DB_SSLMODE}, so connections through it fail until it does"
+  elif ! $pgb_tls; then
+    warn "pgbouncer does not terminate client TLS on both listeners; JDBC clients fall back to sslmode=prefer"
+    DB_JDBC_SSL="sslmode=prefer"
+  fi
 }
 
 irsa_arn() { echo "${IRSA_JSON:-{}}" | jq -r --arg s "$1" '.[$s] // empty' 2>/dev/null; }
@@ -307,12 +329,12 @@ build_helm_args() {
     api-gateway) : ;;
     auth-service)
       EXTRA_ARGS+=(--set-string "config.SPRING_PROFILES_ACTIVE=prod")
-      EXTRA_ARGS+=(--set-string "config.SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_ENDPOINT_PORT}/${T_DB_NAME}")
+      EXTRA_ARGS+=(--set-string "config.SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_ENDPOINT_PORT}/${T_DB_NAME}?${DB_JDBC_SSL}")
       EXTRA_ARGS+=(--set-string "config.SPRING_DATASOURCE_USERNAME=${DB_USER}")
       # Flyway runs on boot and holds a session-level advisory lock for the
       # length of the migration, so it gets its own datasource on the pooler's
       # session port; the application's own queries stay on the transaction one.
-      EXTRA_ARGS+=(--set-string "config.SPRING_FLYWAY_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_SESSION_PORT}/${T_DB_NAME}")
+      EXTRA_ARGS+=(--set-string "config.SPRING_FLYWAY_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_SESSION_PORT}/${T_DB_NAME}?${DB_JDBC_SSL}")
       EXTRA_ARGS+=(--set-string "config.SPRING_FLYWAY_USER=${DB_USER}")
       add_secret SPRING_FLYWAY_PASSWORD "${DB_PASSWORD}"
       add_secret SPRING_DATASOURCE_PASSWORD "${DB_PASSWORD}" ;;
@@ -359,7 +381,7 @@ build_helm_args() {
       # unhealthy. Session port for the whole service, as with Rails. Slick here
       # opens connections per query rather than holding a pool, so this costs
       # the session pooler far less than the connection count suggests.
-      EXTRA_ARGS+=(--set-string "config.DATABASE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_SESSION_PORT}/${T_DB_NAME}")
+      EXTRA_ARGS+=(--set-string "config.DATABASE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_SESSION_PORT}/${T_DB_NAME}?${DB_JDBC_SSL}")
       EXTRA_ARGS+=(--set-string "config.DATABASE_USER=${DB_USER}")
       add_secret DATABASE_PASSWORD "${DB_PASSWORD}" ;;
     admin-service)
@@ -381,6 +403,8 @@ build_helm_args() {
     report-service)
       EXTRA_ARGS+=(--set-string "config.DB_HOST=${DB_ENDPOINT_HOST}" --set-string "config.DB_PORT=${DB_ENDPOINT_PORT}")
       EXTRA_ARGS+=(--set-string "config.DB_NAME=${T_DB_NAME}" --set-string "config.DB_USER=${DB_USER}")
+      # Spring's SPRING_DATASOURCE_URL beats the DB_* URL in application.properties.
+      EXTRA_ARGS+=(--set-string "config.SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}:${DB_ENDPOINT_PORT}/${T_DB_NAME}?${DB_JDBC_SSL}")
       add_secret DB_PASSWORD "${DB_PASSWORD}" ;;
   esac
 }

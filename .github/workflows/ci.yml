@@ -64,6 +64,12 @@ jobs:
             demo-platform:
               - 'demo-platform/**'
               - 'scripts/**'
+              # scripts/tests/test-db-tls.sh checks these runtimes' TLS settings.
+              - 'services/auth-service/Dockerfile'
+              - 'services/notification-service/Dockerfile'
+              - 'services/analytics-service/Dockerfile'
+              - 'services/legacy-portal/Dockerfile'
+              - 'services/report-service/Dockerfile'
             infrastructure:
               - 'infrastructure/**'
             report-service:
@@ -218,8 +224,9 @@ jobs:
           java-version: '17'
       - name: Install sbt
         run: |
-          echo "deb https://repo.scala-sbt.org/scalasbt/debian all main" | sudo tee /etc/apt/sources.list.d/sbt.list
-          curl -sL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x2EE0EA64E40A89B84B2DF73499E82A75642AC823" | sudo apt-key add -
+          # apt-key is gone from current runner images; use a signed-by keyring.
+          curl -sL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x2EE0EA64E40A89B84B2DF73499E82A75642AC823" | sudo gpg --dearmor -o /usr/share/keyrings/sbt.gpg
+          echo "deb [signed-by=/usr/share/keyrings/sbt.gpg] https://repo.scala-sbt.org/scalasbt/debian all main" | sudo tee /etc/apt/sources.list.d/sbt.list
           sudo apt-get update
           sudo apt-get install -y sbt
       - run: sbt compile
@@ -398,6 +405,8 @@ jobs:
       - run: ./demo-platform/reaper/test-idle-suspend.sh
       - run: ./demo-platform/reaper/test-infra-sweep.sh
       - run: ./demo-platform/reaper/test-orphan-sweep.sh
+      - run: shellcheck -x scripts/tests/test-db-tls.sh
+      - run: ./scripts/tests/test-db-tls.sh
 
   # Terraform validation for the demo control plane's own stack
   demo-platform-terraform:
