@@ -26,8 +26,9 @@ NS=otterworks-platform
 AWS_REGION="${AWS_REGION:-us-east-1}"
 RDS_SECRET_ID="${RDS_SECRET_ID:-otterworks/dev/rds/master}"
 RDS_CA_BUNDLE_URL="${RDS_CA_BUNDLE_URL:-https://truststore.pki.rds.amazonaws.com/${AWS_REGION}/${AWS_REGION}-bundle.pem}"
-# For messages: an override may be a presigned URL, whose query string is a credential.
-RDS_CA_BUNDLE_SRC="${RDS_CA_BUNDLE_URL%%\?*}"
+# For messages: an override may carry a credential in its userinfo or (presigned)
+# query string.
+RDS_CA_BUNDLE_SRC="$(sed -E 's#[?#].*##; s#^([a-z]+://)[^/@]*@#\1#' <<<"${RDS_CA_BUNDLE_URL}")"
 # Run inside the check pod: line 1 of stdin is the password, the rest the bundle.
 RDS_TLS_CHECK='IFS= read -r PGPASSWORD && export PGPASSWORD && cat >/tmp/rds-ca.pem && exec psql -X -tA "sslmode=verify-full sslrootcert=/tmp/rds-ca.pem" -c "select 1"'
 
