@@ -253,10 +253,11 @@ class DynamoFileSource:
 
 def _write_private(path: Path, text: str) -> None:
     """Write a file only its owner can read (ids and owner ids are in it)."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as handle:
+        os.fchmod(fd, 0o600)
+        handle.truncate()
         handle.write(text)
-    os.chmod(path, 0o600)
 
 
 def _empty_kind() -> dict[str, Any]:

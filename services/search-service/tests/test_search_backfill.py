@@ -535,6 +535,24 @@ def test_checkpoint_rejects_other_sources_and_is_private(tmp_path):
     backfill.Checkpoint.load(path, "fake", restart=True, source="postgres:b")
 
 
+def test_private_write_refuses_symlinks_and_tightens_existing_files(tmp_path):
+    existing = tmp_path / "report.json"
+    existing.write_text("old contents, longer than the new ones")
+    existing.chmod(0o644)
+
+    backfill._write_private(existing, "new")
+
+    assert existing.read_text() == "new"
+    assert existing.stat().st_mode & 0o777 == 0o600
+
+    target = tmp_path / "elsewhere"
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    with pytest.raises(OSError):
+        backfill._write_private(link, "secret")
+    assert not target.exists()
+
+
 def test_source_label_omits_the_password():
     parsed = {"host": "db", "dbname": "ow", "user": "ow", "password": "hunter2", "sslmode": "x"}
 
