@@ -50,12 +50,11 @@ log()  { echo "[tenant] $*"; }
 fail() { echo "[tenant] ERROR: $*" >&2; exit 1; }
 
 # The login POST carries the passcode in its body, so it is out on the wire
-# before the dashboard's HTTP->HTTPS redirect can answer. Refuse cleartext unless
-# a pre-TLS / nip.io install opts in explicitly.
-case "${OPS_HOST}" in
+# before the dashboard's HTTP->HTTPS redirect can answer. There is no HTTP mode
+# to fall back to: the session cookie is Secure, so curl would not send it back.
+case "$(printf '%s' "${OPS_HOST}" | tr '[:upper:]' '[:lower:]')" in
   https://*) ;;
-  *) [ "${OPS_ALLOW_HTTP:-}" = true ] ||
-       fail "OPS_HOST must be https:// (got ${OPS_HOST}); set OPS_ALLOW_HTTP=true only for a pre-TLS install" ;;
+  *) fail "OPS_HOST must be https:// (got ${OPS_HOST})" ;;
 esac
 
 for bin in curl jq; do
