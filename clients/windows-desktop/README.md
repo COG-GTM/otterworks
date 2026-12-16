@@ -28,7 +28,7 @@ encrypted with the Windows Data Protection API (**DPAPI**, per-user scope) — s
 ```
 clients/windows-desktop/
 ├── OtterWorks.Desktop.sln
-├── global.json                       # pins the .NET 10 SDK
+├── global.json                       # pins the .NET 10 SDK and the test runner
 ├── README.md
 ├── docs/screenshots/                 # verification screenshots (embedded below)
 └── OtterWorks.Desktop/
@@ -40,6 +40,7 @@ clients/windows-desktop/
     ├── Services/                      # AppSettings, SessionState (DPAPI), API client
     ├── ViewModels/                    # Login / Register / Documents / Main (shell)
     └── Views/                         # WPF views for each view model
+└── OtterWorks.Desktop.Tests/          # xUnit v3 tests (see Tests)
 ```
 
 ## Prerequisites
@@ -95,6 +96,27 @@ dotnet build OtterWorks.Desktop.sln -c Release
 ```
 
 Or open `OtterWorks.Desktop.sln` in Visual Studio and build.
+
+## Tests
+
+`OtterWorks.Desktop.Tests` (xUnit v3 on Microsoft.Testing.Platform) has two targets:
+
+- `net10.0` — the UI-free models and services (API client, JSON contract, settings, in-memory
+  session) against a loopback stub server. Runs on any OS.
+- `net10.0-windows` — the view models' login/register/documents/logout flow and DPAPI session
+  persistence. Added automatically on Windows; elsewhere `-p:IncludeWindowsTests=true` builds it
+  but it cannot run.
+
+```bash
+# From clients/windows-desktop
+dotnet test --project OtterWorks.Desktop.Tests
+
+# Also exercise a running gateway (register, create, list, log out, log back in):
+OTTERWORKS_API_BASE_URL=http://localhost:8080/api/v1 dotnet test --project OtterWorks.Desktop.Tests
+```
+
+Without `OTTERWORKS_API_BASE_URL` the live-gateway tests are skipped. CI runs both targets in
+`.github/workflows/desktop-client.yml`.
 
 ## Run
 

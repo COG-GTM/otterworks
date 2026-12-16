@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    net10.0: the UI-free models and services, compiled in from the app, so the suite runs on any OS.
+    net10.0-windows: references the WPF app itself to test view models and DPAPI session storage.
+    It is added on Windows hosts, or anywhere with -p:IncludeWindowsTests=true (build only off Windows).
+  -->
+  <PropertyGroup>
+    <IncludeWindowsTests Condition="'$(IncludeWindowsTests)' == ''">$([MSBuild]::IsOSPlatform('Windows'))</IncludeWindowsTests>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(IncludeWindowsTests)' == 'true'">net10.0;net10.0-windows</TargetFrameworks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <!-- SessionState uses DPAPI; the portable tests only exercise its in-memory path. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <UseWPF>true</UseWPF>
+    <DefineConstants>$(DefineConstants);WINDOWS_TESTS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Compile Include="..\OtterWorks.Desktop\Models\*.cs" Link="App\Models\%(Filename)%(Extension)" />
+    <Compile Include="..\OtterWorks.Desktop\Services\*.cs" Link="App\Services\%(Filename)%(Extension)" />
+    <Content Include="..\OtterWorks.Desktop\appsettings.json" Link="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="Windows\**" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <ProjectReference Include="..\OtterWorks.Desktop\OtterWorks.Desktop.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit.v3" Version="4.0.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>

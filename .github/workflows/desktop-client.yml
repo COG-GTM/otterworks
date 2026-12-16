@@ -1,0 +1,43 @@
+name: Desktop client (.NET 10)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'clients/windows-desktop/**'
+      - '.github/workflows/desktop-client.yml'
+  pull_request:
+    paths:
+      - 'clients/windows-desktop/**'
+      - '.github/workflows/desktop-client.yml'
+
+defaults:
+  run:
+    working-directory: clients/windows-desktop
+
+jobs:
+  portable-tests:
+    name: Models and services (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: clients/windows-desktop/global.json
+      - name: Build app and tests
+        run: dotnet build OtterWorks.Desktop.sln -c Release -p:IncludeWindowsTests=true
+      - name: Test
+        run: dotnet test --project OtterWorks.Desktop.Tests -c Release --no-build -f net10.0
+
+  windows-tests:
+    name: View models and DPAPI session (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: clients/windows-desktop/global.json
+      - name: Build app and tests
+        run: dotnet build OtterWorks.Desktop.sln -c Release
+      - name: Test
+        run: dotnet test --project OtterWorks.Desktop.Tests -c Release --no-build
