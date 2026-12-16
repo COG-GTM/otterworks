@@ -538,15 +538,26 @@ class TestStaleQueueEvents:
 
     def test_update_for_deleted_document_is_undone(self):
         indexer, backend = self._indexer()
-        with patch("app.services.indexer.requests.get", return_value=_response(404)) as get:
+        empty = _response(200, {"items": []})
+        with patch("app.services.indexer.requests.get", return_value=empty) as get:
             result = indexer.process_event(self.EVENT)
         assert result["status"] == "skipped"
         backend.delete.assert_called_once_with("document", "doc-9")
-        assert get.call_args.kwargs["headers"] == {"X-User-ID": "user-1"}
+        assert get.call_count == 2
+        assert get.call_args_list[0].kwargs["params"]["title"] == "Gone"
+        assert "title" not in get.call_args_list[1].kwargs["params"]
+        assert get.call_args.kwargs["params"]["owner_id"] == "user-1"
+
+    def test_source_error_keeps_the_write(self):
+        indexer, backend = self._indexer()
+        with patch("app.services.indexer.requests.get", return_value=_response(500)):
+            assert indexer.process_event(self.EVENT)["status"] == "indexed"
+        backend.delete.assert_not_called()
 
     def test_live_document_stays_indexed(self):
         indexer, backend = self._indexer()
-        with patch("app.services.indexer.requests.get", return_value=_response(200, {})):
+        listed = _response(200, {"items": [{"id": "doc-9"}]})
+        with patch("app.services.indexer.requests.get", return_value=listed):
             result = indexer.process_event(self.EVENT)
         assert result["status"] == "indexed"
         backend.delete.assert_not_called()

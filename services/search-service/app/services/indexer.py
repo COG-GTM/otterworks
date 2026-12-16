@@ -49,21 +49,60 @@ class Indexer:
         self.confirm_source = confirm_source
 
     @staticmethod
-    def _source_gone(doc_type: str, doc_id: str, owner_id: str) -> bool:
+    def _document_listed(owner_id: str, doc_id: str, title: str | None) -> bool | None:
+        """Whether document-service lists the document for its owner; None if unknown.
+
+        Reading one document needs the owner's token, so the internal list
+        endpoint (the one ``/reindex`` reads) is used instead.
+        """
+        page = 1
+        while True:
+            params: dict[str, Any] = {"owner_id": owner_id, "page": page, "size": SOURCE_PAGE_SIZE}
+            if title:
+                params["title"] = title
+            try:
+                resp = requests.get(
+                    f"{DOCUMENT_SERVICE_URL}/api/v1/documents/",
+                    params=params,
+                    timeout=FETCH_TIMEOUT,
+                )
+                body = resp.json() if resp.status_code == 200 else None
+            except (requests.RequestException, ValueError):
+                return None
+            if not isinstance(body, dict):
+                return None
+            items = next(
+                (body[key] for key in ("documents", "items", "data") if key in body), None
+            )
+            if not isinstance(items, list):
+                return None
+            if any(str(item.get("id")) == doc_id for item in items):
+                return True
+            if len(items) < SOURCE_PAGE_SIZE:
+                return False
+            page += 1
+
+    @classmethod
+    def _source_gone(cls, doc_type: str, data: dict[str, Any]) -> bool:
         """True only when the source service says the item is deleted or trashed."""
-        if doc_type == "file":
-            url, headers = f"{FILE_SERVICE_URL}/api/v1/files/{doc_id}", {}
-        else:
-            url = f"{DOCUMENT_SERVICE_URL}/api/v1/documents/{doc_id}"
-            headers = {"X-User-ID": owner_id}
+        doc_id = str(data["id"])
+        if doc_type == "document":
+            owner_id = str(data.get("owner_id") or "")
+            if not owner_id:
+                return False
+            # The title filter keeps the common case to one request; a miss is
+            # confirmed against the owner's full list, since the title may be stale.
+            if cls._document_listed(owner_id, doc_id, data.get("title")):
+                return False
+            return cls._document_listed(owner_id, doc_id, None) is False
         try:
-            resp = requests.get(url, headers=headers, timeout=FETCH_TIMEOUT)
+            resp = requests.get(f"{FILE_SERVICE_URL}/api/v1/files/{doc_id}", timeout=FETCH_TIMEOUT)
         except requests.RequestException:
             logger.warning("indexer_source_check_failed", doc_id=doc_id, doc_type=doc_type)
             return False
         if resp.status_code == 404:
             return True
-        if resp.status_code != 200 or doc_type != "file":
+        if resp.status_code != 200:
             return False
         try:
             item = resp.json()
@@ -73,9 +112,7 @@ class Indexer:
 
     def _index_event(self, doc_type: str, data: dict[str, Any]) -> dict[str, Any]:
         result = self.index_file(data) if doc_type == "file" else self.index_document(data)
-        if self.confirm_source and self._source_gone(
-            doc_type, str(data["id"]), str(data.get("owner_id", ""))
-        ):
+        if self.confirm_source and self._source_gone(doc_type, data):
             logger.info("indexer_stale_event_undone", doc_id=data["id"], doc_type=doc_type)
             self.search.delete(doc_type, str(data["id"]))
             return {"status": "skipped", "id": data["id"], "type": doc_type}
