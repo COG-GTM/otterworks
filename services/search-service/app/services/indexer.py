@@ -239,7 +239,8 @@ class Indexer:
         # only when the response carries none.
         if "folder_id" not in item and "folderId" not in item and "folder_id" in payload:
             file_data["folder_id"] = payload["folder_id"]
-        result = self.index_file(file_data)
+        # Same stale-event check as any other queued write: a trash may land mid-move.
+        result = self._index_event("file", file_data)
         logger.info("indexer_file_moved", file_id=file_id, folder_id=file_data["folder_id"])
         return result
 
