@@ -10,7 +10,9 @@
 #   docker build -f demo-platform/runner/Dockerfile \
 #     -t <registry>/otterworks/demo-runner:<tag> .
 # ------------------------------------------------------------------------------
-FROM alpine:3.20
+# alpine 3.23 ships OpenSSL 3.5, which adds ML-KEM and the hybrid X25519MLKEM768
+# TLS group used by aws-cli, psql, curl and git. Pinned by digest.
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 
 # Pinned tool versions (arch-aware). aws-cli v2 + jq + git + psql come from apk;
 # kubectl/helm/terraform are installed from upstream release binaries so the
@@ -34,7 +36,10 @@ RUN apk add --no-cache \
       coreutils \
       aws-cli \
       postgresql-client \
-  && aws --version
+  && aws --version \
+  && openssl version \
+  && openssl list -kem-algorithms | grep -q ML-KEM-768 \
+  && python3 -c 'import ssl, sys; v = ssl.OPENSSL_VERSION_INFO; print(ssl.OPENSSL_VERSION); sys.exit(v < (3, 5))'
 
 # kubectl
 RUN curl -fsSL -o /usr/local/bin/kubectl \
