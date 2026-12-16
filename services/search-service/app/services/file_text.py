@@ -30,7 +30,15 @@ def _pdf(data: bytes) -> str:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(data))
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
+    parts: list[str] = []
+    size = 0
+    for page in reader.pages:
+        text = page.extract_text() or ""
+        parts.append(text)
+        size += len(text) + 1
+        if size >= MAX_TEXT_CHARS:  # later pages would be cut off anyway
+            break
+    return "\n".join(parts)
 
 
 def _check_archive(data: bytes) -> None:
