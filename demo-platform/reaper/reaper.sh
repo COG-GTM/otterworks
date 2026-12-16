@@ -269,6 +269,7 @@ list_tenant_dbs() {
   [ -n "${DB_PASSWORD:-}" ] || return 0
   local ns="${SYSTEM_NAMESPACE}" job="tenant-db-list" secret="tenant-db-admin-list"
   kubectl get ns "${ns}" >/dev/null 2>&1 || kubectl create ns "${ns}" >/dev/null 2>&1 || true
+  prepare_rds_admin_conn "${ns}" || return 0
   apply_db_admin_secret "${ns}" "${secret}"
   kubectl -n "${ns}" delete job "${job}" --ignore-not-found >/dev/null 2>&1 || true
   # RDS_HOST/RDS_PORT/DB_USER are set by tenant-common.sh:load_infra_outputs.
@@ -293,11 +294,16 @@ spec:
           command: ["/bin/sh","-c"]
           args:
             - |
-              CONN="host=${RDS_HOST} port=${RDS_PORT} dbname=otterworks user=${DB_USER} sslmode=prefer connect_timeout=10"
+              CONN="${RDS_ADMIN_CONN}"
               psql "\$CONN" -tAc "SELECT datname FROM pg_database WHERE datname LIKE 'otterworks\\_%'"
+          volumeMounts:
+            - { name: rds-ca, mountPath: ${RDS_CA_DIR}, readOnly: true }
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 200m, memory: 128Mi }
+      volumes:
+        - name: rds-ca
+          configMap: { name: ${RDS_CA_CONFIGMAP} }
 YAML
   kubectl -n "${ns}" wait --for=condition=complete "job/${job}" --timeout=90s >/dev/null 2>&1 || true
   kubectl -n "${ns}" logs "job/${job}" 2>/dev/null | grep -E '^otterworks_' || true
