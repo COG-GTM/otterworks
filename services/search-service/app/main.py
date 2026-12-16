@@ -7,7 +7,8 @@ import sys
 import time
 
 import structlog
-from flask import Flask, g, request as flask_request
+from flask import Flask, g
+from flask import request as flask_request
 from flask_cors import CORS
 
 from app.api.health import REQUEST_COUNT, REQUEST_LATENCY, health_bp
@@ -15,7 +16,7 @@ from app.api.index import index_bp
 from app.api.search import search_bp
 from app.config import AppConfig
 from app.middleware.auth import require_auth
-from app.services.meilisearch_client import MeiliSearchService
+from app.services.backends import build_backend
 from app.services.sqs_consumer import SQSConsumer
 
 logger = structlog.get_logger()
@@ -61,16 +62,17 @@ def create_app(config: AppConfig | None = None) -> Flask:
     # Store config on the app
     app.config["APP_CONFIG"] = config
 
-    # Initialize MeiliSearch service
-    search_service = MeiliSearchService(config.meilisearch)
+    # Initialize the search backend selected by SEARCH_BACKEND
+    search_service = build_backend(config)
     app.config["SEARCH_SERVICE"] = search_service
+    logger.info("search_backend_selected", backend=search_service.name, shadow=config.search.shadow)
 
-    # Try to create indices on startup (non-fatal if MeiliSearch is not available)
+    # Try to create indices on startup (non-fatal if the backend is not available)
     try:
-        search_service.ensure_indices()
-        logger.info("meilisearch_indices_ensured")
+        search_service.ensure_ready()
+        logger.info("search_backend_ready", backend=search_service.name)
     except Exception:
-        logger.warning("meilisearch_indices_creation_deferred", reason="MeiliSearch not available")
+        logger.warning("search_backend_setup_deferred", backend=search_service.name)
 
     # Register blueprints
     app.register_blueprint(health_bp)
