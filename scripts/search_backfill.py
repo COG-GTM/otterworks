@@ -158,7 +158,9 @@ class DynamoFileSource:
 
     The table is keyed by ``id`` only, so a scan is the one way to see every
     owner. Metadata items are small; they are held in memory and sorted by id
-    to give the checkpoint a stable order.
+    to give the checkpoint a stable order. The scan is repeated once it is
+    older than ``max_age`` seconds, so a file trashed during a long run is not
+    re-indexed from a stale snapshot.
     """
 
     def __init__(
@@ -167,8 +169,13 @@ class DynamoFileSource:
         region: str = "us-east-1",
         endpoint_url: str = "",
         client: Any | None = None,
+        max_age: float = 30.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.table = table
+        self._max_age = max_age
+        self._clock = clock
+        self._loaded_at = 0.0
         self._region = region
         self._endpoint_url = endpoint_url
         self._client = client
@@ -202,7 +209,7 @@ class DynamoFileSource:
         return out
 
     def _load(self) -> list[dict[str, Any]]:
-        if self._items is None:
+        if self._items is None or self._clock() - self._loaded_at > self._max_age:
             items: list[dict[str, Any]] = []
             kwargs: dict[str, Any] = {"TableName": self.table, "ConsistentRead": True}
             while True:
@@ -215,6 +222,7 @@ class DynamoFileSource:
                     break
                 kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
             self._items = sorted(items, key=lambda item: item["id"])
+            self._loaded_at = self._clock()
         return self._items
 
     def ids_by_owner(self) -> dict[str, set[str]]:
