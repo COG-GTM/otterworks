@@ -281,7 +281,14 @@ def app(app_config: AppConfig, mock_meilisearch_client: MagicMock):
         mock_cls.return_value = mock_meilisearch_client
         flask_app = create_app(app_config)
         flask_app.config["TESTING"] = True
-        yield flask_app
+        try:
+            yield flask_app
+        finally:
+            # Let queued shadow comparisons finish so none runs into the next test.
+            hook = getattr(flask_app.config.get("SEARCH_SERVICE"), "shadow_hook", None)
+            if hook is not None and hasattr(hook, "wait"):
+                hook.wait()
+                hook.close()
 
 
 @pytest.fixture()
