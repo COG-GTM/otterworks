@@ -26,6 +26,8 @@ NS=otterworks-platform
 AWS_REGION="${AWS_REGION:-us-east-1}"
 RDS_SECRET_ID="${RDS_SECRET_ID:-otterworks/dev/rds/master}"
 RDS_CA_BUNDLE_URL="${RDS_CA_BUNDLE_URL:-https://truststore.pki.rds.amazonaws.com/${AWS_REGION}/${AWS_REGION}-bundle.pem}"
+# For messages: an override may be a presigned URL, whose query string is a credential.
+RDS_CA_BUNDLE_SRC="${RDS_CA_BUNDLE_URL%%\?*}"
 # Run inside the check pod: line 1 of stdin is the password, the rest the bundle.
 RDS_TLS_CHECK='IFS= read -r PGPASSWORD && export PGPASSWORD && cat >/tmp/rds-ca.pem && exec psql -X -tA "sslmode=verify-full sslrootcert=/tmp/rds-ca.pem" -c "select 1"'
 
@@ -89,11 +91,11 @@ EOF
 # server_tls_sslmode = verify-full checks RDS against this bundle. Fetched over
 # HTTPS from AWS's published trust store and sanity-checked, so a truncated or
 # HTML error body fails the install instead of every tenant's connections.
-log "fetching RDS CA bundle (${RDS_CA_BUNDLE_URL})..."
+log "fetching RDS CA bundle (${RDS_CA_BUNDLE_SRC})..."
 rds_ca="$(curl -fsSL --proto '=https' --tlsv1.2 "${RDS_CA_BUNDLE_URL}")" \
-  || fail "could not download the RDS CA bundle from ${RDS_CA_BUNDLE_URL}"
+  || fail "could not download the RDS CA bundle from ${RDS_CA_BUNDLE_SRC}"
 grep -q -- '-----BEGIN CERTIFICATE-----' <<<"${rds_ca}" \
-  || fail "${RDS_CA_BUNDLE_URL} did not return a PEM certificate bundle"
+  || fail "${RDS_CA_BUNDLE_SRC} did not return a PEM certificate bundle"
 printf '%s\n' "${rds_ca}" \
   | kubectl -n "${NS}" create configmap pgbouncer-rds-ca --from-file=rds-ca-bundle.pem=/dev/stdin \
       --dry-run=client -o yaml \
@@ -124,7 +126,7 @@ printf '%s\n%s\n' "${DB_PASSWORD}" "${rds_ca}" \
   | kubectl -n "${NS}" run "pgbouncer-rds-tls-check-$$" --rm -i --quiet --restart=Never --image=postgres:15-alpine \
       --env=PGHOST="${RDS_HOST}" --env=PGPORT="${RDS_PORT}" --env=PGUSER="${DB_USER}" --env=PGDATABASE=postgres \
       --command -- sh -c "${RDS_TLS_CHECK}" >/dev/null \
-  || fail "the RDS CA bundle from ${RDS_CA_BUNDLE_URL} does not verify ${RDS_HOST}:${RDS_PORT}; nothing rolled out"
+  || fail "the RDS CA bundle from ${RDS_CA_BUNDLE_SRC} does not verify ${RDS_HOST}:${RDS_PORT}; nothing rolled out"
 
 log "applying pooler (host=${RDS_HOST} port=${RDS_PORT} user=${DB_USER})..."
 printf '%s' "${rendered}" | sed -e "s#__CONFIG_CHECKSUM__#${checksum}#g" | kubectl apply -f -
