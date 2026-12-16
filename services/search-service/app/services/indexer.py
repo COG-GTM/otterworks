@@ -7,7 +7,7 @@ from typing import Any
 import requests
 import structlog
 
-from app.services.meilisearch_client import MeiliSearchService
+from app.services.backends.base import SearchBackend
 
 logger = structlog.get_logger()
 
@@ -17,9 +17,9 @@ FETCH_TIMEOUT = 30
 
 
 class Indexer:
-    """Handles document and file indexing into MeiliSearch."""
+    """Handles document and file indexing into the search backend."""
 
-    def __init__(self, search_service: MeiliSearchService) -> None:
+    def __init__(self, search_service: SearchBackend) -> None:
         self.search = search_service
 
     def index_document(self, payload: dict[str, Any]) -> dict[str, str]:
@@ -79,7 +79,7 @@ class Indexer:
         if doc_type not in ("document", "file"):
             raise ValueError(f"Invalid type '{doc_type}'. Must be 'document' or 'file'.")
 
-        deleted = self.search.delete_document(doc_type, doc_id)
+        deleted = self.search.delete(doc_type, doc_id)
         status = "deleted" if deleted else "not_found"
         logger.info("indexer_document_removed", doc_id=doc_id, doc_type=doc_type, status=status)
         return {"status": status, "id": doc_id, "type": doc_type}

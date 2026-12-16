@@ -47,7 +47,7 @@ def health() -> tuple:
 
 @health_bp.route("/health/ready")
 def readiness() -> tuple:
-    """Readiness check — returns 503 if MeiliSearch is unreachable."""
+    """Readiness check — returns 503 if the search backend is unreachable."""
     search_service = current_app.config.get("SEARCH_SERVICE")
 
     healthy = False
@@ -56,7 +56,9 @@ def readiness() -> tuple:
 
     if healthy:
         return jsonify({"ready": True}), 200
-    return jsonify({"ready": False, "reason": "meilisearch_unavailable"}), 503
+    name = getattr(search_service, "name", "meili")
+    reason = "meilisearch_unavailable" if name in ("meili", "dual") else f"{name}_unavailable"
+    return jsonify({"ready": False, "reason": reason}), 503
 
 
 @health_bp.route("/metrics")

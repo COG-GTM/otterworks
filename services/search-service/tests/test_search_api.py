@@ -98,6 +98,17 @@ class TestSuggestEndpoint:
         data = response.get_json()
         assert len(data["suggestions"]) >= 1
 
+    def test_suggest_scoped_to_caller(self, client, mock_meilisearch_client):
+        """Suggest only searches the caller's own items."""
+        mock_index = mock_meilisearch_client.index.return_value
+        mock_index.search.return_value = {"hits": []}
+
+        client.get("/api/v1/search/suggest?q=te", headers={"X-User-ID": "user-1"})
+
+        assert mock_index.search.call_count >= 1
+        for call in mock_index.search.call_args_list:
+            assert call.args[1]["filter"] == 'owner_id = "user-1"'
+
     def test_suggest_empty_query(self, client):
         """Suggest with empty query returns empty list."""
         response = client.get("/api/v1/search/suggest?q=")

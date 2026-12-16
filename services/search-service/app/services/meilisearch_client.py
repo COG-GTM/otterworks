@@ -11,6 +11,7 @@ import structlog
 
 from app.config import MeiliSearchConfig
 from app.models.search_result import AnalyticsData, SearchHit, SearchResponse
+from app.services.backends.base import SearchBackend
 
 logger = structlog.get_logger()
 
@@ -68,8 +69,10 @@ def get_search_analytics() -> AnalyticsData:
     )
 
 
-class MeiliSearchService:
-    """Client for MeiliSearch search and indexing operations."""
+class MeiliSearchService(SearchBackend):
+    """MeiliSearch implementation of the search backend contract."""
+
+    name = "meili"
 
     def __init__(self, config: MeiliSearchConfig) -> None:
         self.config = config
@@ -111,6 +114,47 @@ class MeiliSearchService:
         ])
 
         logger.info("meilisearch_indices_configured")
+
+    def ensure_ready(self) -> None:
+        self.ensure_indices()
+
+    def delete(self, doc_type: str, doc_id: str) -> bool:
+        return self.delete_document(doc_type, doc_id)
+
+    def stats(self) -> dict[str, Any]:
+        """Document counts per index."""
+        counts: dict[str, int] = {}
+        for key, index_name in (
+            ("documents", self.documents_index_name),
+            ("files", self.files_index_name),
+        ):
+            raw = self.client.index(index_name).get_stats()
+            number = getattr(raw, "number_of_documents", None)
+            if number is None and isinstance(raw, dict):
+                number = raw.get("numberOfDocuments", 0)
+            counts[key] = int(number or 0)
+        return {"backend": self.name, **counts}
+
+    def parent_ids(self, doc_type: str, owner_id: str | None = None) -> set[str]:
+        index_name = self.files_index_name if doc_type == "file" else self.documents_index_name
+        index = self.client.index(index_name)
+        params: dict[str, Any] = {"fields": ["id"], "limit": 1000}
+        if owner_id:
+            params["filter"] = f'owner_id = "{self._escape(owner_id)}"'
+        ids: set[str] = set()
+        offset = 0
+        while True:
+            page = index.get_documents({**params, "offset": offset})
+            rows = getattr(page, "results", None)
+            if rows is None and isinstance(page, dict):
+                rows = page.get("results", [])
+            for row in rows or []:
+                value = row.get("id") if isinstance(row, dict) else getattr(row, "id", None)
+                if value is not None:
+                    ids.add(str(value))
+            if len(rows or []) < params["limit"]:
+                return ids
+            offset += params["limit"]
 
     def ping(self) -> bool:
         """Check if MeiliSearch is reachable."""
@@ -247,17 +291,20 @@ class MeiliSearchService:
             query=search_term or "*",
         )
 
-    def suggest(self, prefix: str, size: int = 10) -> list[str]:
+    def suggest(self, prefix: str, size: int = 10, owner_id: str | None = None) -> list[str]:
         """Autocomplete suggestions using MeiliSearch prefix matching."""
         suggestions: list[str] = []
         seen: set[str] = set()
+        params: dict[str, Any] = {
+            "limit": size,
+            "attributesToRetrieve": ["title", "name"],
+        }
+        if owner_id:
+            params["filter"] = f'owner_id = "{self._escape(owner_id)}"'
 
         for index_name in [self.documents_index_name, self.files_index_name]:
             index = self.client.index(index_name)
-            result = index.search(prefix, {
-                "limit": size,
-                "attributesToRetrieve": ["title", "name"],
-            })
+            result = index.search(prefix, params)
             for hit in result["hits"]:
                 text = hit.get("title") or hit.get("name", "")
                 if text and text not in seen:

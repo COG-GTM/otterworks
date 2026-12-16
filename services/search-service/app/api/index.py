@@ -6,8 +6,8 @@ import structlog
 from flask import Blueprint, jsonify, request
 
 from app.api.health import INDEX_COUNT
+from app.services.backends import SearchBackend
 from app.services.indexer import Indexer
-from app.services.meilisearch_client import MeiliSearchService
 
 logger = structlog.get_logger()
 
@@ -18,7 +18,7 @@ def _get_indexer() -> Indexer:
     """Get an Indexer instance from the current app config."""
     from flask import current_app
 
-    search_service: MeiliSearchService = current_app.config["SEARCH_SERVICE"]
+    search_service: SearchBackend = current_app.config["SEARCH_SERVICE"]
     return Indexer(search_service)
 
 
