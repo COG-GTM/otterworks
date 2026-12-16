@@ -430,7 +430,16 @@ def _suggestions(api_client, headers: dict[str, str], prefix: str) -> list[str]:
     return response.json()["suggestions"]
 
 
-def test_document_create_update_delete_through_the_gateway(api_client, demo: Demo):
+@pytest.fixture()
+def remove_leftovers(api_client) -> Iterator[list[tuple[str, dict[str, str]]]]:
+    """Delete what a test created, as its owner, even when the test fails midway."""
+    leftovers: list[tuple[str, dict[str, str]]] = []
+    yield leftovers
+    for path, headers in reversed(leftovers):
+        api_client.client.delete(path, headers=headers)
+
+
+def test_document_create_update_delete_through_the_gateway(api_client, demo: Demo, remove_leftovers):
     owner = api_client.register_user("search-migration-doc")
     stranger = api_client.register_user("search-migration-stranger")
     first, second = _token("mig"), _token("mig")
@@ -438,6 +447,7 @@ def test_document_create_update_delete_through_the_gateway(api_client, demo: Dem
 
     document = api_client.create_document(owner, title=title, content=f"Body mentions {first} twice.")
     doc_id = str(document["id"])
+    remove_leftovers.append((f"/api/v1/documents/{doc_id}", owner.auth_headers))
 
     hit = api_client.poll_until(
         lambda: _find(api_client, owner.auth_headers, first, doc_id),
@@ -483,7 +493,7 @@ def test_document_create_update_delete_through_the_gateway(api_client, demo: Dem
     )
 
 
-def test_file_upload_and_trash_through_the_gateway(api_client, demo: Demo):
+def test_file_upload_and_trash_through_the_gateway(api_client, demo: Demo, remove_leftovers):
     owner = api_client.register_user("search-migration-file")
     stranger = api_client.register_user("search-migration-stranger")
     stem, phrase = _token("mig"), _token("body")
@@ -497,7 +507,7 @@ def test_file_upload_and_trash_through_the_gateway(api_client, demo: Demo):
     )
     assert upload.status_code == 201, upload.text
     file_id = str(upload.json()["file"]["id"])
-    api_client.created_files.append(file_id)
+    remove_leftovers.append((f"/api/v1/files/{file_id}", owner.auth_headers))
 
     hit = api_client.poll_until(
         lambda: _find(api_client, owner.auth_headers, stem, file_id),
