@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import random
+import re
 import signal
 import sys
 import threading
@@ -258,16 +259,23 @@ def _empty_kind() -> dict[str, Any]:
 class Checkpoint:
     """Progress per kind, rewritten atomically after every batch."""
 
-    def __init__(self, path: Path, target: str) -> None:
+    def __init__(self, path: Path, target: str, source: str = "") -> None:
         self.path = path
         self.target = target
+        self.source = source
         self.kinds: dict[str, dict[str, Any]] = {kind: _empty_kind() for kind in KINDS}
         self.started_at = datetime.now(UTC).isoformat()
 
     @classmethod
-    def load(cls, path: Path, target: str, restart: bool = False) -> Checkpoint:
-        checkpoint = cls(path, target)
-        if restart or not path.exists():
+    def load(
+        cls, path: Path, target: str, restart: bool = False, source: str = ""
+    ) -> Checkpoint:
+        checkpoint = cls(path, target, source)
+        if restart:
+            # Persist the reset now, so an interrupted restart cannot resume the old run.
+            checkpoint.save()
+            return checkpoint
+        if not path.exists():
             return checkpoint
         data = json.loads(path.read_text())
         if data.get("version") != CHECKPOINT_VERSION:
@@ -275,6 +283,11 @@ class Checkpoint:
         if data.get("target") != target:
             raise SystemExit(
                 f"{path} belongs to target {data.get('target')!r}, not {target!r}; "
+                "pass --checkpoint for a different file or --restart to overwrite it"
+            )
+        if data.get("source", "") != source:
+            raise SystemExit(
+                f"{path} was written for sources {data.get('source')!r}, not {source!r}; "
                 "pass --checkpoint for a different file or --restart to overwrite it"
             )
         checkpoint.started_at = data.get("started_at", checkpoint.started_at)
@@ -308,6 +321,7 @@ class Checkpoint:
                 {
                     "version": CHECKPOINT_VERSION,
                     "target": self.target,
+                    "source": self.source,
                     "started_at": self.started_at,
                     "updated_at": datetime.now(UTC).isoformat(),
                     "kinds": self.kinds,
@@ -572,6 +586,13 @@ def _postgres_dsn(explicit: str | None) -> str:
     return f"{dsn} password={password}" if password else dsn
 
 
+def _source_label(dsn: str, table: str, endpoint_url: str) -> str:
+    """Identify the sources in the checkpoint, without the database password."""
+    dsn = re.sub(r"password\s*=\s*('[^']*'|\S+)", "", dsn)
+    dsn = re.sub(r"(://[^:/@\s]+):[^@\s]*@", r"\1@", dsn)
+    return f"postgres:{' '.join(dsn.split())}|dynamodb:{table}@{endpoint_url or 'aws'}"
+
+
 def _build_backend(name: str) -> tuple[Any, str, Any]:
     """Return ``(backend, checkpoint target, AppConfig)`` for ``--backend``."""
     from app.config import AppConfig, SearchConfig
@@ -664,13 +685,17 @@ def main(
     )
     _quiet_logs()
 
+    source_label = ""
     if sources is None:
+        dsn = _postgres_dsn(args.postgres_dsn)
+        endpoint_url = os.getenv("AWS_ENDPOINT_URL", "")
+        source_label = _source_label(dsn, args.files_table, endpoint_url)
         sources = {
-            "document": PostgresDocumentSource(_postgres_dsn(args.postgres_dsn)),
+            "document": PostgresDocumentSource(dsn),
             "file": DynamoFileSource(
                 args.files_table,
                 region=os.getenv("AWS_REGION", "us-east-1"),
-                endpoint_url=os.getenv("AWS_ENDPOINT_URL", ""),
+                endpoint_url=endpoint_url,
             ),
         }
 
@@ -702,7 +727,8 @@ def main(
             return EXIT_OK if report["ok"] else EXIT_FAILED
 
         checkpoint = Checkpoint.load(
-            _checkpoint_path(args.checkpoint, target), target, restart=args.restart
+            _checkpoint_path(args.checkpoint, target), target,
+            restart=args.restart, source=source_label,
         )
         print(f"Backfilling {target}; checkpoint {checkpoint.path}")
         if checkpoint.resumed:
