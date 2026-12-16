@@ -39,6 +39,7 @@ UPSERT_BATCH = 90  # integrated embedding accepts at most 96 documents per reque
 DELETE_BATCH = 1000
 FETCH_BATCH = 1000
 MAX_QUERY_CHARS = 2000
+SECONDS_PER_DAY = 86400
 # A semantic search always returns its nearest chunks, however unrelated.
 # Chunks scoring below this cosine similarity are dropped so a query with no
 # real match returns nothing, as it does on MeiliSearch.
@@ -75,9 +76,10 @@ class PineconeBackend(SearchBackend):
         self.config = config
         self.index_name = config.index_name
         self.namespace = config.namespace
-        self.min_semantic_score = float(
-            os.getenv("PINECONE_MIN_SEMANTIC_SCORE", str(DEFAULT_MIN_SEMANTIC_SCORE))
-        )
+        try:
+            self.min_semantic_score = float(os.environ["PINECONE_MIN_SEMANTIC_SCORE"])
+        except (KeyError, ValueError):
+            self.min_semantic_score = DEFAULT_MIN_SEMANTIC_SCORE
         self._client = client
         self._index: Any | None = None
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="pinecone-search")
@@ -182,6 +184,8 @@ class PineconeBackend(SearchBackend):
             epoch = record_mapper.to_epoch(value)
             if epoch is None:
                 raise ValueError(f"Invalid search filter: {label} is not a date: {value!r}")
+            if operator == "$lte" and len(str(value).strip()) == len("YYYY-MM-DD"):
+                epoch += SECONDS_PER_DAY - 1  # a date-only upper bound includes that day
             clauses.append({"created_at_ts": {operator: epoch}})
         return _and(*clauses)
 

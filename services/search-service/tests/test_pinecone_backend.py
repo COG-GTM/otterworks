@@ -262,6 +262,11 @@ class TestSetup:
         client.names.clear()
         assert backend.ping() is False
 
+    @pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("", 0.2), ("abc", 0.2)])
+    def test_semantic_floor_env(self, monkeypatch, value, expected):
+        monkeypatch.setenv("PINECONE_MIN_SEMANTIC_SCORE", value)
+        assert PineconeBackend(PineconeConfig(api_key="k")).min_semantic_score == expected
+
     def test_missing_api_key(self):
         with pytest.raises(RuntimeError, match="PINECONE_API_KEY"):
             _ = PineconeBackend(PineconeConfig(api_key="")).client
@@ -377,7 +382,16 @@ class TestAdvancedSearch:
         assert response.query == "*"
         clauses = client.documents.searches[0]["filter"]["$and"]
         assert {"created_at_ts": {"$gte": record_mapper.to_epoch("2024-06-01")}} in clauses
-        assert {"created_at_ts": {"$lte": record_mapper.to_epoch("2025-12-31")}} in clauses
+        assert {"created_at_ts": {"$lte": record_mapper.to_epoch("2025-12-31") + 86399}} in clauses
+
+    def test_date_only_upper_bound_includes_that_day(self, seeded):
+        response = seeded.advanced_search(owner_id=ALICE, doc_type="document", date_to="2024-01-01")
+        assert [hit.id for hit in response.results] == ["d2"]
+        seeded.index_document(_doc("late", ALICE, "Late", "x", created_at="2024-01-01T18:00:00Z"))
+        response = seeded.advanced_search(owner_id=ALICE, doc_type="document", date_to="2024-01-01")
+        assert {hit.id for hit in response.results} == {"d2", "late"}
+        exact = seeded.advanced_search(owner_id=ALICE, date_to="2024-01-01T00:00:00Z")
+        assert [hit.id for hit in exact.results] == ["d2"]
 
     def test_browse_without_query_lists_parents_newest_first(self, backend):
         backend.index_document(_doc("old", ALICE, "Old", LONG, created_at="2020-01-01T00:00:00Z"))
