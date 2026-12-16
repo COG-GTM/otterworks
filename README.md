@@ -34,7 +34,7 @@ docker compose -f docker-compose.infra.yml -f docker-compose.yml up -d --build
 
 On first run, `scripts/init-db.sql` creates the required Postgres databases and `scripts/localstack-init.sh` provisions S3 buckets, SQS queues, SNS topics, and DynamoDB tables in LocalStack automatically.
 
-Search runs on Pinecone: export `PINECONE_API_KEY` before `make up`, or search requests fail. Items created before the switch are not in Pinecone until you run the backfill from the host with the local stores' settings: `POSTGRES_PASSWORD=otterworks_dev AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test python scripts/search_backfill.py --backend pinecone` (add `--verify` to check counts). To use MeiliSearch instead, run it yourself and set `MEILISEARCH_URL` and `SEARCH_BACKEND=meili`.
+Search runs on Pinecone: export `PINECONE_API_KEY` before `make up`, or search requests fail. Items created before the switch are not in Pinecone until you run the backfill from the host with the local stores' settings: `POSTGRES_PASSWORD=otterworks_dev AWS_ENDPOINT_URL=http://localhost:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test python scripts/search_backfill.py --backend pinecone` (add `--verify` to check counts). The script needs `pip install -r services/search-service/requirements.txt psycopg[binary]` on the host. To use MeiliSearch instead, run it yourself and set `MEILISEARCH_URL` and `SEARCH_BACKEND=meili`. Writes made while on Pinecone are not in MeiliSearch, so rerun the backfill with `--backend meili` after switching back.
 
 To stop everything:
 
