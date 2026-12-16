@@ -17,6 +17,8 @@ from app.api.search import search_bp
 from app.config import AppConfig
 from app.middleware.auth import require_auth
 from app.services.backends import build_backend
+from app.services.file_source import FileTextSource
+from app.services.indexer import Indexer
 from app.services.sqs_consumer import SQSConsumer
 
 logger = structlog.get_logger()
@@ -67,6 +69,12 @@ def create_app(config: AppConfig | None = None) -> Flask:
     app.config["SEARCH_SERVICE"] = search_service
     logger.info("search_backend_selected", backend=search_service.name, shadow=config.search.shadow)
 
+    # Every write path (API and SQS) shares this indexer
+    file_text_source = FileTextSource(config.files)
+    indexer = Indexer(search_service, file_text_source)
+    app.config["FILE_TEXT_SOURCE"] = file_text_source
+    app.config["INDEXER"] = indexer
+
     # Try to create indices on startup (non-fatal if the backend is not available)
     try:
         search_service.ensure_ready()
@@ -100,9 +108,6 @@ def create_app(config: AppConfig | None = None) -> Flask:
 
     # Start SQS consumer if enabled
     if config.sqs.enabled:
-        from app.services.indexer import Indexer
-
-        indexer = Indexer(search_service)
         sqs_consumer = SQSConsumer(
             indexer=indexer,
             queue_url=config.sqs.queue_url,
