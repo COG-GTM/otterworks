@@ -116,6 +116,10 @@ ca_line="$(grep -n 'create configmap pgbouncer-rds-ca' "${INSTALLER}" | cut -d: 
 check "a bundle failing the RDS check never reaches pgbouncer-rds-ca" "$([ -n "${ca_line}" ] && [ "${check_line}" -lt "${ca_line}" ] && echo yes)" "yes"
 auth_line="$(grep -n 'name: pgbouncer-auth' "${INSTALLER}" | cut -d: -f1)"
 check "a password failing the RDS check never reaches pgbouncer-auth" "$([ -n "${auth_line}" ] && [ "${check_line}" -lt "${auth_line}" ] && echo yes)" "yes"
+for url in 'HTTPS://u:p@m.example/b.pem?X-Amz-Signature=s' 'https://u@m.example/b.pem#f'; do
+  set -- "${url}"; eval "$(grep '^RDS_CA_BUNDLE_SRC=' "${INSTALLER}" | sed 's/RDS_CA_BUNDLE_URL/1/')"
+  check "logged bundle source drops credentials from ${url%%:*}" "${RDS_CA_BUNDLE_SRC}" "${url%%:*}://m.example/b.pem"
+done
 check "RDS check is verify-full" "$(grep -c '^RDS_TLS_CHECK=.*sslmode=verify-full' "${INSTALLER}")" "1"
 check "renewed pooler cert restarts the pods" "$(grep -c 'checksum=.*"${tls_crt}"' "${INSTALLER}")" "1"
 echo
