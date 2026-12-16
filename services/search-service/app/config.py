@@ -48,6 +48,18 @@ class PineconeConfig:
 
 
 @dataclass(frozen=True)
+class FileStoreConfig:
+    """Where file-service keeps file bytes (read-only, for file-content indexing)."""
+
+    bucket: str = field(default_factory=lambda: os.getenv("FILES_S3_BUCKET", "otterworks-files"))
+    region: str = field(default_factory=lambda: os.getenv("AWS_REGION", "us-east-1"))
+    endpoint_url: str = field(default_factory=lambda: os.getenv("AWS_ENDPOINT_URL", ""))
+    max_bytes: int = field(
+        default_factory=lambda: int(os.getenv("FILES_MAX_INDEX_BYTES", str(20 * 1024 * 1024)))
+    )
+
+
+@dataclass(frozen=True)
 class SQSConfig:
     """SQS consumer configuration."""
 
@@ -89,4 +101,5 @@ class AppConfig:
     search: SearchConfig = field(default_factory=SearchConfig)
     pinecone: PineconeConfig = field(default_factory=PineconeConfig)
     sqs: SQSConfig = field(default_factory=SQSConfig)
+    files: FileStoreConfig = field(default_factory=FileStoreConfig)
     auth: AuthConfig = field(default_factory=AuthConfig)

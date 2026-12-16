@@ -83,3 +83,7 @@ class SearchBackend(ABC):
     @abstractmethod
     def stats(self) -> dict[str, Any]:
         """Return ``{"backend": name, "documents": n, "files": n, ...}``."""
+
+    @abstractmethod
+    def parent_ids(self, doc_type: str, owner_id: str | None = None) -> set[str]:
+        """Return the ids of every indexed ``document`` or ``file``, optionally for one owner."""

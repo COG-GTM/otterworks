@@ -174,3 +174,17 @@ class TestMeiliAdapter:
 )
 def test_overlap_at_k(primary, shadow, expected):
     assert overlap_at_k(primary, shadow) == expected
+
+
+def test_meili_parent_ids_pages_and_filters(meilisearch_service, mock_meilisearch_client):
+    index = mock_meilisearch_client.index.return_value
+    index.get_documents.side_effect = [
+        {"results": [{"id": str(i)} for i in range(1000)]},
+        {"results": [{"id": "last"}]},
+    ]
+    ids = meilisearch_service.parent_ids("file", owner_id="user-1")
+    assert len(ids) == 1001
+    assert "last" in ids
+    first_call = index.get_documents.call_args_list[0].args[0]
+    assert first_call["filter"] == 'owner_id = "user-1"'
+    mock_meilisearch_client.index.assert_any_call("files")

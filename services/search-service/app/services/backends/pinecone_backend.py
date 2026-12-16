@@ -71,3 +71,6 @@ class PineconeBackend(SearchBackend):
 
     def stats(self) -> dict[str, Any]:
         raise NotImplementedError(_NOT_IMPLEMENTED)
+
+    def parent_ids(self, doc_type: str, owner_id: str | None = None) -> set[str]:
+        raise NotImplementedError(_NOT_IMPLEMENTED)

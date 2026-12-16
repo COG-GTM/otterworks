@@ -126,3 +126,6 @@ class DualBackend(SearchBackend):
             "primary": primary,
             "secondary": self._mirror("stats"),
         }
+
+    def parent_ids(self, doc_type: str, owner_id: str | None = None) -> set[str]:
+        return self.primary.parent_ids(doc_type, owner_id=owner_id)

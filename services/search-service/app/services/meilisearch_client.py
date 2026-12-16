@@ -135,6 +135,27 @@ class MeiliSearchService(SearchBackend):
             counts[key] = int(number or 0)
         return {"backend": self.name, **counts}
 
+    def parent_ids(self, doc_type: str, owner_id: str | None = None) -> set[str]:
+        index_name = self.files_index_name if doc_type == "file" else self.documents_index_name
+        index = self.client.index(index_name)
+        params: dict[str, Any] = {"fields": ["id"], "limit": 1000}
+        if owner_id:
+            params["filter"] = f'owner_id = "{self._escape(owner_id)}"'
+        ids: set[str] = set()
+        offset = 0
+        while True:
+            page = index.get_documents({**params, "offset": offset})
+            rows = getattr(page, "results", None)
+            if rows is None and isinstance(page, dict):
+                rows = page.get("results", [])
+            for row in rows or []:
+                value = row.get("id") if isinstance(row, dict) else getattr(row, "id", None)
+                if value is not None:
+                    ids.add(str(value))
+            if len(rows or []) < params["limit"]:
+                return ids
+            offset += params["limit"]
+
     def ping(self) -> bool:
         """Check if MeiliSearch is reachable."""
         try:
