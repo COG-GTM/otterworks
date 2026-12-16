@@ -39,8 +39,8 @@ for svc in ${JAVA_SERVICES}; do
   groups="$(awk '/^FROM /{s=""} {s=s"\n"$0} END{print s}' "$df" \
     | sed -nE 's/.*-Djdk\.tls\.namedGroups=([A-Za-z0-9_,]+).*/\1/p' | tail -1)"
   case ",${groups}," in
-    ,X25519MLKEM768,secp384r1,*) ok "$svc jdk.tls.namedGroups=${groups}" ;;
-    *) nope "$svc jdk.tls.namedGroups must start X25519MLKEM768,secp384r1 (got '${groups}')" ;;
+    ,X25519MLKEM768,secp384r1,secp256r1,*) ok "$svc jdk.tls.namedGroups=${groups}" ;;
+    *) nope "$svc jdk.tls.namedGroups must start X25519MLKEM768,secp384r1,secp256r1 (got '${groups}')" ;;
   esac
 done
 
