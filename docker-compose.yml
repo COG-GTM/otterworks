@@ -298,6 +298,12 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       MEILISEARCH_URL: http://meilisearch:7700
+      # meili | dual | pinecone. dual writes both stores and reads MeiliSearch.
+      SEARCH_BACKEND: ${SEARCH_BACKEND:-meili}
+      SEARCH_SHADOW: ${SEARCH_SHADOW:-0}
+      SEARCH_TENANT_ID: ${SEARCH_TENANT_ID:-local}
+      PINECONE_API_KEY: ${PINECONE_API_KEY:-}
+      PINECONE_INDEX: ${PINECONE_INDEX:-ow-search}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
       OTEL_SERVICE_NAME: search-service
       SQS_ENABLED: 'true'
