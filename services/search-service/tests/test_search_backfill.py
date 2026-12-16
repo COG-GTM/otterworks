@@ -6,7 +6,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -399,10 +399,10 @@ class _Cursor:
         self.rows = rows
         self.executed: list[tuple[str, tuple]] = []
 
-    def __enter__(self) -> _Cursor:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_: Any) -> None:
+    def __exit__(self, *_: object) -> None:
         return None
 
     def execute(self, sql: str, params: tuple = ()) -> None:
