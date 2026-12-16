@@ -140,7 +140,7 @@ class PostgresDocumentSource:
         rows = self._query(
             "SELECT id::text, title, content, owner_id::text, created_at, updated_at "
             f"FROM documents WHERE {self.LIVE} "
-            "AND (%s::uuid IS NULL OR id > %s::uuid) ORDER BY id LIMIT %s",
+            "AND (%s::uuid IS NULL OR id > %s::uuid) ORDER BY documents.id LIMIT %s",
             (after_id, after_id, batch_size),
         )
         return [

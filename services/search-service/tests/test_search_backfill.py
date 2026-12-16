@@ -441,7 +441,7 @@ def test_postgres_source_maps_rows_and_pages_by_id():
         "updated_at": "2026-01-02T03:04:05.678900+00:00",
     }]
     sql, params = cursor.executed[0]
-    assert "is_deleted = false" in sql and "ORDER BY id" in sql
+    assert "is_deleted = false" in sql and "ORDER BY documents.id" in sql
     assert params == ("d0", "d0", 25)
 
 
