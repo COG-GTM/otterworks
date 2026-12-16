@@ -561,7 +561,7 @@ SEMANTIC_MIN_RECALL = 0.8
 
 @pinecone_only
 def test_semantic_queries_find_their_targets(demo: Demo):
-    queries = _of_kind("semantic")
+    queries = [param.values[0] for param in _of_kind("semantic")]
     missed = []
     for query in queries:
         ids = _ids(demo.search(query["user"], query["query"], size=TOP_K))
