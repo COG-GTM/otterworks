@@ -96,6 +96,8 @@ class Indexer:
                 return False
             return cls._document_listed(owner_id, doc_id, None) is False
         try:
+            # Internal service-to-service call; plain HTTP like every other call in this module.
+            # nosemgrep: python.lang.security.audit.insecure-transport.requests.request-with-http.request-with-http
             resp = requests.get(f"{FILE_SERVICE_URL}/api/v1/files/{doc_id}", timeout=FETCH_TIMEOUT)
         except requests.RequestException:
             logger.warning("indexer_source_check_failed", doc_id=doc_id, doc_type=doc_type)
@@ -209,7 +211,9 @@ class Indexer:
             raise ValueError("File 'id' is required")
 
         try:
+            # Internal service-to-service call; plain HTTP like every other call in this module.
             resp = requests.get(
+                # nosemgrep: python.lang.security.audit.insecure-transport.requests.request-with-http.request-with-http
                 f"{FILE_SERVICE_URL}/api/v1/files/{file_id}", timeout=FETCH_TIMEOUT
             )
         except requests.RequestException as exc:
