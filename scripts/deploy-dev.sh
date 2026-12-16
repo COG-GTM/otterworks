@@ -246,13 +246,16 @@ resolve_db_endpoint() {
     warn "pgbouncer not found; wiring services straight to RDS (install with demo-platform/scripts/install-pgbouncer.sh)"
     return 0
   }
-  # A pooler from before client TLS would refuse every sslmode=require client;
-  # RDS always offers TLS, so go straight there until it is upgraded.
-  grep -q '^client_tls_sslmode = require' <<<"$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" \
-      get configmap pgbouncer-config -o jsonpath='{.data.pgbouncer\.ini}' 2>/dev/null)" || {
-    warn "pgbouncer does not offer TLS yet; wiring services straight to RDS (upgrade with demo-platform/scripts/install-pgbouncer.sh)"
+  # Plaintext pooler pods refuse every sslmode=require client: an un-upgraded
+  # pooler, or old pods still serving mid-rollout. RDS always offers TLS, so go
+  # straight there until every pod has the TLS mounts.
+  if [[ "$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get deploy pgbouncer \
+          -o jsonpath='{.spec.template.spec.volumes[?(@.name=="tls")].secret.secretName}' 2>/dev/null)" != pgbouncer-tls ]] \
+     || ! grep -q 'successfully rolled out' <<<"$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" \
+          rollout status deploy/pgbouncer --watch=false 2>/dev/null)"; then
+    warn "pgbouncer is not fully rolled out with TLS; wiring services straight to RDS (upgrade with demo-platform/scripts/install-pgbouncer.sh)"
     return 0
-  }
+  fi
 
   DB_ENDPOINT_HOST="pgbouncer.${PGBOUNCER_NAMESPACE:-otterworks-platform}.svc.cluster.local"
   DB_ENDPOINT_PORT=6432
