@@ -108,8 +108,10 @@ paths:
       description: |
         Returns autocomplete suggestions for a query prefix.
         Requires at least 2 characters. Returns empty suggestions for
-        shorter prefixes without error.
+        shorter prefixes without error. Suggestions are scoped to the
+        user in the X-User-ID header set by the API gateway.
       parameters:
+        - $ref: "#/components/parameters/XUserID"
         - name: q
           in: query
           required: true
