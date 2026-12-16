@@ -71,23 +71,6 @@ RDS_HOST="${RDS_HOST%%:*}"
 
 kubectl create namespace "${NS}" --dry-run=client -o yaml | kubectl apply -f -
 
-# PgBouncer's auth_file, in its own format: "user" "password", one per line.
-# Applied as YAML on stdin so the password never lands in a file, an argv, or
-# the shell history. stringData, so no base64 step handles it either.
-log "writing userlist Secret (credential stays on stdin)..."
-kubectl apply -f - >/dev/null <<EOF
-apiVersion: v1
-kind: Secret
-metadata:
-  name: pgbouncer-auth
-  namespace: ${NS}
-  labels: { app: pgbouncer }
-type: Opaque
-stringData:
-  userlist.txt: |
-    "${DB_USER}" "${DB_PASSWORD}"
-EOF
-
 # server_tls_sslmode = verify-full checks RDS against this bundle. Fetched over
 # HTTPS from AWS's published trust store and sanity-checked, so a truncated or
 # HTML error body fails the install instead of every tenant's connections.
@@ -122,8 +105,27 @@ printf '%s\n%s\n' "${DB_PASSWORD}" "${rds_ca}" \
   | kubectl -n "${NS}" run "pgbouncer-rds-tls-check-$$" --rm -i --quiet --restart=Never --image=postgres:15-alpine \
       --env=PGHOST="${RDS_HOST}" --env=PGPORT="${RDS_PORT}" --env=PGUSER="${DB_USER}" --env=PGDATABASE=postgres \
       --command -- sh -c "${RDS_TLS_CHECK}" >/dev/null \
-  || fail "the RDS CA bundle from ${RDS_CA_BUNDLE_SRC} does not verify ${RDS_HOST}:${RDS_PORT}; nothing rolled out"
-# Only now: running pods read this on their next restart, rollout or not.
+  || fail "${RDS_HOST}:${RDS_PORT} rejected the check (CA bundle from ${RDS_CA_BUNDLE_SRC}, or ${DB_USER}'s password); nothing changed"
+
+# Only now, for the userlist and the bundle alike: running pods read them on
+# their next restart, rollout or not.
+#
+# PgBouncer's auth_file, in its own format: "user" "password", one per line.
+# Applied as YAML on stdin so the password never lands in a file, an argv, or
+# the shell history. stringData, so no base64 step handles it either.
+log "writing userlist Secret (credential stays on stdin)..."
+kubectl apply -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pgbouncer-auth
+  namespace: ${NS}
+  labels: { app: pgbouncer }
+type: Opaque
+stringData:
+  userlist.txt: |
+    "${DB_USER}" "${DB_PASSWORD}"
+EOF
 printf '%s\n' "${rds_ca}" \
   | kubectl -n "${NS}" create configmap pgbouncer-rds-ca --from-file=rds-ca-bundle.pem=/dev/stdin \
       --dry-run=client -o yaml \
