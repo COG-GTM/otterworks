@@ -65,7 +65,7 @@ jobs:
       - name: Start the application stack
         run: |
           docker compose -f docker-compose.infra.yml -f docker-compose.yml up -d --build \
-            postgres redis localstack meilisearch \
+            postgres redis localstack \
             auth-service api-gateway document-service search-service file-service
 
       - name: Wait for the API gateway

@@ -7,7 +7,7 @@ from flask import Blueprint, jsonify, request
 
 from app.api.health import INDEX_COUNT
 from app.services.backends import SearchBackend
-from app.services.indexer import Indexer
+from app.services.indexer import Indexer, SourceFetchError
 
 logger = structlog.get_logger()
 
@@ -15,11 +15,14 @@ index_bp = Blueprint("index", __name__)
 
 
 def _get_indexer() -> Indexer:
-    """Get an Indexer instance from the current app config."""
+    """Get the app's Indexer, which writes through the configured backend."""
     from flask import current_app
 
-    search_service: SearchBackend = current_app.config["SEARCH_SERVICE"]
-    return Indexer(search_service)
+    indexer = current_app.config.get("INDEXER")
+    if indexer is None:
+        search_service: SearchBackend = current_app.config["SEARCH_SERVICE"]
+        indexer = Indexer(search_service, current_app.config.get("FILE_TEXT_SOURCE"))
+    return indexer
 
 
 @index_bp.route("/index/document", methods=["POST"])
@@ -88,6 +91,9 @@ def reindex() -> tuple:
         result = indexer.reindex()
         logger.info("api_reindex_triggered")
         return jsonify(result), 200
+    except SourceFetchError as e:
+        logger.error("api_reindex_source_fetch_failed", error=str(e))
+        return jsonify({"error": f"Failed to reindex: {e}"}), 502
     except Exception:
         logger.exception("api_reindex_failed")
         return jsonify({"error": "Failed to reindex"}), 500

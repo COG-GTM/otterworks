@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 
 import structlog
 
@@ -11,6 +12,7 @@ from app.services.record_mapper import is_text_extractable
 logger = structlog.get_logger()
 
 MAX_TEXT_CHARS = 400_000
+MAX_ARCHIVE_BYTES = 50 * 1024 * 1024  # uncompressed size of a docx/pptx we will parse
 
 _DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -28,7 +30,21 @@ def _pdf(data: bytes) -> str:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(data))
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
+    parts: list[str] = []
+    size = 0
+    for page in reader.pages:
+        text = page.extract_text() or ""
+        parts.append(text)
+        size += len(text) + 1
+        if size >= MAX_TEXT_CHARS:  # later pages would be cut off anyway
+            break
+    return "\n".join(parts)
+
+
+def _check_archive(data: bytes) -> None:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        if sum(info.file_size for info in archive.infolist()) > MAX_ARCHIVE_BYTES:
+            raise ValueError("archive expands beyond the extraction limit")
 
 
 def _docx(data: bytes) -> str:
@@ -61,8 +77,10 @@ def extract_text(data: bytes, mime_type: str | None) -> str:
         if data.startswith(b"%PDF-"):
             text = _pdf(data)
         elif data.startswith(b"PK\x03\x04") and mime == _DOCX:
+            _check_archive(data)
             text = _docx(data)
         elif data.startswith(b"PK\x03\x04") and mime == _PPTX:
+            _check_archive(data)
             text = _pptx(data)
         else:
             text = _decode_plain(data) or ""

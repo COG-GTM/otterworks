@@ -73,3 +73,19 @@ def _minimal_pdf(text: str) -> bytes:
 def test_pdf_text_is_extracted():
     text = extract_text(_minimal_pdf("quarterly churn forecast"), "application/pdf")
     assert "quarterly churn forecast" in text
+
+
+def test_office_archive_that_expands_too_far_is_not_parsed(monkeypatch):
+    import io
+    import zipfile
+
+    from app.services import file_text
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"0" * 4096)
+    monkeypatch.setattr(file_text, "MAX_ARCHIVE_BYTES", 1024)
+    parsed = []
+    monkeypatch.setattr(file_text, "_docx", lambda data: parsed.append(data) or "text")
+    assert file_text.extract_text(buffer.getvalue(), file_text._DOCX) == ""
+    assert parsed == []

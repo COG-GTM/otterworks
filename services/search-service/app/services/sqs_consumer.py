@@ -108,11 +108,14 @@ class SQSConsumer:
                 "file_deleted": "delete",
                 "file_trashed": "delete",
                 "file_restored": "index_file",
+                "file_moved": "move_file",
             }
-            return {
-                "action": action_map.get(body["event_type"], body["event_type"]),
-                "data": body["payload"],
-            }
+            action = action_map.get(body["event_type"], body["event_type"])
+            data = body["payload"]
+            if action == "delete" and isinstance(data, dict) and "type" not in data:
+                kind = "file" if body["event_type"].startswith("file_") else "document"
+                data = {**data, "type": kind}
+            return {"action": action, "data": data}
 
         # Format 2: camelCase flat event from file-service
         if "eventType" in body:
@@ -125,8 +128,19 @@ class SQSConsumer:
                 "file_trashed": "delete",
                 "file_restored": "index_file",
             }
-            # file_shared and file_moved events don't carry file metadata
-            # (name, mimeType, sizeBytes) so they can't be indexed — skip them
+            if event_type == "file_moved":
+                # Carries only fileId, ownerId and folderId; the indexer reads
+                # the rest of the metadata from file-service.
+                return {
+                    "action": "move_file",
+                    "data": {
+                        "id": body.get("fileId", ""),
+                        "owner_id": body.get("ownerId", ""),
+                        "folder_id": body.get("folderId"),
+                    },
+                }
+
+            # file_shared does not change anything that is indexed: skip it
             action = action_map.get(event_type)
             if not action:
                 return body

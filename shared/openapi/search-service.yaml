@@ -412,6 +412,14 @@ paths:
                 indexed_counts:
                   documents: 150
                   files: 340
+        "502":
+          description: A source service could not be read; the index is left unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: "Failed to reindex: document-service returned 503"
         "500":
           description: Internal server error
           content:
@@ -486,7 +494,9 @@ paths:
               example:
                 ready: true
         "503":
-          description: MeiliSearch is unavailable
+          description: |
+            The search backend is unavailable. `reason` is `meilisearch_unavailable`
+            in `meili` and `dual` mode and `pinecone_unavailable` in `pinecone` mode.
           content:
             application/json:
               schema:
