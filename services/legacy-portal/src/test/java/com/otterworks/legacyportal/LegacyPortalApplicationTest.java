@@ -5,21 +5,27 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.otterworks.legacyportal.announcements.AnnouncementRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Full-context test: the whole modular monolith boots and every module's routes are wired. */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Transactional
 class LegacyPortalApplicationTest {
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private AnnouncementRepository announcements;
+
+    @AfterEach
+    void removeCommittedAnnouncements() {
+        announcements.deleteAll();
+    }
 
     @Test
     void healthEndpointReportsUp() throws Exception {
