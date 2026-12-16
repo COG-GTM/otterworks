@@ -22,6 +22,14 @@ Deploys the OtterWorks **Demo Platform control plane** into the
 - The control-plane IRSA role + DynamoDB control table exist
   (`terraform -chdir=demo-platform/infra/terraform apply`).
 - `ingress-nginx` is installed (`scripts/tenant-platform-baseline.sh`).
+- A TLS certificate for the dashboard host: by default (`ingress.https.enabled`)
+  the Ingress lists it under `tls` and redirects HTTP to HTTPS, serving the
+  controller's `--default-ssl-certificate` (see `demo-platform/docs/dns-tls.md`)
+  or `ingress.https.secretName`. With no certificate yet (pre-TLS / nip.io), set
+  `ingress.https.enabled=false`, or visitors are redirected to the controller's
+  self-signed fake cert. Signing in still needs HTTPS either way: the session
+  cookie is `Secure`, so a plain-HTTP dashboard serves the login page only.
+  Once a cert exists, turn it back on (see `demo-platform/docs/dns-tls.md`).
 - Runner + dashboard images pushed to ECR.
 
 ## Required values

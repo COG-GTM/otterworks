@@ -1,3 +1,11 @@
+{{- $host := .Values.dashboard.host | default "ops.otterworks.app" }}
+{{- $annotations := deepCopy (.Values.ingress.annotations | default dict) }}
+{{- /* dig, not .Values.ingress.https.enabled: `helm upgrade --reuse-values` from a
+     chart without ingress.https must still render, and HTTPS-on. */}}
+{{- $https := dig "https" "enabled" true .Values.ingress }}
+{{- if $https }}
+{{- $_ := set $annotations "nginx.ingress.kubernetes.io/force-ssl-redirect" "true" }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -6,14 +14,25 @@ metadata:
   labels:
     {{- include "demo-platform.labels" . | nindent 4 }}
     app.kubernetes.io/component: ops-dashboard
-  {{- with .Values.ingress.annotations }}
+  {{- with $annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
+  {{- if $https }}
+  # Listing the host under tls is what makes ingress-nginx treat it as an HTTPS
+  # server: it then redirects HTTP (308) and sends HSTS. An empty secretName
+  # serves the controller's --default-ssl-certificate (the shared wildcard).
+  tls:
+    - hosts:
+        - {{ $host | quote }}
+      {{- with dig "https" "secretName" "" .Values.ingress }}
+      secretName: {{ . | quote }}
+      {{- end }}
+  {{- end }}
   rules:
-    - host: {{ .Values.dashboard.host | default "ops.otterworks.app" | quote }}
+    - host: {{ $host | quote }}
       http:
         paths:
           - path: /

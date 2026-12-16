@@ -49,6 +49,24 @@ CD_TTL="${CD_TTL:-72h}"
 log()  { echo "[tenant] $*"; }
 fail() { echo "[tenant] ERROR: $*" >&2; exit 1; }
 
+# The login POST carries the passcode in its body, so it is out on the wire
+# before the dashboard's HTTP->HTTPS redirect can answer. There is no HTTP mode
+# to fall back to: the session cookie is Secure, so curl would not send it back.
+# Loopback is the exception (the local dev server; nothing crosses a network).
+CURL_NOPROXY=()
+case "$(printf '%s' "${OPS_HOST}" | tr '[:upper:]' '[:lower:]')" in
+  http://*@*) fail "OPS_HOST must not carry userinfo" ;;
+  https://*) ;;
+  # Local dev server: bring its own DASHBOARD_PASSCODE (never the deployed one
+  # from Secrets Manager), and keep curl off any http(s)_proxy so the cleartext
+  # passcode stays on loopback.
+  http://localhost|http://localhost[:/]*|http://127.0.0.1|http://127.0.0.1[:/]*)
+    [ -n "${DASHBOARD_PASSCODE:-}" ] ||
+      fail "a loopback OPS_HOST needs DASHBOARD_PASSCODE (the local server's own)"
+    CURL_NOPROXY=(--noproxy '*') ;;
+  *) fail "OPS_HOST must be https://" ;;
+esac
+
 for bin in curl jq; do
   command -v "${bin}" >/dev/null 2>&1 || fail "${bin} is required"
 done
@@ -81,7 +99,7 @@ login() {
   # user and root.
   local code
   code="$(PASSCODE="${passcode}" jq -nc '{passcode: env.PASSCODE}' |
-            curl -sS -o /dev/null -w '%{http_code}' \
+            curl -sS ${CURL_NOPROXY[@]+"${CURL_NOPROXY[@]}"} -o /dev/null -w '%{http_code}' \
                  -c "${JAR}" -X POST "${OPS_HOST}/api/auth/login" \
                  -H 'content-type: application/json' --data-binary @-)"
 
@@ -101,10 +119,10 @@ api() {
 
   if [ -n "${body}" ]; then
     out="$(printf '%s' "${body}" |
-             curl -sS -w '\n%{http_code}' -b "${JAR}" -X "${method}" "${OPS_HOST}${path}" \
+             curl -sS ${CURL_NOPROXY[@]+"${CURL_NOPROXY[@]}"} -w '\n%{http_code}' -b "${JAR}" -X "${method}" "${OPS_HOST}${path}" \
                   -H 'content-type: application/json' --data-binary @-)"
   else
-    out="$(curl -sS -w '\n%{http_code}' -b "${JAR}" -X "${method}" "${OPS_HOST}${path}")"
+    out="$(curl -sS ${CURL_NOPROXY[@]+"${CURL_NOPROXY[@]}"} -w '\n%{http_code}' -b "${JAR}" -X "${method}" "${OPS_HOST}${path}")"
   fi
 
   code="$(printf '%s' "${out}" | tail -n1)"
@@ -123,7 +141,7 @@ api() {
 # a second environment for a branch that already has one).
 api_get_optional() {
   local path="$1" out code
-  out="$(curl -sS -w '\n%{http_code}' -b "${JAR}" "${OPS_HOST}${path}")"
+  out="$(curl -sS ${CURL_NOPROXY[@]+"${CURL_NOPROXY[@]}"} -w '\n%{http_code}' -b "${JAR}" "${OPS_HOST}${path}")"
   code="$(printf '%s' "${out}" | tail -n1)"
   out="$(printf '%s' "${out}" | sed '$d')"
 

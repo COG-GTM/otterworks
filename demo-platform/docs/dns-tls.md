@@ -36,9 +36,15 @@ Route53 (registered otterworks.app)
   through Route53 (DNS-01 is required for a wildcard) and stores the cert as a
   Secret in `ingress-nginx`, wired as the controller's
   `--default-ssl-certificate`. Every current and future tenant serves HTTPS with
-  no extra certs, and ingress-nginx performs the HTTP→HTTPS redirect globally —
-  so no per-ingress `ssl-redirect` annotation is needed, and pre-TLS / nip.io
-  deployments (before the default cert is wired) keep serving over plain HTTP.
+  no extra certs. ingress-nginx only redirects HTTP→HTTPS (and sends HSTS) for
+  an Ingress that lists its host under `tls`, so the default cert alone does not
+  force HTTPS. The ops dashboard chart adds that `tls` entry and
+  `force-ssl-redirect` (`ingress.https.enabled`, on by default); set it to
+  `false` only for a pre-TLS / nip.io install with no certificate yet, and once
+  the `letsencrypt-prod` wildcard cert is Ready (not the untrusted staging one)
+  turn it back on with
+  `helm upgrade demo-platform demo-platform/helm/demo-platform -n otterworks-platform --reuse-values --set ingress.https.enabled=true --set dashboard.host=ops.otterworks.app`
+  (setting the host moves a nip.io dashboard onto a name the wildcard cert covers).
 - **CA note.** The wildcard cert is issued by **Let's Encrypt** (free, standard,
   automated). DNS and validation are 100% inside AWS/Route53; only the CA is
   external — this is the normal pattern for cert-manager on EKS. If the CA itself
