@@ -47,6 +47,11 @@ hasnt "no force-ssl-redirect"         'force-ssl-redirect' "${out}"
 hasnt "no tls section"                '^  tls:' "${out}"
 has   "host rule still rendered"      'host: "ops.otterworks.app"' "${out}"
 
+echo "no ingress.https key (helm upgrade --reuse-values from an older chart)"
+out="$(render --set ingress.https=null)" || { nope "render failed"; out=""; }
+has   "still renders, HTTPS on"       'force-ssl-redirect: "true"' "${out}"
+has   "tls section present"           '^  tls:' "${out}"
+
 echo
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
