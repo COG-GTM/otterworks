@@ -11,7 +11,8 @@
 #     sslmode: require/verify-full straight to RDS or to a TLS-terminating
 #     pgbouncer, never pgjdbc's silent-plaintext default.
 #
-# kubectl is stubbed; this runs anywhere with bash and jq.
+# kubectl is stubbed; this runs anywhere with bash and jq (plus docker for the
+# runtime JSSE probe, skipped without it).
 # ------------------------------------------------------------------------------
 set -uo pipefail
 
@@ -43,6 +44,35 @@ for svc in ${JAVA_SERVICES}; do
     *) nope "$svc jdk.tls.namedGroups must start X25519MLKEM768,secp384r1,secp256r1 (got '${groups}')" ;;
   esac
 done
+
+# The tag check above trusts Temurin's release notes; when docker is available,
+# ask each runtime image's JSSE directly which named groups it offers.
+if command -v docker >/dev/null 2>&1 && [ "${DB_TLS_SKIP_RUNTIME_PROBE:-}" != 1 ]; then
+  probe_dir="$(mktemp -d)"; trap 'rm -rf "$probe_dir"' EXIT
+  cat >"${probe_dir}/Groups.java" <<'JAVA'
+public class Groups {
+  public static void main(String[] a) throws Exception {
+    System.out.println(String.join(",",
+        javax.net.ssl.SSLContext.getDefault().getDefaultSSLParameters().getNamedGroups()));
+  }
+}
+JAVA
+  if docker run --rm -v "${probe_dir}:/p" -w /p eclipse-temurin:25-jdk-jammy javac Groups.java >/dev/null 2>&1; then
+    for image in $(for svc in ${JAVA_SERVICES}; do
+                     awk '/^FROM /{img=$2} END{print img}' "${REPO_ROOT}/services/${svc}/Dockerfile"
+                   done | sort -u); do
+      offered="$(docker run --rm -v "${probe_dir}:/p" "$image" java -cp /p Groups 2>/dev/null)"
+      case ",${offered}," in
+        *,X25519MLKEM768,*) ok "${image} JSSE offers X25519MLKEM768" ;;
+        *) nope "${image} JSSE does not offer X25519MLKEM768 (offers '${offered}')" ;;
+      esac
+    done
+  else
+    nope "could not compile the JSSE named-group probe"
+  fi
+else
+  echo "  skip - docker unavailable; runtime JSSE probe not run"
+fi
 
 # ---- JDBC URLs ---------------------------------------------------------------
 PGB_INI=""; PGB_SESSION_INI=""; HAS_PGB=false
