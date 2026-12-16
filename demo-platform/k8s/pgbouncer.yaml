@@ -309,10 +309,9 @@ spec:
           configMap: { name: pgbouncer-config }
         - name: userlist
           secret: { secretName: pgbouncer-auth, defaultMode: 0440 }
-        # PgBouncer reads these only at startup, so a cert-manager renewal is
-        # picked up on the next restart (re-running install-pgbouncer.sh
-        # restarts the pods). Clients use sslmode=require, which does not check
-        # expiry, so a pod outliving a renewal keeps serving.
+        # PgBouncer reads these only at startup. install-pgbouncer.sh folds the
+        # issued cert into checksum/config, so re-running it after a
+        # cert-manager renewal restarts the pods onto the new one.
         - name: tls
           secret:
             secretName: pgbouncer-tls

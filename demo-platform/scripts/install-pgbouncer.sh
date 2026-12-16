@@ -108,7 +108,10 @@ rendered="$(sed -e "s#__RDS_HOST__#${RDS_HOST}#g" \
                 -e "s#__RDS_PORT__#${RDS_PORT}#g" \
                 -e "s#__DB_USER__#${DB_USER}#g" \
                 "${HERE}/../k8s/pgbouncer.yaml")"
-checksum="$(printf '%s|%s|%s' "${rendered}" "${DB_PASSWORD}" "${rds_ca}" | sha256sum | cut -c1-16)"
+# cert-manager renews pgbouncer-tls on its own and PgBouncer reads it only at
+# startup; folding the issued cert in restarts the pods onto a renewed one.
+tls_crt="$(kubectl -n "${NS}" get secret pgbouncer-tls -o jsonpath='{.data.tls\.crt}' 2>/dev/null || true)"
+checksum="$(printf '%s|%s|%s|%s' "${rendered}" "${DB_PASSWORD}" "${rds_ca}" "${tls_crt}" | sha256sum | cut -c1-16)"
 
 log "applying pooler (host=${RDS_HOST} port=${RDS_PORT} user=${DB_USER})..."
 printf '%s' "${rendered}" | sed -e "s#__CONFIG_CHECKSUM__#${checksum}#g" | kubectl apply -f -
