@@ -17,7 +17,8 @@ Modes:
               total; exit 1 on any missing or extra id
 
 Run with the search-service requirements installed plus a Postgres driver
-(``psycopg`` or ``psycopg2``). See services/search-service/README.md.
+(``psycopg`` or ``psycopg2``). ``--help`` lists the options and the
+environment variables they default to.
 """
 
 from __future__ import annotations
