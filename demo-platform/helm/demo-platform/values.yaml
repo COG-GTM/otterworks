@@ -67,11 +67,19 @@ dashboard:
 
 ingress:
   className: nginx
-  # HTTPS + HTTP->HTTPS redirect are handled globally once the shared wildcard
-  # cert is wired as the ingress-nginx --default-ssl-certificate (see
-  # demo-platform/k8s/dns-tls). Left empty on purpose so pre-TLS / nip.io
-  # deployments keep serving over HTTP; add a per-ingress ssl-redirect only if
-  # you need to override the global behavior.
+  # ingress-nginx only redirects HTTP->HTTPS (and sends HSTS) for an Ingress
+  # that lists its host under `tls`; a --default-ssl-certificate alone does not
+  # do it. With https.enabled the dashboard Ingress gets a tls entry for its
+  # host plus force-ssl-redirect, so `curl -I http://ops.<domain>/` returns 308
+  # and the passcode / session cookie never cross the network in clear text.
+  https:
+    enabled: true
+    # Empty = serve the controller's --default-ssl-certificate (the shared
+    # wildcard from demo-platform/k8s/dns-tls). Set to use a dedicated cert.
+    secretName: ""
+  # Set https.enabled=false only for a pre-TLS / nip.io install with no
+  # certificate yet; the dashboard is then plain HTTP and its passcode can be
+  # sniffed.
   annotations: {}
 
 reaper:
