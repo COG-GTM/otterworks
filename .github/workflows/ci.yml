@@ -200,7 +200,21 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements-dev.txt
-      - run: python -m pytest --cov=app
+      # The same suite once per SEARCH_BACKEND mode. MeiliSearch and Pinecone
+      # are faked in tests/conftest.py, so no network or secret is needed.
+      - name: Unit tests (SEARCH_BACKEND=meili)
+        run: python -m pytest --cov=app
+        env:
+          SEARCH_BACKEND: meili
+      - name: Unit tests (SEARCH_BACKEND=dual, SEARCH_SHADOW=1)
+        run: python -m pytest --cov=app
+        env:
+          SEARCH_BACKEND: dual
+          SEARCH_SHADOW: '1'
+      - name: Unit tests (SEARCH_BACKEND=pinecone)
+        run: python -m pytest --cov=app
+        env:
+          SEARCH_BACKEND: pinecone
 
   # Scala - Analytics Service
   analytics-service:
