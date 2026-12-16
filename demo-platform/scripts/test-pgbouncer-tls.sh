@@ -59,9 +59,9 @@ check "both pooler containers mount the cert and the RDS CA" \
 
 echo "client connection strings"
 # The pooler Service exists; POOLER_PODS is the resolver's per-pod jsonpath
-# output, built from the TLS secret the manifest's pod template mounts.
+# output (<tls-secret|Ready>), built from the secret the pod template mounts.
 TLS_SECRET="$(python3 -c 'import sys,yaml; d=[d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"]=="Deployment"][0]; print([v for v in d["spec"]["template"]["spec"]["volumes"] if v["name"]=="tls"][0]["secret"]["secretName"])' "${MANIFEST}")"
-ALL_TLS="<${TLS_SECRET}><${TLS_SECRET}>"
+ALL_TLS="<${TLS_SECRET}|True><${TLS_SECRET}|True>"
 POOLER_PODS="${ALL_TLS}"
 kubectl() { case "$*" in *pods*) [ -z "${PODS_LOOKUP_FAILS:-}" ] || return 1; printf '%s' "${POOLER_PODS}" ;; esac; }
 warn() { :; }
@@ -77,7 +77,9 @@ for script in scripts/lib/tenant-common.sh scripts/deploy-dev.sh; do
   check "${script}: client sslmode when wired straight to RDS" "${DB_CLIENT_SSLMODE}" "require"
   # Plaintext pooler pods would refuse require clients.
   unset DB_VIA_PGBOUNCER
-  for pods in "<><>" "<${TLS_SECRET}><>" "<><${TLS_SECRET}>" ""; do
+  # Plaintext ready pods, or no ready TLS pod yet (first install).
+  for pods in "<|True><|True>" "<${TLS_SECRET}|True><|True>" "<|True><${TLS_SECRET}|True>" "" \
+              "<${TLS_SECRET}|False><${TLS_SECRET}|False>"; do
     POOLER_PODS="${pods}"; resolve_db_endpoint
     check "${script}: pooler pods '${pods}' are bypassed" "${DB_ENDPOINT_HOST}:${DB_CLIENT_SSLMODE}" "rds.example:require"
   done
@@ -86,8 +88,11 @@ for script in scripts/lib/tenant-common.sh scripts/deploy-dev.sh; do
   check "${script}: failed pod lookup falls back to RDS" \
     "$(set -e; PODS_LOOKUP_FAILS=1; resolve_db_endpoint >/dev/null 2>&1; echo "${DB_ENDPOINT_HOST}")" "rds.example"
   # A cert renewal rollout: old and new pods all serve TLS.
-  POOLER_PODS="<${TLS_SECRET}><${TLS_SECRET}><${TLS_SECRET}>"; resolve_db_endpoint
+  POOLER_PODS="<${TLS_SECRET}|True><${TLS_SECRET}|True><${TLS_SECRET}|False>"; resolve_db_endpoint
   check "${script}: pooler used during a TLS-to-TLS rollout" "${DB_ENDPOINT_HOST}" "pgbouncer.otterworks-platform.svc.cluster.local"
+  # Out of the Service endpoints: an unready old plaintext pod on its way out.
+  POOLER_PODS="<${TLS_SECRET}|True><|False>"; resolve_db_endpoint
+  check "${script}: unready plaintext pod is ignored" "${DB_ENDPOINT_HOST}" "pgbouncer.otterworks-platform.svc.cluster.local"
   POOLER_PODS="${ALL_TLS}"
 
   # Every URL aimed at the endpoint must carry the sslmode; host/port-style

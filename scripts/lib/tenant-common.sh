@@ -176,12 +176,13 @@ resolve_db_endpoint() {
   }
   # Plaintext pooler pods refuse every sslmode=require client: an un-upgraded
   # pooler, or old pods still serving mid-rollout. RDS always offers TLS, so go
-  # straight there unless every pod has the TLS mounts (one <> per pod without).
-  local pooler_tls
-  pooler_tls="$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get pods -l app=pgbouncer \
-      -o jsonpath='{range .items[*]}<{.spec.volumes[?(@.name=="tls")].secret.secretName}>{end}' 2>/dev/null || true)"
-  if [[ "${pooler_tls}" != "<pgbouncer-tls>"* || "${pooler_tls}" == *"<>"* ]]; then
-    warn "not every pgbouncer pod serves TLS yet; wiring services straight to RDS (upgrade with demo-platform/scripts/install-pgbouncer.sh)"
+  # straight there unless a ready pod has the TLS mounts and no ready pod lacks
+  # them. One <tls-secret|Ready> per pod.
+  local pooler_pods
+  pooler_pods="$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get pods -l app=pgbouncer \
+      -o jsonpath='{range .items[*]}<{.spec.volumes[?(@.name=="tls")].secret.secretName}|{.status.conditions[?(@.type=="Ready")].status}>{end}' 2>/dev/null || true)"
+  if [[ "${pooler_pods}" != *"<pgbouncer-tls|True>"* || "${pooler_pods}" == *"<|True>"* ]]; then
+    warn "no ready pgbouncer pod serves TLS, or a ready one still serves plaintext; wiring services straight to RDS (upgrade with demo-platform/scripts/install-pgbouncer.sh)"
     return 0
   fi
 
