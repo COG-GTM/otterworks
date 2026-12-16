@@ -21,6 +21,7 @@ namespace OtterWorks.Desktop.Tests.Windows
 
         public SessionPersistenceTests()
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(StorePath));
             _original = File.Exists(StorePath) ? File.ReadAllBytes(StorePath) : null;
             File.Delete(StorePath);
         }
@@ -75,7 +76,6 @@ namespace OtterWorks.Desktop.Tests.Windows
         [Fact]
         public void CorruptFileIsDiscarded()
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(StorePath));
             File.WriteAllBytes(StorePath, new byte[] { 1, 2, 3, 4 });
 
             var session = new SessionState(true);

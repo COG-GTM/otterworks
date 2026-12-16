@@ -58,9 +58,9 @@ namespace OtterWorks.Desktop.Tests
             ApiException ex = await Assert.ThrowsAsync<ApiException>(
                 () => client.LoginAsync($"nobody-{Guid.NewGuid():N}@example.com", "Wrong-password-1"));
 
-            Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode);
-            Assert.False(string.IsNullOrWhiteSpace(ex.Message));
-            Assert.DoesNotContain("{", ex.Message);
+            // auth-service answers 400 "Invalid credentials"; the app must show the message, not the JSON.
+            Assert.InRange((int)ex.StatusCode, 400, 401);
+            Assert.Equal("Invalid credentials", ex.Message);
         }
     }
 }
