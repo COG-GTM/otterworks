@@ -64,6 +64,12 @@ jobs:
             demo-platform:
               - 'demo-platform/**'
               - 'scripts/**'
+              # scripts/tests/test-db-tls.sh checks these runtimes' TLS settings.
+              - 'services/auth-service/Dockerfile'
+              - 'services/notification-service/Dockerfile'
+              - 'services/analytics-service/Dockerfile'
+              - 'services/legacy-portal/Dockerfile'
+              - 'services/report-service/Dockerfile'
             infrastructure:
               - 'infrastructure/**'
             report-service:
