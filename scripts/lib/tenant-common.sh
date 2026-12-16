@@ -188,7 +188,10 @@ resolve_db_endpoint() {
       <<<"$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get configmap pgbouncer-config \
         -o jsonpath="{.data.${ini}\\.ini}" 2>/dev/null)" || pgb_tls=false
   done
-  if ! $pgb_tls; then
+  # An explicit DB_SSLMODE is never downgraded: connections fail closed instead.
+  if ! $pgb_tls && [ -n "${DB_SSLMODE:-}" ]; then
+    warn "pgbouncer does not terminate client TLS on both listeners; keeping DB_SSLMODE=${DB_SSLMODE}, so connections through it fail until it does"
+  elif ! $pgb_tls; then
     warn "pgbouncer does not terminate client TLS on both listeners; JDBC clients fall back to sslmode=prefer"
     DB_JDBC_SSL="sslmode=prefer"
   fi

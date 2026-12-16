@@ -96,6 +96,9 @@ DB_VIA_PGBOUNCER=false DB_SSLMODE=verify-full DB_SSLROOTCERT=/etc/ssl/rds.pem
 expect_sslmode "verify-full override" verify-full
 if grep -q 'sslmode=verify-full&sslrootcert=/etc/ssl/rds.pem' <<<"$(jdbc_urls tenant auth-service)"; then
   ok "sslrootcert follows sslmode"; else nope "sslrootcert missing from verify-full URL"; fi
+DB_VIA_PGBOUNCER=true
+expect_sslmode "explicit verify-full is not downgraded through a plaintext pgbouncer" verify-full
+DB_VIA_PGBOUNCER=false
 
 # analytics appends &currentSchema= when the URL already has a query string.
 unset DB_SSLMODE DB_SSLROOTCERT; resolve_db_endpoint
