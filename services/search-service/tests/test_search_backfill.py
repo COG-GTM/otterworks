@@ -479,3 +479,109 @@ def test_dynamo_source_scans_all_pages_and_skips_trashed():
         "created_at": "2026-01-01T00:00:00+00:00", "updated_at": "2026-01-02T00:00:00+00:00",
     }
     assert [f["id"] for f in source.fetch_batch("f1", 10)] == ["f2"]
+
+
+def test_postgres_source_skips_templates():
+    cursor = _Cursor([])
+    source = backfill.PostgresDocumentSource("dsn", connect=lambda _dsn: _Conn(cursor))
+
+    source.ids_by_owner()
+    source.fetch_batch(None, 5)
+
+    assert all("is_template = false" in sql for sql, _ in cursor.executed)
+
+
+def test_dynamo_source_rescans_a_stale_snapshot():
+    now = [0.0]
+    trashed = [False]
+
+    class Client:
+        def scan(self, **_kwargs: Any) -> dict[str, Any]:
+            return {"Items": [{
+                "id": {"S": "f1"}, "owner_id": {"S": "o1"}, "is_trashed": {"BOOL": trashed[0]},
+            }]}
+
+    source = backfill.DynamoFileSource(
+        "files-table", client=Client(), max_age=30, clock=lambda: now[0]
+    )
+    assert [item["id"] for item in source.fetch_batch(None, 10)] == ["f1"]
+
+    trashed[0] = True
+    now[0] = 10.0
+    assert len(source.fetch_batch(None, 10)) == 1
+    now[0] = 31.0
+    assert source.fetch_batch(None, 10) == []
+
+
+def test_interrupted_restart_does_not_resume_the_old_run(tmp_path, sources, opts):
+    checkpoint = _checkpoint(tmp_path)
+    backfill.run_backfill(FakeBackend(), sources, checkpoint, opts)
+    assert checkpoint.kinds["document"]["complete"]
+
+    _checkpoint(tmp_path, restart=True)  # stops before indexing anything
+
+    resumed = _checkpoint(tmp_path)
+    assert resumed.kinds["document"] == backfill._empty_kind()
+    assert resumed.kinds["file"] == backfill._empty_kind()
+
+
+def test_checkpoint_rejects_other_sources_and_is_private(tmp_path):
+    path = tmp_path / "cp.json"
+    backfill.Checkpoint.load(path, "fake", source="postgres:a").save()
+
+    assert path.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(SystemExit, match="written for sources"):
+        backfill.Checkpoint.load(path, "fake", source="postgres:b")
+    backfill.Checkpoint.load(path, "fake", restart=True, source="postgres:b")
+
+
+def test_source_label_omits_the_password():
+    label = backfill._source_label(
+        "host=db password=hunter2 dbname=ow", "files", "http://localhost:4566"
+    )
+    url_label = backfill._source_label("postgresql://ow:hunter2@db/ow", "files", "")
+
+    assert "hunter2" not in label + url_label
+    assert label == "postgres:host=db dbname=ow|dynamodb:files@http://localhost:4566"
+    assert url_label == "postgres:postgresql://ow@db/ow|dynamodb:files@aws"
+
+
+def test_files_table_defaults_to_the_file_service_setting(monkeypatch):
+    monkeypatch.delenv("FILE_METADATA_TABLE", raising=False)
+    monkeypatch.setenv("DYNAMODB_TABLE", "tenant-files")
+
+    assert backfill.parse_args([]).files_table == "tenant-files"
+
+
+class _Dual:
+    name = "dual"
+
+    def __init__(self, primary: FakeBackend, secondary: FakeBackend) -> None:
+        self.primary = primary
+        self.secondary = secondary
+
+    def parent_ids(self, doc_type: str, owner_id: str | None = None) -> set[str]:
+        return self.primary.parent_ids(doc_type, owner_id)
+
+    def close(self) -> None:
+        return None
+
+
+def test_dual_backfill_fails_when_the_secondary_rejects_a_write(tmp_path, sources, monkeypatch):
+    monkeypatch.setattr(backfill.time, "sleep", lambda _s: None)
+    primary, secondary = FakeBackend(), FakeBackend()
+    secondary.failures["doc-001"] = [ConnectionError("down")] * 5
+
+    assert _main(tmp_path, _Dual(primary, secondary), sources, "--max-retries", "1") == 1
+    assert "doc-001" not in secondary.store["document"]
+
+
+def test_dual_verify_checks_both_stores(tmp_path, sources, capsys):
+    primary, secondary = FakeBackend(), FakeBackend()
+    dual = _Dual(primary, secondary)
+    assert _main(tmp_path, dual, sources) == 0
+    assert _main(tmp_path, dual, sources, "--verify") == 0
+
+    secondary.store["file"].pop(next(iter(secondary.store["file"])))
+
+    assert _main(tmp_path, dual, sources, "--verify") == 1
