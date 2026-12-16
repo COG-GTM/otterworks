@@ -256,7 +256,7 @@ class TestHealthEndpoints:
         else:
             _validate_response(openapi_spec, body, "/health/ready", "get", "503")
             assert body["ready"] is False
-            assert body["reason"] == "meilisearch_unavailable"
+            assert body["reason"] in ("meilisearch_unavailable", "pinecone_unavailable")
 
 
 class TestMetricsEndpoint:

@@ -446,14 +446,15 @@ def run_backfill(
 
     def index_one(kind: str, item: dict[str, Any]) -> None:
         payload = dict(item)
-        if kind == "file" and file_text is not None:
-            text = file_text(payload["owner_id"], payload["id"], payload.get("mime_type"))
-            if text:
-                payload["content_text"] = text
-                stats.add_file_text()
         upsert = backend.index_document if kind == "document" else backend.index_file
 
         def attempt() -> None:
+            # The body read is inside the retry: a storage error is as transient as a write error.
+            if kind == "file" and file_text is not None and "content_text" not in payload:
+                text = file_text(payload["owner_id"], payload["id"], payload.get("mime_type"))
+                if text:
+                    payload["content_text"] = text
+                    stats.add_file_text()
             limiter.wait()
             upsert(payload)
 
