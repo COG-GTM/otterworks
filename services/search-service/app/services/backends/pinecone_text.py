@@ -93,7 +93,24 @@ def term_coverage(text: str, terms: set[str]) -> float:
     if not terms:
         return 0.0
     present = {light_stem(word) for word in tokens(text)}
-    return len(terms & present) / len(terms)
+    return sum(any(_same_stem(term, word) for word in present) for term in terms) / len(terms)
+
+
+def _same_stem(a: str, b: str) -> bool:
+    """True when two light stems differ only in their last letter or two.
+
+    Pinecone stems ``text`` properly, so it matches ``policy`` to ``policies`` and
+    ``run`` to ``running`` where ``light_stem`` leaves ``policy``/``polici`` and
+    ``run``/``runn``.
+    """
+    if a == b:
+        return True
+    shorter, longer = sorted((a, b), key=len)
+    if len(shorter) < 3 or len(longer) - len(shorter) > 1:
+        return False
+    return longer.startswith(shorter) or (
+        len(shorter) >= 4 and longer.startswith(shorter[:-1])
+    )
 
 
 def rrf_fuse(

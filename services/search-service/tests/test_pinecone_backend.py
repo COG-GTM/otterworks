@@ -570,3 +570,18 @@ class TestInventory:
         for number in range(5):
             backend.index_document(_doc(f"d{number}", ALICE, "T", "c"))
         assert len(backend.parent_ids("document")) == 5
+
+
+@pytest.mark.parametrize(
+    ("text", "query", "expected"),
+    [
+        ("Our travel policies apply", "travel policy", 1.0),
+        ("Keep the service running", "run service", 1.0),
+        ("Travel notes", "travel policy", 0.5),
+        ("A carbon report", "car", 0.0),
+    ],
+)
+def test_term_coverage_follows_pinecone_stemming(text, query, expected):
+    from app.services.backends.pinecone_text import query_terms, term_coverage
+
+    assert term_coverage(text, query_terms(query)) == expected
