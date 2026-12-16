@@ -26,6 +26,8 @@ NS=otterworks-platform
 AWS_REGION="${AWS_REGION:-us-east-1}"
 RDS_SECRET_ID="${RDS_SECRET_ID:-otterworks/dev/rds/master}"
 RDS_CA_BUNDLE_URL="${RDS_CA_BUNDLE_URL:-https://truststore.pki.rds.amazonaws.com/${AWS_REGION}/${AWS_REGION}-bundle.pem}"
+# Run inside the check pod: line 1 of stdin is the password, the rest the bundle.
+RDS_TLS_CHECK='IFS= read -r PGPASSWORD && export PGPASSWORD && cat >/tmp/rds-ca.pem && exec psql -X -tA "sslmode=verify-full sslrootcert=/tmp/rds-ca.pem" -c "select 1"'
 
 log()  { echo "[pgbouncer] $*"; }
 fail() { echo "[pgbouncer] ERROR: $*" >&2; exit 1; }
@@ -112,6 +114,17 @@ rendered="$(sed -e "s#__RDS_HOST__#${RDS_HOST}#g" \
 # startup; folding the issued cert in restarts the pods onto a renewed one.
 tls_crt="$(kubectl -n "${NS}" get secret pgbouncer-tls -o jsonpath='{.data.tls\.crt}' 2>/dev/null || true)"
 checksum="$(printf '%s|%s|%s|%s' "${rendered}" "${DB_PASSWORD}" "${rds_ca}" "${tls_crt}" | sha256sum | cut -c1-16)"
+
+# verify-full fails closed, and the readiness probes only open the listener: a
+# bundle that cannot verify this endpoint would roll out "ready" pods that
+# refuse every query in place of working ones. Check chain and hostname the way
+# PgBouncer will, first. Password and bundle go over stdin, not the pod spec.
+log "checking that the RDS CA bundle verifies ${RDS_HOST}:${RDS_PORT}..."
+printf '%s\n%s\n' "${DB_PASSWORD}" "${rds_ca}" \
+  | kubectl -n "${NS}" run "pgbouncer-rds-tls-check-$$" --rm -i --quiet --restart=Never --image=postgres:15-alpine \
+      --env=PGHOST="${RDS_HOST}" --env=PGPORT="${RDS_PORT}" --env=PGUSER="${DB_USER}" --env=PGDATABASE=postgres \
+      --command -- sh -c "${RDS_TLS_CHECK}" >/dev/null \
+  || fail "the RDS CA bundle from ${RDS_CA_BUNDLE_URL} does not verify ${RDS_HOST}:${RDS_PORT}; nothing rolled out"
 
 log "applying pooler (host=${RDS_HOST} port=${RDS_PORT} user=${DB_USER})..."
 printf '%s' "${rendered}" | sed -e "s#__CONFIG_CHECKSUM__#${checksum}#g" | kubectl apply -f -

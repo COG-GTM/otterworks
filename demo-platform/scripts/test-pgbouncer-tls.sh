@@ -58,7 +58,10 @@ check "both pooler containers mount the cert and the RDS CA" \
   "$(q 'dep=[d for d in docs if d["kind"]=="Deployment"][0]; print(all({"tls","rds-ca"} <= {m["name"] for m in c["volumeMounts"]} for c in dep["spec"]["template"]["spec"]["containers"]))')" "True"
 
 echo "client connection strings"
-kubectl() { return 0; }   # pretend the pooler Service exists
+# The pooler Service exists, and its ConfigMap is whatever POOLER_INI holds.
+POOLER_INI="$(python3 -c 'import sys,yaml; print([d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"]=="ConfigMap"][0]["data"]["pgbouncer.ini"])' "${MANIFEST}")"
+TLS_POOLER_INI="${POOLER_INI}"
+kubectl() { case "$*" in *configmap*) printf '%s\n' "${POOLER_INI}" ;; esac; }
 warn() { :; }
 for script in scripts/lib/tenant-common.sh scripts/deploy-dev.sh; do
   # Run the script's own resolve_db_endpoint, not a copy of it.
@@ -70,6 +73,11 @@ for script in scripts/lib/tenant-common.sh scripts/deploy-dev.sh; do
   DB_VIA_PGBOUNCER=false; DB_CLIENT_SSLMODE=""
   resolve_db_endpoint
   check "${script}: client sslmode when wired straight to RDS" "${DB_CLIENT_SSLMODE}" "require"
+  # A pooler still on the old plaintext config would refuse require clients.
+  unset DB_VIA_PGBOUNCER; POOLER_INI="$(grep -v '^client_tls' <<<"${TLS_POOLER_INI}")"
+  resolve_db_endpoint
+  check "${script}: pooler without client TLS is bypassed" "${DB_ENDPOINT_HOST}:${DB_CLIENT_SSLMODE}" "rds.example:require"
+  POOLER_INI="${TLS_POOLER_INI}"
 
   # Every URL aimed at the endpoint must carry the sslmode; host/port-style
   # config must be paired with an SSLMODE key for the same service.
@@ -83,6 +91,13 @@ for script in scripts/lib/tenant-common.sh scripts/deploy-dev.sh; do
     "$(sed -n '/^    report-service)/,/;;/p' "${REPO_ROOT}/${script}" | grep -c 'config.SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_ENDPOINT_HOST}')" "1"
 done
 
+echo "installer"
+INSTALLER="${REPO_ROOT}/demo-platform/scripts/install-pgbouncer.sh"
+check_line="$(grep -n 'sh -c "${RDS_TLS_CHECK}"' "${INSTALLER}" | cut -d: -f1)"
+apply_line="$(grep -n 'kubectl apply -f -$' "${INSTALLER}" | tail -1 | cut -d: -f1)"
+check "RDS bundle is proven against RDS before rollout" "$([ -n "${check_line}" ] && [ "${check_line}" -lt "${apply_line}" ] && echo yes)" "yes"
+check "RDS check is verify-full" "$(grep -c '^RDS_TLS_CHECK=.*sslmode=verify-full' "${INSTALLER}")" "1"
+check "renewed pooler cert restarts the pods" "$(grep -c 'checksum=.*"${tls_crt}"' "${INSTALLER}")" "1"
 echo
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
