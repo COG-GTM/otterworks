@@ -6,7 +6,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -399,10 +399,10 @@ class _Cursor:
         self.rows = rows
         self.executed: list[tuple[str, tuple]] = []
 
-    def __enter__(self) -> _Cursor:
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *_: Any) -> None:
+    def __exit__(self, *_: object) -> None:
         return None
 
     def execute(self, sql: str, params: tuple = ()) -> None:
@@ -535,15 +535,98 @@ def test_checkpoint_rejects_other_sources_and_is_private(tmp_path):
     backfill.Checkpoint.load(path, "fake", restart=True, source="postgres:b")
 
 
-def test_source_label_omits_the_password():
-    label = backfill._source_label(
-        "host=db password=hunter2 dbname=ow", "files", "http://localhost:4566"
-    )
-    url_label = backfill._source_label("postgresql://ow:hunter2@db/ow", "files", "")
+def test_checkpoint_is_not_resumed_after_file_content_is_enabled(tmp_path, sources):
+    backend = FakeBackend()
 
-    assert "hunter2" not in label + url_label
-    assert label == "postgres:host=db dbname=ow|dynamodb:files@http://localhost:4566"
-    assert url_label == "postgres:postgresql://ow@db/ow|dynamodb:files@aws"
+    def run(file_text: Any) -> int:
+        return backfill.main(
+            ["--checkpoint", str(tmp_path / "cp.json"), "--rate", "0"],
+            backend=backend, sources=sources, target="fake", file_text=file_text,
+        )
+
+    assert run(None) == 0
+    with pytest.raises(SystemExit, match="written for sources"):
+        run(lambda *_: "body")
+
+
+def test_env_dsn_quotes_values_with_spaces_and_quotes(monkeypatch):
+    monkeypatch.delenv("BACKFILL_POSTGRES_DSN", raising=False)
+    for key, value in {
+        "POSTGRES_HOST": "db", "POSTGRES_PORT": "5432", "POSTGRES_USER": "ow",
+        "POSTGRES_DB": "ow", "POSTGRES_PASSWORD": "pa ss'w\\rd dbname=x",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    dsn = backfill._postgres_dsn(None)
+
+    assert dsn == (
+        "host='db' port='5432' dbname='ow' user='ow' password='pa ss\\'w\\\\rd dbname=x'"
+    )
+    conninfo = pytest.importorskip("psycopg.conninfo")
+    parsed = conninfo.conninfo_to_dict(dsn)
+    assert parsed["password"] == "pa ss'w\\rd dbname=x"
+    assert parsed["dbname"] == "ow"
+
+
+def test_urls_in_labels_lose_their_credentials():
+    assert backfill._without_userinfo("https://ops:s3cr@t@meili.example:7700/x?y=1") == (
+        "https://meili.example:7700/x?y=1"
+    )
+    assert backfill._without_userinfo("http://localhost:7700") == "http://localhost:7700"
+    label = backfill._source_label(
+        "dsn", "files", "http://key:secret@localstack:4566", parse=lambda _d: {}, region="r"
+    )
+    assert label == "postgres:|dynamodb:files@http://localstack:4566/r"
+
+
+def test_private_write_refuses_symlinks_and_tightens_existing_files(tmp_path):
+    existing = tmp_path / "report.json"
+    existing.write_text("old contents, longer than the new ones")
+    existing.chmod(0o644)
+
+    backfill._write_private(existing, "new")
+
+    assert existing.read_text() == "new"
+    assert existing.stat().st_mode & 0o777 == 0o600
+
+    target = tmp_path / "elsewhere"
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    with pytest.raises(OSError):
+        backfill._write_private(link, "secret")
+    assert not target.exists()
+
+
+def test_source_label_omits_the_password():
+    parsed = {
+        "host": "db", "dbname": "ow", "user": "ow", "password": "hunter2",
+        "sslpassword": "hunter3", "passfile": "/p", "hostaddr": "10.0.0.2", "port": None,
+    }
+
+    label = backfill._source_label(
+        "dsn", "files", "http://localhost:4566", parse=lambda _d: parsed, region="us-east-1"
+    )
+
+    assert label == (
+        "postgres:dbname=ow host=db hostaddr=10.0.0.2 user=ow"
+        "|dynamodb:files@http://localhost:4566/us-east-1"
+    )
+
+
+@pytest.mark.parametrize(
+    "dsn",
+    [
+        "host=db password='hun\\'ter2 x' dbname=ow user=ow",
+        "postgresql://ow:hunter2@db/ow",
+        "postgresql://db/?user=ow&password=hunter2&dbname=ow",
+    ],
+)
+def test_source_label_parses_quoted_and_uri_dsns(dsn):
+    pytest.importorskip("psycopg")
+
+    assert backfill._source_label(dsn, "files", "", region="eu-west-1") == (
+        "postgres:dbname=ow host=db user=ow|dynamodb:files@aws/eu-west-1"
+    )
 
 
 def test_files_table_defaults_to_the_file_service_setting(monkeypatch):

@@ -17,7 +17,8 @@ Modes:
               total; exit 1 on any missing or extra id
 
 Run with the search-service requirements installed plus a Postgres driver
-(``psycopg`` or ``psycopg2``). See services/search-service/README.md.
+(``psycopg`` or ``psycopg2``). ``--help`` lists the options and the
+environment variables they default to.
 """
 
 from __future__ import annotations
@@ -27,7 +28,6 @@ import json
 import logging
 import os
 import random
-import re
 import signal
 import sys
 import threading
@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit, urlunsplit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SEARCH_SERVICE_DIR = Path(
@@ -80,6 +81,12 @@ def _iso(value: Any) -> Any:
     return value.isoformat() if isinstance(value, datetime) else value
 
 
+NO_DRIVER = (
+    "search_backfill needs a Postgres driver: pip install 'psycopg[binary]' "
+    "(or psycopg2-binary)"
+)
+
+
 def _pg_connect(dsn: str) -> Any:
     try:
         import psycopg
@@ -90,10 +97,7 @@ def _pg_connect(dsn: str) -> Any:
     try:
         import psycopg2
     except ImportError as exc:
-        raise SystemExit(
-            "search_backfill needs a Postgres driver: pip install 'psycopg[binary]' "
-            "(or psycopg2-binary)"
-        ) from exc
+        raise SystemExit(NO_DRIVER) from exc
     return psycopg2.connect(dsn)
 
 
@@ -254,10 +258,11 @@ class DynamoFileSource:
 
 def _write_private(path: Path, text: str) -> None:
     """Write a file only its owner can read (ids and owner ids are in it)."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as handle:
+        os.fchmod(fd, 0o600)
+        handle.truncate()
         handle.write(text)
-    os.chmod(path, 0o600)
 
 
 def _empty_kind() -> dict[str, Any]:
@@ -621,16 +626,57 @@ def _postgres_dsn(explicit: str | None) -> str:
     port = os.getenv("POSTGRES_PORT", "5432")
     user = os.getenv("POSTGRES_USER", "otterworks")
     name = os.getenv("POSTGRES_DB", "otterworks")
-    dsn = f"host={host} port={port} dbname={name} user={user}"
+    settings = {"host": host, "port": port, "dbname": name, "user": user}
     password = os.getenv("POSTGRES_PASSWORD")
-    return f"{dsn} password={password}" if password else dsn
+    if password:
+        settings["password"] = password
+    return " ".join(f"{key}={_dsn_quote(value)}" for key, value in settings.items())
 
 
-def _source_label(dsn: str, table: str, endpoint_url: str) -> str:
-    """Identify the sources in the checkpoint, without the database password."""
-    dsn = re.sub(r"password\s*=\s*('[^']*'|\S+)", "", dsn)
-    dsn = re.sub(r"(://[^:/@\s]+):[^@\s]*@", r"\1@", dsn)
-    return f"postgres:{' '.join(dsn.split())}|dynamodb:{table}@{endpoint_url or 'aws'}"
+def _dsn_quote(value: str) -> str:
+    """Quote a libpq keyword value so spaces, quotes and backslashes survive."""
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{escaped}'"
+
+
+def _parse_dsn(dsn: str) -> dict[str, Any]:
+    """Split a keyword or URI connection string with the driver's own parser."""
+    try:
+        from psycopg.conninfo import conninfo_to_dict
+
+        return conninfo_to_dict(dsn)
+    except ImportError:
+        pass
+    try:
+        from psycopg2.extensions import parse_dsn
+    except ImportError as exc:
+        raise SystemExit(NO_DRIVER) from exc
+    return parse_dsn(dsn)
+
+
+def _source_label(
+    dsn: str,
+    table: str,
+    endpoint_url: str,
+    parse: Callable[[str], dict[str, Any]] = _parse_dsn,
+    region: str = "",
+) -> str:
+    """Identify the sources in the checkpoint by every connection setting but secrets."""
+    database = " ".join(
+        f"{key}={value}"
+        for key, value in sorted(parse(dsn).items())
+        if value not in (None, "") and "pass" not in key
+    )
+    endpoint = _without_userinfo(endpoint_url) or "aws"
+    return f"postgres:{database}|dynamodb:{table}@{endpoint}/{region}"
+
+
+def _without_userinfo(url: str) -> str:
+    """Drop ``user:password@`` from a URL before it is printed or checkpointed."""
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]))
 
 
 def _build_backend(name: str) -> tuple[Any, str, Any]:
@@ -640,7 +686,8 @@ def _build_backend(name: str) -> tuple[Any, str, Any]:
 
     config = AppConfig(search=SearchConfig(backend=name, shadow=False))
     meili = (
-        f"meili:{config.meilisearch.url}/{config.meilisearch.documents_index}"
+        f"meili:{_without_userinfo(config.meilisearch.url)}"
+        f"/{config.meilisearch.documents_index}"
         f"+{config.meilisearch.files_index}"
     )
     pinecone = f"pinecone:{config.pinecone.index_name}/{config.pinecone.namespace}"
@@ -732,12 +779,13 @@ def main(
     if sources is None:
         dsn = _postgres_dsn(args.postgres_dsn)
         endpoint_url = os.getenv("AWS_ENDPOINT_URL", "")
-        source_label = _source_label(dsn, args.files_table, endpoint_url)
+        region = os.getenv("AWS_REGION", "us-east-1")
+        source_label = _source_label(dsn, args.files_table, endpoint_url, region=region)
         sources = {
             "document": PostgresDocumentSource(dsn),
             "file": DynamoFileSource(
                 args.files_table,
-                region=os.getenv("AWS_REGION", "us-east-1"),
+                region=region,
                 endpoint_url=endpoint_url,
             ),
         }
@@ -782,7 +830,8 @@ def main(
 
         checkpoint = Checkpoint.load(
             _checkpoint_path(args.checkpoint, target), target,
-            restart=args.restart, source=source_label,
+            restart=args.restart,
+            source=f"{source_label}|file-content:{'on' if file_text else 'off'}",
         )
         print(f"Backfilling {target}; checkpoint {checkpoint.path}")
         if checkpoint.resumed:
