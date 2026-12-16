@@ -18,8 +18,17 @@ def object_key(owner_id: str, file_id: str) -> str:
     return f"files/{owner_id}/{file_id}"
 
 
+def _is_missing(exc: Exception) -> bool:
+    code = getattr(exc, "response", {}).get("Error", {}).get("Code", "")
+    return code in ("NoSuchKey", "404", "NotFound")
+
+
 class FileTextSource:
-    """Fetches a file's text for indexing. Never raises: a miss returns ``""``."""
+    """Fetches a file's text for indexing.
+
+    By default a miss or read error returns ``""``. With ``strict=True`` a read error
+    raises (a missing object still returns ``""``) so a batch job can retry it.
+    """
 
     def __init__(self, config: FileStoreConfig, client: Any | None = None) -> None:
         self.config = config
@@ -36,7 +45,13 @@ class FileTextSource:
             self._client = boto3.client("s3", **kwargs)
         return self._client
 
-    def fetch_text(self, owner_id: str, file_id: str, mime_type: str | None) -> str:
+    def fetch_text(
+        self,
+        owner_id: str,
+        file_id: str,
+        mime_type: str | None,
+        strict: bool = False,
+    ) -> str:
         if not owner_id or not file_id or not is_text_extractable(mime_type):
             return ""
         key = object_key(owner_id, file_id)
@@ -47,6 +62,8 @@ class FileTextSource:
                 logger.info("file_text_skipped_too_large", key=key, size=size)
                 return ""
             return extract_text(obj["Body"].read(), mime_type)
-        except Exception:
+        except Exception as exc:
             logger.warning("file_text_fetch_failed", key=key, exc_info=True)
+            if strict and not _is_missing(exc):
+                raise
             return ""
