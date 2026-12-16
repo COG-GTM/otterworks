@@ -137,6 +137,15 @@ class TestDualBackend:
         secondary.ping.return_value = False
         assert DualBackend(primary, secondary).ping() is True
 
+    def test_stats_exposes_primary_counts(self, pair):
+        primary, secondary = pair
+        dual = DualBackend(primary, secondary)
+        primary.stats.return_value = {"backend": "meili", "documents": 3, "files": 2}
+        secondary.stats.return_value = {"backend": "pinecone", "documents": 3, "files": 1}
+        stats = dual.stats()
+        assert (stats["documents"], stats["files"]) == (3, 2)
+        assert stats["secondary"]["files"] == 1
+
 
 class TestMeiliAdapter:
     def test_stats(self, meilisearch_service, mock_meilisearch_client):

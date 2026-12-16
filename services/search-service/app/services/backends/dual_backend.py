@@ -118,8 +118,11 @@ class DualBackend(SearchBackend):
         return result
 
     def stats(self) -> dict[str, Any]:
+        primary = self.primary.stats()
         return {
             "backend": self.name,
-            "primary": self.primary.stats(),
+            "documents": primary.get("documents", 0),
+            "files": primary.get("files", 0),
+            "primary": primary,
             "secondary": self._mirror("stats"),
         }
