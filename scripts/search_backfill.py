@@ -97,7 +97,9 @@ def _pg_connect(dsn: str) -> Any:
 
 
 class PostgresDocumentSource:
-    """Live rows (``is_deleted = false``) of document-service's ``documents`` table."""
+    """Rows of document-service's ``documents`` table that its list API returns."""
+
+    LIVE = "is_deleted = false AND is_template = false"
 
     def __init__(self, dsn: str, connect: Callable[[str], Any] = _pg_connect) -> None:
         self._dsn = dsn
@@ -124,7 +126,7 @@ class PostgresDocumentSource:
     def ids_by_owner(self) -> dict[str, set[str]]:
         owners: dict[str, set[str]] = {}
         for doc_id, owner_id in self._query(
-            "SELECT id::text, owner_id::text FROM documents WHERE is_deleted = false"
+            f"SELECT id::text, owner_id::text FROM documents WHERE {self.LIVE}"
         ):
             owners.setdefault(owner_id, set()).add(doc_id)
         return owners
@@ -132,7 +134,7 @@ class PostgresDocumentSource:
     def fetch_batch(self, after_id: str | None, batch_size: int) -> list[dict[str, Any]]:
         rows = self._query(
             "SELECT id::text, title, content, owner_id::text, created_at, updated_at "
-            "FROM documents WHERE is_deleted = false "
+            f"FROM documents WHERE {self.LIVE} "
             "AND (%s::uuid IS NULL OR id > %s::uuid) ORDER BY id LIMIT %s",
             (after_id, after_id, batch_size),
         )
