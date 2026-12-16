@@ -208,6 +208,14 @@ class TestMetrics:
             "ok": 1, "mismatch": 1, "overlap": 1, "latency": 1,
         }
 
+    def test_failed_shadow_query_still_counts_its_latency(self):
+        name = "search_service_shadow_query_duration_seconds_count"
+        before = _sample(name, operation="search", side="shadow")
+        shadow = _backend("pinecone", _response([]))
+        shadow.search.side_effect = TimeoutError("slow")
+        make_shadow_hook(shadow, run_async=False)("search", dict(KWARGS), _response(["a"]))
+        assert _sample(name, operation="search", side="shadow") - before == 1
+
 
 class TestShadowThroughTheApi:
     """SEARCH_BACKEND=dual with SEARCH_SHADOW=1, whatever mode the suite runs in."""

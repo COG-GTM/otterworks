@@ -101,11 +101,13 @@ def compare(
         try:
             shadow_response = getattr(shadow, operation)(**kwargs)
         except Exception as exc:  # noqa: BLE001 - any shadow failure is an outcome, not an error
+            shadow_seconds = time.monotonic() - started
             event.update(
                 outcome="error",
                 error=type(exc).__name__,
-                shadow_latency_ms=_ms(time.monotonic() - started),
+                shadow_latency_ms=_ms(shadow_seconds),
             )
+            SHADOW_LATENCY.labels(operation=operation, side="shadow").observe(shadow_seconds)
             SHADOW_QUERIES.labels(operation=operation, outcome="error").inc()
             logger.warning("search_shadow_compare", **event)
             return event
