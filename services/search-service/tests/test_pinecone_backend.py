@@ -581,6 +581,8 @@ class TestInventory:
         ("A carbon report", "car", 0.0),
         ("Sales forecast 2025", "sales forecast 2026", 2 / 3),
         ("Shopping cart", "card", 0.0),
+        ("Saved changes", "save changes", 1.0),
+        ("Review of pricing", "price reviews", 1.0),
     ],
 )
 def test_term_coverage_follows_pinecone_stemming(text, query, expected):

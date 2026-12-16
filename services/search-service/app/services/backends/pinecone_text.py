@@ -106,7 +106,7 @@ def _fold(stem: str) -> str:
     """
     if not stem.isalpha() or len(stem) < 4:
         return stem
-    if stem[-1] == stem[-2]:
+    if stem[-1] == stem[-2] or stem[-1] == "e":  # runn -> run, save -> sav (saved)
         return stem[:-1]
     if stem[-1] == "i":
         return stem[:-1] + "y"
