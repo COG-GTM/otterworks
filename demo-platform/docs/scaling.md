@@ -61,6 +61,10 @@ nodes or IPs.
   SQL-backed service at it. Wildcard routing (`* = host=<rds>`) passes the client's database
   name straight through, so `otterworks_<id>` still selects the tenant's own database and
   nothing is configured per tenant.
+- **TLS:** both ports accept TLS 1.3 only, so clients use `sslmode=require`; the RDS hop is
+  `verify-full` against AWS's RDS CA bundle. cert-manager renews `pgbouncer-tls` 30 days
+  before its yearly expiry, but PgBouncer reads it only at startup: **re-run
+  `scripts/install-pgbouncer.sh` inside that window** to roll the pods onto the renewed cert.
 - **Measured:** the same idle tenant, rewired, holds **1** server connection instead of 16 —
   16 client connections multiplexed onto it. Redeploy with `DB_VIA_PGBOUNCER=false` to compare.
 - **Ceiling:** `max_user_connections` (25 × 2 replicas transaction + 15 × 2 session = 80) is
