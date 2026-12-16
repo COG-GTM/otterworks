@@ -625,7 +625,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--postgres-dsn", help="default: $BACKFILL_POSTGRES_DSN or POSTGRES_* env")
     parser.add_argument(
-        "--files-table", default=os.getenv("FILE_METADATA_TABLE", "otterworks-file-metadata")
+        "--files-table",
+        default=os.getenv("FILE_METADATA_TABLE")
+        or os.getenv("DYNAMODB_TABLE")
+        or "otterworks-file-metadata",
+        help="default: $FILE_METADATA_TABLE, then file-service's $DYNAMODB_TABLE",
     )
     parser.add_argument("--report", help="write the --verify report as JSON to this path")
     parser.add_argument("--max-list", type=int, default=50, help="ids to print per mismatch list")
