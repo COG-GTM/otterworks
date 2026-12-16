@@ -49,6 +49,15 @@ CD_TTL="${CD_TTL:-72h}"
 log()  { echo "[tenant] $*"; }
 fail() { echo "[tenant] ERROR: $*" >&2; exit 1; }
 
+# The login POST carries the passcode in its body, so it is out on the wire
+# before the dashboard's HTTP->HTTPS redirect can answer. Refuse cleartext unless
+# a pre-TLS / nip.io install opts in explicitly.
+case "${OPS_HOST}" in
+  https://*) ;;
+  *) [ "${OPS_ALLOW_HTTP:-}" = true ] ||
+       fail "OPS_HOST must be https:// (got ${OPS_HOST}); set OPS_ALLOW_HTTP=true only for a pre-TLS install" ;;
+esac
+
 for bin in curl jq; do
   command -v "${bin}" >/dev/null 2>&1 || fail "${bin} is required"
 done
