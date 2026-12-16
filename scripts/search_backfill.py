@@ -709,6 +709,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
+# A bulk load does not need each write to be searchable before the next one.
+os.environ.setdefault("PINECONE_WRITE_WAIT_SECONDS", "0")
+
 def main(
     argv: list[str] | None = None,
     *,

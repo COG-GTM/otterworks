@@ -11,6 +11,7 @@ nothing.
 from __future__ import annotations
 
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -26,6 +27,7 @@ from app.services.backends.pinecone_text import (
     rrf_fuse,
     snippet,
     suggest_query,
+    term_coverage,
     tokens,
 )
 
@@ -44,6 +46,19 @@ SECONDS_PER_DAY = 86400
 # Chunks scoring below this cosine similarity are dropped so a query with no
 # real match returns nothing, as it does on MeiliSearch.
 DEFAULT_MIN_SEMANTIC_SCORE = 0.2
+# The full-text search matches a record on any one query word, so a multi-word
+# query pulls in records that share a single common word. A lexical match only
+# counts when the record contains at least this share of the query's terms;
+# looser matches are left to the semantic search.
+LEXICAL_MIN_COVERAGE = 0.75
+# Records whose title carries the query terms form a third ranking, weighted
+# above the body rankings, as MeiliSearch ranks ``title`` before ``content``.
+TITLE_WEIGHT = 2.0
+# Pinecone applies writes asynchronously. A single-item write waits up to this
+# many seconds for the record to be searchable, so a caller can search right
+# after indexing, as on MeiliSearch. Bulk jobs set PINECONE_WRITE_WAIT_SECONDS=0.
+DEFAULT_WRITE_WAIT_SECONDS = 5.0
+WRITE_WAIT_INTERVAL = 0.25
 # Stand-in query for a filter-only advanced search (a search needs a ranking clause).
 BROWSE_QUERY = "document"
 
@@ -80,6 +95,10 @@ class PineconeBackend(SearchBackend):
             self.min_semantic_score = float(os.environ["PINECONE_MIN_SEMANTIC_SCORE"])
         except (KeyError, ValueError):
             self.min_semantic_score = DEFAULT_MIN_SEMANTIC_SCORE
+        try:
+            self.write_wait_seconds = float(os.environ["PINECONE_WRITE_WAIT_SECONDS"])
+        except (KeyError, ValueError):
+            self.write_wait_seconds = DEFAULT_WRITE_WAIT_SECONDS
         self._client = client
         self._index: Any | None = None
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="pinecone-search")
@@ -203,6 +222,11 @@ class PineconeBackend(SearchBackend):
         )
         return list(response.matches or [])
 
+    @staticmethod
+    def _parent_key(match: Any) -> str:
+        parent = str(_get(match, "parent_id") or record_mapper.parent_id_of(str(match.id)))
+        return f"{_get(match, 'kind', '')}:{parent}"
+
     def _hybrid(self, query: str, flt: dict[str, Any], want: int) -> list[tuple[Any, float]]:
         """Fused parents as ``(best chunk, fused score)``, best first."""
         top_k = min(MAX_RESULTS, want * CHUNK_OVERFETCH)
@@ -213,27 +237,45 @@ class PineconeBackend(SearchBackend):
         semantic = {"type": "embed", "fields": [TEXT_FIELD], "query": query}
         jobs.append(self._pool.submit(self._query, semantic, flt, top_k, _HIT_FIELDS))
         result_lists = [job.result() for job in jobs]
-        result_lists[-1] = [
+        semantic_matches = [
             match for match in result_lists[-1]
             if float(match.score or 0.0) >= self.min_semantic_score
+        ]
+        terms = query_terms(query)
+        # Coverage is judged per parent, over all of its matched chunks, so a long
+        # document with the query words in different chunks still counts.
+        matched_text: dict[str, list[str]] = {}
+        for match in result_lists[0] if len(result_lists) > 1 else []:
+            matched_text.setdefault(self._parent_key(match), []).extend(
+                (str(_get(match, TITLE_FIELD, "")), str(_get(match, TEXT_FIELD, "")))
+            )
+        covered = {
+            key for key, texts in matched_text.items()
+            if term_coverage(" ".join(texts), terms) >= LEXICAL_MIN_COVERAGE
+        }
+        lexical_matches = [
+            match for match in (result_lists[0] if len(result_lists) > 1 else [])
+            if self._parent_key(match) in covered
+        ]
+        title_matches = [
+            match for match in lexical_matches
+            if term_coverage(str(_get(match, TITLE_FIELD, "")), terms) >= LEXICAL_MIN_COVERAGE
         ]
 
         best_chunk: dict[str, Any] = {}
         rankings: list[list[str]] = []
-        for matches in result_lists:
+        for matches in (lexical_matches, semantic_matches, title_matches):
             ranking: list[str] = []
             for match in matches:
-                parent = str(
-                    _get(match, "parent_id") or record_mapper.parent_id_of(str(match.id))
-                )
-                key = f"{_get(match, 'kind', '')}:{parent}"
+                key = self._parent_key(match)
                 if key in ranking:
                     continue
                 ranking.append(key)
                 # Lexical results come first, so their chunk supplies the snippet.
                 best_chunk.setdefault(key, match)
             rankings.append(ranking)
-        return [(best_chunk[key], score) for key, score in rrf_fuse(rankings)]
+        fused = rrf_fuse(rankings, weights=(1.0, 1.0, TITLE_WEIGHT))
+        return [(best_chunk[key], score) for key, score in fused]
 
     def _browse(self, flt: dict[str, Any]) -> list[tuple[Any, float]]:
         """Filter-only listing (no query): newest first, one record per parent."""
@@ -360,6 +402,36 @@ class PineconeBackend(SearchBackend):
                 {"chunk_index": {"$gte": len(records)}},
             ),
         )
+        self._wait_until_searchable(first)
+
+    def _wait_until_searchable(self, record: dict[str, Any]) -> None:
+        """Block until this version of a parent's first record is returned by search."""
+        owner_id = record.get("owner_id")
+        if self.write_wait_seconds <= 0 or not owner_id:
+            return
+        flt = _and(
+            {"owner_id": {"$eq": owner_id}},
+            {"parent_id": {"$eq": record["parent_id"]}},
+            {"kind": {"$eq": record["kind"]}},
+            {"chunk_index": {"$eq": 0}},
+        )
+        ranking = {"type": "embed", "fields": [TEXT_FIELD], "query": BROWSE_QUERY}
+        deadline = time.monotonic() + self.write_wait_seconds
+        while True:
+            try:
+                matches = self._query(ranking, flt, 1, ["updated_at", TEXT_FIELD])
+            except Exception:  # noqa: BLE001 - the write succeeded; only the wait failed
+                logger.warning("pinecone_write_wait_failed", parent_id=record["parent_id"])
+                return
+            if matches and all(
+                _get(matches[0], field) == record.get(field)
+                for field in ("updated_at", TEXT_FIELD)
+            ):
+                return
+            if time.monotonic() >= deadline:
+                logger.warning("pinecone_write_not_yet_searchable", parent_id=record["parent_id"])
+                return
+            time.sleep(WRITE_WAIT_INTERVAL)
 
     def index_document(self, document: dict[str, Any]) -> None:
         self._index_parent(record_mapper.document_to_records(document))

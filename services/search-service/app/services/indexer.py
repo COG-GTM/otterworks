@@ -39,9 +39,47 @@ class Indexer:
         self,
         search_service: SearchBackend,
         file_text: FileTextSource | None = None,
+        confirm_source: bool = False,
     ) -> None:
         self.search = search_service
         self.file_text = file_text
+        # Queue events are unordered and consumed by several workers, so an
+        # update can be applied after the delete that followed it. When set,
+        # an indexed event is undone if its source no longer exists.
+        self.confirm_source = confirm_source
+
+    @staticmethod
+    def _source_gone(doc_type: str, doc_id: str, owner_id: str) -> bool:
+        """True only when the source service says the item is deleted or trashed."""
+        if doc_type == "file":
+            url, headers = f"{FILE_SERVICE_URL}/api/v1/files/{doc_id}", {}
+        else:
+            url = f"{DOCUMENT_SERVICE_URL}/api/v1/documents/{doc_id}"
+            headers = {"X-User-ID": owner_id}
+        try:
+            resp = requests.get(url, headers=headers, timeout=FETCH_TIMEOUT)
+        except requests.RequestException:
+            logger.warning("indexer_source_check_failed", doc_id=doc_id, doc_type=doc_type)
+            return False
+        if resp.status_code == 404:
+            return True
+        if resp.status_code != 200 or doc_type != "file":
+            return False
+        try:
+            item = resp.json()
+        except ValueError:
+            return False
+        return isinstance(item, dict) and bool(item.get("is_trashed") or item.get("isTrashed"))
+
+    def _index_event(self, doc_type: str, data: dict[str, Any]) -> dict[str, Any]:
+        result = self.index_file(data) if doc_type == "file" else self.index_document(data)
+        if self.confirm_source and self._source_gone(
+            doc_type, str(data["id"]), str(data.get("owner_id", ""))
+        ):
+            logger.info("indexer_stale_event_undone", doc_id=data["id"], doc_type=doc_type)
+            self.search.delete(doc_type, str(data["id"]))
+            return {"status": "skipped", "id": data["id"], "type": doc_type}
+        return result
 
     def _content_text(self, payload: dict[str, Any]) -> str:
         """Text of the stored object: the caller's ``content_text`` or the S3 body."""
@@ -302,9 +340,9 @@ class Indexer:
         data = event.get("data", {})
 
         if action == "index_document":
-            return self.index_document(data)
+            return self._index_event("document", data)
         elif action == "index_file":
-            return self.index_file(data)
+            return self._index_event("file", data)
         elif action == "move_file":
             return self.move_file(data)
         elif action == "delete":
