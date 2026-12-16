@@ -138,5 +138,5 @@ browser-trusted certificate, then redeploy tenants (they already default to
 --host-suffix ${DEMO_SUFFIX}) and browse https://ops.${DOMAIN_ROOT}.
 If the dashboard was installed with ingress.https.enabled=false, re-enable it:
     helm upgrade demo-platform demo-platform/helm/demo-platform -n otterworks-platform \\
-      --reuse-values --set ingress.https.enabled=true
+      --reuse-values --set ingress.https.enabled=true --set dashboard.host=${OPS_HOST}
 DONE
