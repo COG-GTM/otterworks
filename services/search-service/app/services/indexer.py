@@ -49,17 +49,16 @@ class Indexer:
         self.confirm_source = confirm_source
 
     @staticmethod
-    def _document_listed(owner_id: str, doc_id: str, title: str | None) -> bool | None:
+    def _document_listed(owner_id: str, doc_id: str) -> bool | None:
         """Whether document-service lists the document for its owner; None if unknown.
 
         Reading one document needs the owner's token, so the internal list
         endpoint (the one ``/reindex`` reads) is used instead.
+        The stored title is never sent as a filter: it is user-controlled text.
         """
         page = 1
         while True:
             params: dict[str, Any] = {"owner_id": owner_id, "page": page, "size": SOURCE_PAGE_SIZE}
-            if title:
-                params["title"] = title
             try:
                 resp = requests.get(
                     f"{DOCUMENT_SERVICE_URL}/api/v1/documents/",
@@ -90,11 +89,7 @@ class Indexer:
             owner_id = str(data.get("owner_id") or "")
             if not owner_id:
                 return False
-            # The title filter keeps the common case to one request; a miss is
-            # confirmed against the owner's full list, since the title may be stale.
-            if cls._document_listed(owner_id, doc_id, data.get("title")):
-                return False
-            return cls._document_listed(owner_id, doc_id, None) is False
+            return cls._document_listed(owner_id, doc_id) is False
         try:
             # Internal service-to-service call; plain HTTP like every other call in this module.
             # nosemgrep: python.lang.security.audit.insecure-transport.requests.request-with-http.request-with-http

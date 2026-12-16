@@ -543,9 +543,9 @@ class TestStaleQueueEvents:
             result = indexer.process_event(self.EVENT)
         assert result["status"] == "skipped"
         backend.delete.assert_called_once_with("document", "doc-9")
-        assert get.call_count == 2
-        assert get.call_args_list[0].kwargs["params"]["title"] == "Gone"
-        assert "title" not in get.call_args_list[1].kwargs["params"]
+        assert get.call_count == 1
+        # The stored title is user text and must not reach the list filter.
+        assert "title" not in get.call_args.kwargs["params"]
         assert get.call_args.kwargs["params"]["owner_id"] == "user-1"
 
     def test_source_error_keeps_the_write(self):
