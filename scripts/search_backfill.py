@@ -805,7 +805,10 @@ def main(
             if use_text and file_text is None:
                 from app.services.file_source import FileTextSource
 
-                file_text = FileTextSource(config.files).fetch_text
+                _source = FileTextSource(config.files)
+
+                def file_text(owner_id: str, file_id: str, mime_type: str | None) -> str:
+                    return _source.fetch_text(owner_id, file_id, mime_type, strict=True)
             elif not use_text:
                 file_text = None
         target = target or getattr(backend, "name", "backend")
