@@ -179,7 +179,7 @@ resolve_db_endpoint() {
   # straight there unless every pod has the TLS mounts (one <> per pod without).
   local pooler_tls
   pooler_tls="$(kubectl -n "${PGBOUNCER_NAMESPACE:-otterworks-platform}" get pods -l app=pgbouncer \
-      -o jsonpath='{range .items[*]}<{.spec.volumes[?(@.name=="tls")].secret.secretName}>{end}' 2>/dev/null)"
+      -o jsonpath='{range .items[*]}<{.spec.volumes[?(@.name=="tls")].secret.secretName}>{end}' 2>/dev/null || true)"
   if [[ "${pooler_tls}" != "<pgbouncer-tls>"* || "${pooler_tls}" == *"<>"* ]]; then
     warn "not every pgbouncer pod serves TLS yet; wiring services straight to RDS (upgrade with demo-platform/scripts/install-pgbouncer.sh)"
     return 0

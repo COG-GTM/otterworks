@@ -63,7 +63,7 @@ echo "client connection strings"
 TLS_SECRET="$(python3 -c 'import sys,yaml; d=[d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"]=="Deployment"][0]; print([v for v in d["spec"]["template"]["spec"]["volumes"] if v["name"]=="tls"][0]["secret"]["secretName"])' "${MANIFEST}")"
 ALL_TLS="<${TLS_SECRET}><${TLS_SECRET}>"
 POOLER_PODS="${ALL_TLS}"
-kubectl() { case "$*" in *pods*) printf '%s' "${POOLER_PODS}" ;; esac; }
+kubectl() { case "$*" in *pods*) [ -z "${PODS_LOOKUP_FAILS:-}" ] || return 1; printf '%s' "${POOLER_PODS}" ;; esac; }
 warn() { :; }
 for script in scripts/lib/tenant-common.sh scripts/deploy-dev.sh; do
   # Run the script's own resolve_db_endpoint, not a copy of it.
@@ -81,6 +81,10 @@ for script in scripts/lib/tenant-common.sh scripts/deploy-dev.sh; do
     POOLER_PODS="${pods}"; resolve_db_endpoint
     check "${script}: pooler pods '${pods}' are bypassed" "${DB_ENDPOINT_HOST}:${DB_CLIENT_SSLMODE}" "rds.example:require"
   done
+  # Callers run under set -e (teardown-tenant.sh); a failed pod lookup must not
+  # abort them before they fall back to RDS.
+  check "${script}: failed pod lookup falls back to RDS" \
+    "$(set -e; PODS_LOOKUP_FAILS=1; resolve_db_endpoint >/dev/null 2>&1; echo "${DB_ENDPOINT_HOST}")" "rds.example"
   # A cert renewal rollout: old and new pods all serve TLS.
   POOLER_PODS="<${TLS_SECRET}><${TLS_SECRET}><${TLS_SECRET}>"; resolve_db_endpoint
   check "${script}: pooler used during a TLS-to-TLS rollout" "${DB_ENDPOINT_HOST}" "pgbouncer.otterworks-platform.svc.cluster.local"
