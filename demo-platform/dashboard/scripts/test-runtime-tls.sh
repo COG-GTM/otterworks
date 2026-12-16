@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # ------------------------------------------------------------------------------
-# Checks that the dashboard's runtime image can negotiate hybrid post-quantum
-# TLS key exchange (X25519MLKEM768) for its outbound AWS/Kubernetes calls.
-# Node's bundled OpenSSL must be 3.5+; Node 20 (OpenSSL 3.0) fails this.
+# Checks that the dashboard's runtime image negotiates hybrid post-quantum TLS
+# key exchange (X25519MLKEM768) with Node's *default* client settings -- the
+# same defaults the AWS SDK and Kubernetes client use for outbound calls.
+# A local TLS server that accepts only X25519MLKEM768 is started inside the
+# image and a default `tls.connect` must complete the handshake against it.
+# Node 20 (OpenSSL 3.0) fails this.
 #
 # Usage: test-runtime-tls.sh [image]   (builds the Dockerfile if no image given)
+# Needs docker and the openssl CLI (for a throwaway localhost certificate).
 # ------------------------------------------------------------------------------
 set -euo pipefail
 
@@ -15,19 +19,36 @@ if [ -z "$IMAGE" ]; then
   docker build -q -t "$IMAGE" "$DASHBOARD_DIR" >/dev/null
 fi
 
-docker run --rm --entrypoint node "$IMAGE" -e '
+CERT_DIR="$(mktemp -d)"
+trap 'rm -rf "$CERT_DIR"' EXIT
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 1 \
+  -subj /CN=localhost -keyout "$CERT_DIR/key.pem" -out "$CERT_DIR/cert.pem" 2>/dev/null
+chmod 0755 "$CERT_DIR" && chmod 0644 "$CERT_DIR"/*.pem
+
+docker run --rm -v "$CERT_DIR:/certs:ro" --entrypoint node "$IMAGE" -e '
+const fs = require("node:fs");
 const tls = require("node:tls");
-const [maj, min] = process.versions.openssl.split(".").map(Number);
 console.log(`node ${process.version}, openssl ${process.versions.openssl}`);
-if (maj < 3 || (maj === 3 && min < 5)) {
-  console.error("FAIL - bundled OpenSSL is older than 3.5");
-  process.exit(1);
-}
+const fail = (msg) => { console.error(`FAIL - ${msg}`); process.exit(1); };
+const cert = fs.readFileSync("/certs/cert.pem");
+let server;
 try {
-  tls.createSecureContext({ ecdhCurve: "X25519MLKEM768:X25519" });
+  server = tls.createServer({
+    key: fs.readFileSync("/certs/key.pem"),
+    cert,
+    ecdhCurve: "X25519MLKEM768",
+    minVersion: "TLSv1.3",
+  });
 } catch (e) {
-  console.error(`FAIL - X25519MLKEM768 is not a supported TLS group: ${e.message}`);
-  process.exit(1);
+  fail(`X25519MLKEM768 is not a supported TLS group: ${e.message}`);
 }
-console.log("ok   - X25519MLKEM768 hybrid key exchange is available");
+server.on("secureConnection", (s) => s.end());
+server.listen(0, "127.0.0.1", () => {
+  const sock = tls.connect({ port: server.address().port, host: "127.0.0.1", servername: "localhost", ca: cert }, () => {
+    console.log(`ok   - default client negotiated ${sock.getProtocol()} with X25519MLKEM768`);
+    sock.destroy();
+    server.close();
+  });
+  sock.on("error", (e) => fail(`default client did not negotiate X25519MLKEM768: ${e.message}`));
+});
 '
