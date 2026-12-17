@@ -443,4 +443,11 @@ describe('verifyAccessToken', () => {
     const token = await createToken({});
     await expect(verifyAccessToken(token, OIDC)).rejects.toThrow();
   });
+
+  it('rejects every token when no client secret is configured', async () => {
+    const token = await createToken({ sub: 'u-1' });
+    await expect(verifyAccessToken(token, { ...OIDC, clientSecret: '' })).rejects.toThrow(
+      'OIDC client secret is not configured',
+    );
+  });
 });

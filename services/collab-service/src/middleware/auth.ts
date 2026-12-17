@@ -28,6 +28,9 @@ export async function verifyAccessToken(
   token: string,
   oidc: OidcSettings,
 ): Promise<AuthenticatedUser> {
+  if (!oidc.clientSecret) {
+    throw new Error('OIDC client secret is not configured');
+  }
   const { payload } = await jwtVerify(
     token,
     new TextEncoder().encode(oidc.clientSecret),
