@@ -41,7 +41,11 @@
   },
   "overrides": {
     "@grpc/grpc-js": "^1.14.4",
+    "browserslist": "^4.28.7",
+    "cross-spawn": "^7.1.1",
+    "handlebars": "^4.7.10",
     "protobufjs": "^7.6.1",
+    "proxy-addr": "^2.0.8",
     "ws": "^8.21.0"
   },
   "devDependencies": {
