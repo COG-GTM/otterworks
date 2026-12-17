@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows.Input;
 
 namespace OtterWorks.Desktop.Mvvm
 {
@@ -23,6 +24,10 @@ namespace OtterWorks.Desktop.Mvvm
         protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
         {
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+
+            // Commands rely on CommandManager.RequerySuggested; re-evaluate CanExecute as soon as
+            // view-model state changes instead of waiting for the next input event.
+            CommandManager.InvalidateRequerySuggested();
         }
     }
 }
