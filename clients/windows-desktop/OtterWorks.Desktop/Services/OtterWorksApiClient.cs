@@ -97,15 +97,18 @@ namespace OtterWorks.Desktop.Services
             {
                 response = await _http.SendAsync(request).ConfigureAwait(false);
             }
-#if NETFRAMEWORK
             catch (HttpRequestException ex)
             {
+#if NETFRAMEWORK
                 string detail = ex.Message;
 #else
-            catch (HttpRequestException)
-            {
-                // SocketsHttpHandler reports socket-level text; keep the .NET Framework 4.8 wording.
-                string detail = "An error occurred while sending the request.";
+                // SocketsHttpHandler reports socket-level text when the backend is unreachable;
+                // keep the .NET Framework 4.8 wording for those failures.
+                string detail =
+                    ex.HttpRequestError == HttpRequestError.ConnectionError ||
+                    ex.HttpRequestError == HttpRequestError.NameResolutionError
+                        ? "An error occurred while sending the request."
+                        : ex.Message;
 #endif
                 throw new ApiException(
                     0,
