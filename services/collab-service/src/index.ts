@@ -131,7 +131,12 @@ const collabManager = setupCollaborationHandlers(
 const wss = new WebSocketServer({ noServer: true });
 wss.on('connection', (conn, req) => {
   setupWSConnection(conn, req);
-  logger.info({ url: req.url }, 'y-websocket_client_connected');
+  const parsedUrl = new URL(req.url || '/', 'http://localhost');
+  parsedUrl.searchParams.delete('token');
+  logger.info(
+    { url: `${parsedUrl.pathname}${parsedUrl.search}` },
+    'y-websocket_client_connected',
+  );
 });
 
 // Route WebSocket upgrades: Socket.IO paths go to Socket.IO, all others to y-websocket
