@@ -13,8 +13,10 @@ spring:
   flyway:
     enabled: false
 
-jwt:
-  secret: test-jwt-secret-otterworks-must-be-at-least-32-bytes-long-for-hmac
+oidc:
+  issuer: http://auth-service.test
+  client-id: otterworks-test
+  client-secret: test-oidc-client-secret-otterworks-must-be-32-bytes-long
   access-token-expiry: 3600
   refresh-token-expiry: 2592000
 

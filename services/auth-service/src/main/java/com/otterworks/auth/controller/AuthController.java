@@ -10,7 +10,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -45,24 +46,24 @@ public class AuthController {
   }
 
   @GetMapping("/profile")
-  public ResponseEntity<UserDTO> getProfile(Authentication authentication) {
-    UUID userId = UUID.fromString((String) authentication.getPrincipal());
+  public ResponseEntity<UserDTO> getProfile(@AuthenticationPrincipal Jwt principal) {
+    UUID userId = UUID.fromString(principal.getSubject());
     UserDTO profile = userService.getProfile(userId);
     return ResponseEntity.ok(profile);
   }
 
   @PutMapping("/profile")
   public ResponseEntity<UserDTO> updateProfile(
-      Authentication authentication, @Valid @RequestBody UpdateProfileRequest request) {
-    UUID userId = UUID.fromString((String) authentication.getPrincipal());
+      @AuthenticationPrincipal Jwt principal, @Valid @RequestBody UpdateProfileRequest request) {
+    UUID userId = UUID.fromString(principal.getSubject());
     UserDTO profile = userService.updateProfile(userId, request);
     return ResponseEntity.ok(profile);
   }
 
   @PostMapping("/change-password")
   public ResponseEntity<Void> changePassword(
-      Authentication authentication, @Valid @RequestBody ChangePasswordRequest request) {
-    UUID userId = UUID.fromString((String) authentication.getPrincipal());
+      @AuthenticationPrincipal Jwt principal, @Valid @RequestBody ChangePasswordRequest request) {
+    UUID userId = UUID.fromString(principal.getSubject());
     authService.changePassword(userId, request);
     return ResponseEntity.noContent().build();
   }
@@ -87,8 +88,8 @@ public class AuthController {
   }
 
   @PostMapping("/logout")
-  public ResponseEntity<Void> logout(Authentication authentication) {
-    UUID userId = UUID.fromString((String) authentication.getPrincipal());
+  public ResponseEntity<Void> logout(@AuthenticationPrincipal Jwt principal) {
+    UUID userId = UUID.fromString(principal.getSubject());
     authService.logout(userId);
     return ResponseEntity.noContent().build();
   }

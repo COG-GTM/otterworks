@@ -5,7 +5,8 @@ import com.otterworks.auth.dto.UserSettingsDTO;
 import com.otterworks.auth.service.UserSettingsService;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -19,16 +20,16 @@ public class SettingsController {
   }
 
   @GetMapping
-  public ResponseEntity<UserSettingsDTO> getSettings(Authentication authentication) {
-    UUID userId = UUID.fromString((String) authentication.getPrincipal());
+  public ResponseEntity<UserSettingsDTO> getSettings(@AuthenticationPrincipal Jwt principal) {
+    UUID userId = UUID.fromString(principal.getSubject());
     UserSettingsDTO settings = settingsService.getSettings(userId);
     return ResponseEntity.ok(settings);
   }
 
   @PatchMapping
   public ResponseEntity<UserSettingsDTO> updateSettings(
-      Authentication authentication, @RequestBody UpdateSettingsRequest request) {
-    UUID userId = UUID.fromString((String) authentication.getPrincipal());
+      @AuthenticationPrincipal Jwt principal, @RequestBody UpdateSettingsRequest request) {
+    UUID userId = UUID.fromString(principal.getSubject());
     UserSettingsDTO settings = settingsService.updateSettings(userId, request);
     return ResponseEntity.ok(settings);
   }

@@ -132,7 +132,29 @@ class AuthControllerIntegrationTest {
 
   @Test
   void profile_shouldRejectUnauthenticatedRequest() throws Exception {
-    mockMvc.perform(get("/api/v1/auth/profile")).andExpect(status().isForbidden());
+    mockMvc.perform(get("/api/v1/auth/profile")).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void profile_shouldRejectRefreshTokenAsBearer() throws Exception {
+    String registerResponse =
+        mockMvc
+            .perform(
+                post("/api/v1/auth/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        """
+                        {"email": "bearer@otterworks.dev", "password": "password123", "displayName": "Bearer User"}
+                        """))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String refreshToken = objectMapper.readTree(registerResponse).get("refreshToken").asText();
+
+    mockMvc
+        .perform(get("/api/v1/auth/profile").header("Authorization", "Bearer " + refreshToken))
+        .andExpect(status().isUnauthorized());
   }
 
   @Test

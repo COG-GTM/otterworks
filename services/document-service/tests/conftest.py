@@ -1,12 +1,15 @@
 """Shared test fixtures."""
 
 import os
+import secrets
+import time
 import uuid
 from collections.abc import AsyncGenerator, Callable
 
-import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient, Request
+from joserfc import jwt
+from joserfc.jwk import OctKey
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.db.base import Base
@@ -16,10 +19,30 @@ from app.models.document import Comment, Document, DocumentVersion, Template  # 
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
-# app.api.documents._get_jwt_secret() reads this at request time. Set it here, before any
-# test module is imported, so token signing does not depend on collection order.
-TEST_JWT_SECRET = "test-jwt-secret-for-unit-tests-pad32"  # noqa: S105
-os.environ.setdefault("JWT_SECRET", TEST_JWT_SECRET)
+# app.api.documents reads the OIDC settings at request time. Set them here, before any
+# test module is imported, so token validation does not depend on collection order.
+TEST_OIDC_ISSUER = "http://auth-service.test"
+TEST_OIDC_CLIENT_ID = "otterworks-test"
+TEST_OIDC_CLIENT_SECRET = secrets.token_hex(32)
+os.environ["OIDC_ISSUER"] = TEST_OIDC_ISSUER
+os.environ["OIDC_CLIENT_ID"] = TEST_OIDC_CLIENT_ID
+os.environ["OIDC_CLIENT_SECRET"] = TEST_OIDC_CLIENT_SECRET
+
+
+def make_access_token(
+    user_id: uuid.UUID | str, secret: str = TEST_OIDC_CLIENT_SECRET, **claims: object
+) -> str:
+    """Sign an OIDC access token the way auth-service issues them."""
+    payload = {
+        "iss": TEST_OIDC_ISSUER,
+        "aud": [TEST_OIDC_CLIENT_ID],
+        "sub": str(user_id),
+        "iat": int(time.time()),
+        "exp": int(time.time()) + 3600,
+        "type": "access",
+        **claims,
+    }
+    return jwt.encode({"alg": "HS256"}, payload, OctKey.import_key(secret))
 
 engine = create_async_engine(TEST_DATABASE_URL, echo=False)
 TestingSessionLocal = async_sessionmaker(
@@ -48,7 +71,7 @@ def bearer_auth(user_id: uuid.UUID) -> Callable[[Request], Request]:
     A request that sets its own ``Authorization`` header keeps it; one passing
     ``auth=None`` is sent unauthenticated.
     """
-    token = jwt.encode({"user_id": str(user_id)}, TEST_JWT_SECRET, algorithm="HS256")
+    token = make_access_token(user_id)
 
     def _apply(request: Request) -> Request:
         request.headers.setdefault("Authorization", f"Bearer {token}")

@@ -33,9 +33,10 @@ def test_garbage_token_is_rejected(service):
 
 @pytest.mark.asyncio
 async def test_share_endpoint_round_trip(client, owner_id: uuid.UUID, monkeypatch):
-    # tests/test_documents_api.py sets JWT_SECRET at import time, which switches the
+    # tests/conftest.py sets OIDC_CLIENT_SECRET at import time, which switches the
     # app off the X-User-ID fallback for the whole session. Drop it here so the
-    # identity path this test exercises is the same whichever tests ran first.
+    # identity path this test exercises is the X-User-ID fallback.
+    monkeypatch.delenv("OIDC_CLIENT_SECRET", raising=False)
     monkeypatch.delenv("JWT_SECRET", raising=False)
     created = await client.post(
         "/api/v1/documents/",

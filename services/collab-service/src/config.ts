@@ -7,9 +7,10 @@ export interface Config {
     db: number;
     keyPrefix: string;
   };
-  jwt: {
-    secret: string;
+  oidc: {
     issuer: string;
+    clientId: string;
+    clientSecret: string;
   };
   cors: {
     origins: string[];
@@ -39,9 +40,10 @@ export function loadConfig(): Config {
       db: parseInt(process.env.REDIS_DB || '0', 10),
       keyPrefix: process.env.REDIS_KEY_PREFIX || 'collab:',
     },
-    jwt: {
-      secret: process.env.JWT_SECRET || 'otterworks-dev-secret',
-      issuer: process.env.JWT_ISSUER || 'otterworks-auth-service',
+    oidc: {
+      issuer: process.env.OIDC_ISSUER || 'http://auth-service:8081',
+      clientId: process.env.OIDC_CLIENT_ID || 'otterworks',
+      clientSecret: process.env.OIDC_CLIENT_SECRET || process.env.JWT_SECRET || '',
     },
     cors: {
       origins: (
