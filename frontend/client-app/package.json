@@ -55,7 +55,6 @@
     "linkify-it": "^5.0.1",
     "prosemirror-view": "^1.42.3",
     "socket.io-parser": "^4.2.7",
-    "tar": "^8.0.2",
     "ws": "^8.23.0"
   },
   "devDependencies": {
