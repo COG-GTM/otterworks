@@ -12,7 +12,7 @@ import com.otterworks.auth.entity.RefreshToken;
 import com.otterworks.auth.entity.User;
 import com.otterworks.auth.repository.RefreshTokenRepository;
 import com.otterworks.auth.repository.UserRepository;
-import com.otterworks.auth.security.JwtTokenProvider;
+import com.otterworks.auth.security.OidcTokenService;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -23,13 +23,14 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
   @Mock private UserRepository userRepository;
   @Mock private PasswordEncoder passwordEncoder;
-  @Mock private JwtTokenProvider jwtTokenProvider;
+  @Mock private OidcTokenService tokenService;
   @Mock private RefreshTokenRepository refreshTokenRepository;
 
   @InjectMocks private AuthService authService;
@@ -62,11 +63,10 @@ class AuthServiceTest {
               u.setId(UUID.randomUUID());
               return u;
             });
-    when(jwtTokenProvider.generateAccessToken(any(User.class))).thenReturn("access-token");
-    when(jwtTokenProvider.generateRefreshToken(any(User.class))).thenReturn("refresh-token");
-    when(jwtTokenProvider.extractJti("refresh-token")).thenReturn("jti-123");
-    when(jwtTokenProvider.getAccessTokenExpiry()).thenReturn(3600L);
-    when(jwtTokenProvider.getRefreshTokenExpiry()).thenReturn(2592000L);
+    when(tokenService.generateAccessToken(any(User.class))).thenReturn("access-token");
+    when(tokenService.generateRefreshToken(any(User.class))).thenReturn(refreshJwt("jti-123"));
+    when(tokenService.getAccessTokenExpiry()).thenReturn(3600L);
+    when(tokenService.getRefreshTokenExpiry()).thenReturn(2592000L);
     when(refreshTokenRepository.save(any(RefreshToken.class)))
         .thenAnswer(inv -> inv.getArgument(0));
 
@@ -102,11 +102,10 @@ class AuthServiceTest {
     when(userRepository.findByEmail("test@otterworks.dev")).thenReturn(Optional.of(testUser));
     when(passwordEncoder.matches("password123", testUser.getPasswordHash())).thenReturn(true);
     when(userRepository.save(any(User.class))).thenReturn(testUser);
-    when(jwtTokenProvider.generateAccessToken(testUser)).thenReturn("access-token");
-    when(jwtTokenProvider.generateRefreshToken(testUser)).thenReturn("refresh-token");
-    when(jwtTokenProvider.extractJti("refresh-token")).thenReturn("jti-456");
-    when(jwtTokenProvider.getAccessTokenExpiry()).thenReturn(3600L);
-    when(jwtTokenProvider.getRefreshTokenExpiry()).thenReturn(2592000L);
+    when(tokenService.generateAccessToken(testUser)).thenReturn("access-token");
+    when(tokenService.generateRefreshToken(testUser)).thenReturn(refreshJwt("jti-456"));
+    when(tokenService.getAccessTokenExpiry()).thenReturn(3600L);
+    when(tokenService.getRefreshTokenExpiry()).thenReturn(2592000L);
     when(refreshTokenRepository.save(any(RefreshToken.class)))
         .thenAnswer(inv -> inv.getArgument(0));
 
@@ -172,5 +171,9 @@ class AuthServiceTest {
     assertThatThrownBy(() -> authService.changePassword(testUser.getId(), request))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Current password is incorrect");
+  }
+
+  private static Jwt refreshJwt(String jti) {
+    return Jwt.withTokenValue("refresh-token").header("alg", "HS256").jti(jti).build();
   }
 }

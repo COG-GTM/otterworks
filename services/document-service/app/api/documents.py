@@ -5,11 +5,13 @@ import os
 import random
 from uuid import UUID
 
-import jwt
 import redis as redis_lib
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
+from joserfc import jwt
+from joserfc.errors import JoseError
+from joserfc.jwk import OctKey
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,24 +67,37 @@ async def _maybe_inject_latency() -> None:
         await asyncio.sleep(delay)
 
 
-def _get_jwt_secret() -> str:
-    return os.environ.get("JWT_SECRET", "")
+def _oidc_client_secret() -> str:
+    return os.environ.get("OIDC_CLIENT_SECRET") or os.environ.get("JWT_SECRET", "")
 
 
 def _extract_user_id(request: Request) -> UUID | None:
-    """Extract user ID from the Authorization JWT."""
+    """Extract the user ID from the ``sub`` claim of a validated OIDC access token."""
     auth_header = request.headers.get("Authorization")
     if auth_header and auth_header.startswith("Bearer "):
         token = auth_header[len("Bearer "):]
-        secret = _get_jwt_secret()
+        secret = _oidc_client_secret()
         if secret:
+            claims_registry = jwt.JWTClaimsRegistry(
+                iss={
+                    "essential": True,
+                    "value": os.environ.get("OIDC_ISSUER", "http://auth-service:8081"),
+                },
+                aud={
+                    "essential": True,
+                    "value": os.environ.get("OIDC_CLIENT_ID", "otterworks"),
+                },
+                sub={"essential": True},
+                exp={"essential": True},
+            )
             try:
-                payload = jwt.decode(token, secret, algorithms=["HS256", "HS384"])
-                user_id_str = payload.get("user_id") or payload.get("sub")
-                if user_id_str:
-                    return UUID(str(user_id_str))
-            except (jwt.PyJWTError, ValueError):
+                decoded = jwt.decode(token, OctKey.import_key(secret), algorithms=["HS256"])
+                claims_registry.validate(decoded.claims)
+                if decoded.claims.get("type") != "refresh":
+                    return UUID(str(decoded.claims["sub"]))
+            except (JoseError, ValueError):
                 pass
+            raise HTTPException(status_code=401, detail="Invalid access token")
         else:
             forwarded_user_id = request.headers.get("X-User-ID")
             if forwarded_user_id:

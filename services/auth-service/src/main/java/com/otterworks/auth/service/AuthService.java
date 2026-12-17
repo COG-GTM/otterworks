@@ -8,7 +8,7 @@ import com.otterworks.auth.entity.RefreshToken;
 import com.otterworks.auth.entity.User;
 import com.otterworks.auth.repository.RefreshTokenRepository;
 import com.otterworks.auth.repository.UserRepository;
-import com.otterworks.auth.security.JwtTokenProvider;
+import com.otterworks.auth.security.OidcTokenService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Set;
@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,17 +27,17 @@ public class AuthService {
 
   private final UserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
-  private final JwtTokenProvider jwtTokenProvider;
+  private final OidcTokenService tokenService;
   private final RefreshTokenRepository refreshTokenRepository;
 
   public AuthService(
       UserRepository userRepository,
       PasswordEncoder passwordEncoder,
-      JwtTokenProvider jwtTokenProvider,
+      OidcTokenService tokenService,
       RefreshTokenRepository refreshTokenRepository) {
     this.userRepository = userRepository;
     this.passwordEncoder = passwordEncoder;
-    this.jwtTokenProvider = jwtTokenProvider;
+    this.tokenService = tokenService;
     this.refreshTokenRepository = refreshTokenRepository;
   }
 
@@ -77,8 +78,9 @@ public class AuthService {
 
   @Transactional
   public AuthResponse refreshToken(String token) {
-    String jti = jwtTokenProvider.extractJti(token);
-    String userId = jwtTokenProvider.validateRefreshTokenAndGetUserId(token);
+    Jwt refreshJwt = tokenService.validateRefreshToken(token);
+    String jti = refreshJwt.getId();
+    String userId = refreshJwt.getSubject();
 
     RefreshToken storedToken =
         refreshTokenRepository
@@ -126,22 +128,21 @@ public class AuthService {
   }
 
   private AuthResponse buildAuthResponse(User user) {
-    String accessToken = jwtTokenProvider.generateAccessToken(user);
-    String refreshTokenStr = jwtTokenProvider.generateRefreshToken(user);
+    String accessToken = tokenService.generateAccessToken(user);
+    Jwt refreshJwt = tokenService.generateRefreshToken(user);
 
-    String jti = jwtTokenProvider.extractJti(refreshTokenStr);
     RefreshToken refreshToken = new RefreshToken();
     refreshToken.setUser(user);
-    refreshToken.setTokenId(jti);
+    refreshToken.setTokenId(refreshJwt.getId());
     refreshToken.setExpiresAt(
-        Instant.now().plus(jwtTokenProvider.getRefreshTokenExpiry(), ChronoUnit.SECONDS));
+        Instant.now().plus(tokenService.getRefreshTokenExpiry(), ChronoUnit.SECONDS));
     refreshTokenRepository.save(refreshToken);
 
     return new AuthResponse(
         accessToken,
-        refreshTokenStr,
+        refreshJwt.getTokenValue(),
         "Bearer",
-        jwtTokenProvider.getAccessTokenExpiry(),
+        tokenService.getAccessTokenExpiry(),
         new AuthResponse.UserDto(
             user.getId().toString(), user.getEmail(), user.getDisplayName(), user.getAvatarUrl()));
   }

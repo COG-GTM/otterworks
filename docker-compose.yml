@@ -71,6 +71,9 @@ services:
       SPRING_DATASOURCE_USERNAME: otterworks
       SPRING_DATASOURCE_PASSWORD: otterworks_dev
       JWT_SECRET: ${JWT_SECRET:-otterworks-local-dev-jwt-secret-change-me-in-production}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://auth-service:8081}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-otterworks}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-${JWT_SECRET:-otterworks-local-dev-jwt-secret-change-me-in-production}}
     depends_on:
       postgres:
         condition: service_healthy
@@ -168,6 +171,9 @@ services:
       DOC_SVC_AWS_ENDPOINT_URL: http://localstack:4566
       DOC_SVC_SNS_ENABLED: 'true'
       JWT_SECRET: ${JWT_SECRET:-otterworks-local-dev-jwt-secret-change-me-in-production}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://auth-service:8081}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-otterworks}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-${JWT_SECRET:-otterworks-local-dev-jwt-secret-change-me-in-production}}
     depends_on:
       postgres:
         condition: service_healthy
@@ -208,6 +214,9 @@ services:
       OTEL_SERVICE_NAME: collab-service
       HTTP_PORT: 8084
       JWT_SECRET: ${JWT_SECRET:-otterworks-local-dev-jwt-secret-change-me-in-production}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://auth-service:8081}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-otterworks}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-${JWT_SECRET:-otterworks-local-dev-jwt-secret-change-me-in-production}}
     depends_on:
       redis:
         condition: service_healthy

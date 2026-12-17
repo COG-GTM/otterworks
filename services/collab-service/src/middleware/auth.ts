@@ -1,4 +1,4 @@
-import jwt from 'jsonwebtoken';
+import { jwtVerify } from 'jose';
 import type { Socket } from 'socket.io';
 import type { ExtendedError } from 'socket.io/dist/namespace';
 import type { Logger } from 'pino';
@@ -14,17 +14,46 @@ export interface AuthenticatedSocket extends Socket {
   user?: AuthenticatedUser;
 }
 
-interface JwtPayload {
-  sub: string;
-  email?: string;
-  name?: string;
-  display_name?: string;
-  roles?: string[];
-  iat?: number;
-  exp?: number;
+export interface OidcSettings {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
 }
 
-export function createAuthMiddleware(jwtSecret: string, logger: Logger) {
+/**
+ * Validates an OIDC access token (HS256, signed with the OIDC client secret per OIDC Core 1.0
+ * section 10.1): signature, issuer, audience, expiry and subject. Refresh tokens are rejected.
+ */
+export async function verifyAccessToken(
+  token: string,
+  oidc: OidcSettings,
+): Promise<AuthenticatedUser> {
+  if (!oidc.clientSecret) {
+    throw new Error('OIDC client secret is not configured');
+  }
+  const { payload } = await jwtVerify(
+    token,
+    new TextEncoder().encode(oidc.clientSecret),
+    {
+      issuer: oidc.issuer,
+      audience: oidc.clientId,
+      algorithms: ['HS256'],
+      requiredClaims: ['sub', 'exp'],
+    },
+  );
+  if (payload.type === 'refresh') {
+    throw new Error('Refresh tokens cannot be used for collaboration sessions');
+  }
+  return {
+    userId: payload.sub as string,
+    email: (payload.email as string) || '',
+    displayName:
+      (payload.name as string) || (payload.display_name as string) || 'Anonymous',
+    roles: (payload.roles as string[]) || [],
+  };
+}
+
+export function createAuthMiddleware(oidc: OidcSettings, logger: Logger) {
   return (socket: Socket, next: (err?: ExtendedError) => void): void => {
     const token =
       socket.handshake.auth?.token ||
@@ -36,28 +65,22 @@ export function createAuthMiddleware(jwtSecret: string, logger: Logger) {
       return;
     }
 
-    try {
-      const decoded = jwt.verify(token, jwtSecret) as JwtPayload;
-
-      (socket as AuthenticatedSocket).user = {
-        userId: decoded.sub,
-        email: decoded.email || '',
-        displayName: decoded.name || decoded.display_name || 'Anonymous',
-        roles: decoded.roles || [],
-      };
-
-      logger.debug(
-        { socketId: socket.id, userId: decoded.sub },
-        'connection_authenticated',
-      );
-      next();
-    } catch (err) {
-      logger.warn(
-        { socketId: socket.id, error: (err as Error).message },
-        'connection_rejected: invalid token',
-      );
-      next(new Error('Invalid or expired token'));
-    }
+    verifyAccessToken(token, oidc)
+      .then((user) => {
+        (socket as AuthenticatedSocket).user = user;
+        logger.debug(
+          { socketId: socket.id, userId: user.userId },
+          'connection_authenticated',
+        );
+        next();
+      })
+      .catch((err: Error) => {
+        logger.warn(
+          { socketId: socket.id, error: err.message },
+          'connection_rejected: invalid token',
+        );
+        next(new Error('Invalid or expired token'));
+      });
   };
 }
 

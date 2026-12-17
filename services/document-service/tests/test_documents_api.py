@@ -1,18 +1,13 @@
 """Tests for document API endpoints."""
 
-import os
+import secrets
+import time
 import uuid
 
-import jwt
 import pytest
 from httpx import AsyncClient
 
-TEST_JWT_SECRET = "test-jwt-secret-for-unit-tests-pad32"  # noqa: S105
-os.environ.setdefault("JWT_SECRET", TEST_JWT_SECRET)
-
-
-def _make_jwt(user_id: str) -> str:
-    return jwt.encode({"user_id": user_id}, TEST_JWT_SECRET, algorithm="HS256")
+from tests.conftest import make_access_token
 
 
 @pytest.mark.asyncio
@@ -233,7 +228,7 @@ async def test_export_document_markdown(client: AsyncClient, owner_id: uuid.UUID
 async def test_create_document_via_jwt(client: AsyncClient):
     """Create a document without owner_id in the body, using JWT instead."""
     user_id = uuid.uuid4()
-    token = _make_jwt(str(user_id))
+    token = make_access_token(user_id)
     resp = await client.post(
         "/api/v1/documents/",
         json={"title": "JWT Doc", "content": "Created via JWT"},
@@ -246,17 +241,37 @@ async def test_create_document_via_jwt(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_create_document_via_jwt_hs384(client: AsyncClient):
-    """Create a document using an HS384-signed JWT (matches auth-service algorithm)."""
-    user_id = uuid.uuid4()
-    token = jwt.encode({"sub": str(user_id)}, TEST_JWT_SECRET, algorithm="HS384")
-    resp = await client.post(
-        "/api/v1/documents/",
-        json={"title": "HS384 Doc"},
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        ({"iss": "http://evil.test"}, "wrong issuer"),
+        ({"aud": ["another-client"]}, "wrong audience"),
+        ({"exp": int(time.time()) - 60}, "expired"),
+        ({"type": "refresh"}, "refresh token"),
+        ({"secret": secrets.token_hex(32)}, "wrong signing secret"),
+    ],
+)
+async def test_create_document_rejects_invalid_oidc_token(
+    client: AsyncClient, overrides: dict, reason: str
+):
+    """Tokens failing OIDC claim validation do not identify a caller."""
+    token = make_access_token(uuid.uuid4(), **overrides)
+    resp = await client.get(
+        f"/api/v1/documents/{uuid.uuid4()}",
         headers={"Authorization": f"Bearer {token}"},
     )
-    assert resp.status_code == 201
-    assert resp.json()["owner_id"] == str(user_id)
+    assert resp.status_code == 401, reason
+
+
+@pytest.mark.asyncio
+async def test_list_documents_rejects_refresh_token(client: AsyncClient):
+    """A refresh token must not fall through to the unscoped document listing."""
+    token = make_access_token(uuid.uuid4(), type="refresh")
+    resp = await client.get(
+        "/api/v1/documents/",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 401
 
 
 @pytest.mark.asyncio

@@ -2,13 +2,12 @@ import express from 'express';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { WebSocketServer } from 'ws';
-import jwt from 'jsonwebtoken';
 import cors from 'cors';
 import helmet from 'helmet';
 import pino from 'pino';
 import { loadConfig } from './config';
 import { MetricsCollector } from './metrics';
-import { createAuthMiddleware } from './middleware/auth';
+import { createAuthMiddleware, verifyAccessToken } from './middleware/auth';
 import { RedisAdapter } from './services/redis-adapter';
 import { DocumentStore } from './services/document-store';
 import { AwarenessService } from './services/awareness';
@@ -91,8 +90,8 @@ const io = new SocketIOServer(httpServer, {
   pingTimeout: 20000,
 });
 
-// JWT auth middleware for WebSocket
-io.use(createAuthMiddleware(config.jwt.secret, logger));
+// OIDC access-token middleware for WebSocket
+io.use(createAuthMiddleware(config.oidc, logger));
 
 // Initialize services
 const redisAdapter = new RedisAdapter(
@@ -141,7 +140,7 @@ httpServer.on('upgrade', (request, socket, head) => {
     return;
   }
 
-  // JWT authentication for y-websocket connections
+  // OIDC access-token authentication for y-websocket connections
   const url = new URL(request.url || '', `http://${request.headers.host}`);
   const token =
     url.searchParams.get('token') ||
@@ -154,18 +153,17 @@ httpServer.on('upgrade', (request, socket, head) => {
     return;
   }
 
-  try {
-    jwt.verify(token, config.jwt.secret);
-  } catch {
-    logger.warn('y-websocket_connection_rejected: invalid token');
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    socket.destroy();
-    return;
-  }
-
-  wss.handleUpgrade(request, socket, head, (ws) => {
-    wss.emit('connection', ws, request);
-  });
+  verifyAccessToken(token, config.oidc)
+    .then(() => {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    })
+    .catch(() => {
+      logger.warn('y-websocket_connection_rejected: invalid token');
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+    });
 });
 
 // Start presence cleanup with document eviction callback

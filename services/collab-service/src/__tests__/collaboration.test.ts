@@ -1,21 +1,36 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { createServer } from 'http';
 import { io as clientIO, Socket as ClientSocket } from 'socket.io-client';
-import jwt from 'jsonwebtoken';
+import { randomBytes } from 'crypto';
+import { SignJWT } from 'jose';
 import * as Y from 'yjs';
 import { CollaborationManager } from '../handlers/collaboration';
 import { DocumentStore } from '../services/document-store';
 import { AwarenessService } from '../services/awareness';
 import { PresenceHandler } from '../handlers/presence';
 import { MetricsCollector } from '../metrics';
-import { createAuthMiddleware } from '../middleware/auth';
+import { createAuthMiddleware, verifyAccessToken } from '../middleware/auth';
 import { RedisAdapter } from '../services/redis-adapter';
 
-const JWT_SECRET = 'test-secret-key-for-unit-tests';
+const OIDC = {
+  issuer: 'http://auth-service.test',
+  clientId: 'otterworks-test',
+  clientSecret: randomBytes(32).toString('hex'),
+};
 let PORT: number;
 
-function createToken(payload: Record<string, unknown>): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '1h' }); // nosemgrep: javascript.jsonwebtoken.security.jwt-hardcode.hardcoded-jwt-secret
+function createToken(
+  payload: Record<string, unknown>,
+  overrides: Partial<typeof OIDC> = {},
+): Promise<string> {
+  const oidc = { ...OIDC, ...overrides };
+  return new SignJWT({ type: 'access', ...payload })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuer(oidc.issuer)
+    .setAudience(oidc.clientId)
+    .setIssuedAt()
+    .setExpirationTime('1h')
+    .sign(new TextEncoder().encode(oidc.clientSecret));
 }
 
 const mockRedis = {
@@ -65,7 +80,7 @@ describe('CollaborationManager', () => {
       cors: { origin: '*' },
     });
 
-    io.use(createAuthMiddleware(JWT_SECRET, mockLogger));
+    io.use(createAuthMiddleware(OIDC, mockLogger));
 
     metrics = new MetricsCollector();
     awareness = new AwarenessService(mockLogger);
@@ -101,15 +116,17 @@ describe('CollaborationManager', () => {
     jest.clearAllMocks();
   });
 
-  function connectClient(userId: string, displayName: string): Promise<ClientSocket> {
+  async function connectClient(
+    userId: string,
+    displayName: string,
+  ): Promise<ClientSocket> {
+    const token = await createToken({
+      sub: userId,
+      name: displayName,
+      email: `${userId}@test.com`,
+      roles: ['user'],
+    });
     return new Promise((resolve, reject) => {
-      const token = createToken({
-        sub: userId,
-        name: displayName,
-        email: `${userId}@test.com`,
-        roles: ['user'],
-      });
-
       const client = clientIO(`http://localhost:${PORT}`, {
         auth: { token },
         transports: ['websocket'],
@@ -147,6 +164,19 @@ describe('CollaborationManager', () => {
         client.disconnect();
         done();
       });
+    });
+
+    it('should reject a refresh token', async () => {
+      const token = await createToken({ sub: 'user-refresh', type: 'refresh' });
+      const client = clientIO(`http://localhost:${PORT}`, {
+        auth: { token },
+        transports: ['websocket'],
+      });
+      const err = await new Promise<Error>((resolve) =>
+        client.on('connect_error', resolve),
+      );
+      expect(err.message).toContain('Invalid or expired token');
+      client.disconnect();
     });
 
     it('should accept connections with a valid token', async () => {
@@ -372,5 +402,52 @@ describe('CollaborationManager', () => {
       client1.disconnect();
       client2.disconnect();
     });
+  });
+});
+
+describe('verifyAccessToken', () => {
+  it('returns the user from validated OIDC claims', async () => {
+    const token = await createToken({
+      sub: 'u-1',
+      email: 'u1@test.com',
+      name: 'U One',
+      roles: ['USER'],
+    });
+    await expect(verifyAccessToken(token, OIDC)).resolves.toEqual({
+      userId: 'u-1',
+      email: 'u1@test.com',
+      displayName: 'U One',
+      roles: ['USER'],
+    });
+  });
+
+  it('rejects a token issued by another issuer', async () => {
+    const token = await createToken({ sub: 'u-1' }, { issuer: 'http://evil.test' });
+    await expect(verifyAccessToken(token, OIDC)).rejects.toThrow();
+  });
+
+  it('rejects a token for another audience', async () => {
+    const token = await createToken({ sub: 'u-1' }, { clientId: 'another-client' });
+    await expect(verifyAccessToken(token, OIDC)).rejects.toThrow();
+  });
+
+  it('rejects a token signed with another secret', async () => {
+    const token = await createToken(
+      { sub: 'u-1' },
+      { clientSecret: randomBytes(32).toString('hex') },
+    );
+    await expect(verifyAccessToken(token, OIDC)).rejects.toThrow();
+  });
+
+  it('rejects a token without a subject', async () => {
+    const token = await createToken({});
+    await expect(verifyAccessToken(token, OIDC)).rejects.toThrow();
+  });
+
+  it('rejects every token when no client secret is configured', async () => {
+    const token = await createToken({ sub: 'u-1' });
+    await expect(verifyAccessToken(token, { ...OIDC, clientSecret: '' })).rejects.toThrow(
+      'OIDC client secret is not configured',
+    );
   });
 });
