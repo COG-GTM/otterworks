@@ -264,6 +264,17 @@ async def test_create_document_rejects_invalid_oidc_token(
 
 
 @pytest.mark.asyncio
+async def test_list_documents_rejects_refresh_token(client: AsyncClient):
+    """A refresh token must not fall through to the unscoped document listing."""
+    token = make_access_token(uuid.uuid4(), type="refresh")
+    resp = await client.get(
+        "/api/v1/documents/",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_create_document_x_user_id_header_ignored(client: AsyncClient):
     """X-User-Id header alone is not trusted (prevents identity spoofing)."""
     user_id = uuid.uuid4()

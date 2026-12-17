@@ -97,6 +97,7 @@ def _extract_user_id(request: Request) -> UUID | None:
                     return UUID(str(decoded.claims["sub"]))
             except (JoseError, ValueError):
                 pass
+            raise HTTPException(status_code=401, detail="Invalid access token")
         else:
             forwarded_user_id = request.headers.get("X-User-ID")
             if forwarded_user_id:
