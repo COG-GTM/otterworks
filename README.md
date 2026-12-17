@@ -144,7 +144,7 @@ Run `make help` to list all available commands. Key targets:
 | `make build` | Build all service Docker images |
 | `make logs` | Tail logs for all services |
 | `make dev-web` | Backend in Docker + client-app web dev server (HMR) on :3000 |
-| `make dev-admin` | Backend in Docker + admin dashboard dev server (HMR) on :4200 (needs Node 22.22.3+) |
+| `make dev-admin` | Backend in Docker + admin dashboard dev server (HMR) on :4200 (needs Node ^22.22.3 or ^24.15.0+) |
 | `make dev-android` | Backend in Docker + build, sync, and run the Android app (Capacitor) |
 | `make dev-electron` | Backend in Docker + build and launch the Electron desktop app |
 | `make test` | Run tests for all services |
