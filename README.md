@@ -63,7 +63,7 @@ make down
 | App | Framework | Port | Description |
 |-----|-----------|------|-------------|
 | Web App | React 18 / Vite SPA | 3000 | Main user-facing application (served by nginx in production) |
-| Admin Dashboard | Angular 17 | 4200 | Administrative interface |
+| Admin Dashboard | Angular 22 (Node.js 22) | 4200 | Administrative interface |
 | Mobile (Android/iOS) | Capacitor | — | Native shells wrapping the Web App SPA; see [`frontend/client-app`](frontend/client-app/) |
 
 ## Architecture
@@ -144,7 +144,7 @@ Run `make help` to list all available commands. Key targets:
 | `make build` | Build all service Docker images |
 | `make logs` | Tail logs for all services |
 | `make dev-web` | Backend in Docker + client-app web dev server (HMR) on :3000 |
-| `make dev-admin` | Backend in Docker + admin dashboard dev server (HMR) on :4200 |
+| `make dev-admin` | Backend in Docker + admin dashboard dev server (HMR) on :4200 (needs Node 22.22+) |
 | `make dev-android` | Backend in Docker + build, sync, and run the Android app (Capacitor) |
 | `make dev-electron` | Backend in Docker + build and launch the Electron desktop app |
 | `make test` | Run tests for all services |

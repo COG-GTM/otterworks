@@ -132,8 +132,8 @@ OtterWorks is a collaborative file storage and document editing platform (functi
 - **Key Patterns**: App Router, Server Components, TanStack Query, Zustand state management, Tailwind CSS, Playwright E2E tests
 
 ### 12. Admin Dashboard (`frontend/admin-dashboard/`)
-- **Language**: TypeScript 5.4
-- **Framework**: Angular 17
+- **Language**: TypeScript 6.0
+- **Framework**: Angular 22
 - **Purpose**: Admin-facing dashboard. User management, system metrics, audit log viewer, feature flags.
 - **Key Patterns**: Standalone components, NgRx signals, Angular Material, RxJS, Karma/Jasmine tests
 
