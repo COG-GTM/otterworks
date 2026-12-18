@@ -22,9 +22,11 @@ async function refresh() {
   attemptedAt = Date.now();
   pending = (async () => {
     try {
+      const tracked = cache.prs.map(pr => pr.number).filter(number => Number.isSafeInteger(number) && number > 0 && ![1312, 1313].includes(number));
       const query = `query { repository(owner:"COG-GTM", name:"otterworks") {
         one: pullRequest(number:1312) { ...MigrationPR }
         two: pullRequest(number:1313) { ...MigrationPR }
+        ${tracked.map(number => `tracked${number}: pullRequest(number:${number}) { ...MigrationPR }`).join('\n')}
         later: pullRequests(first:100, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...MigrationPR } }
       } } fragment MigrationPR on PullRequest {
         number title url state isDraft baseRefName headRefName reviewDecision updatedAt body
@@ -40,14 +42,14 @@ async function refresh() {
       const repo = response.data?.repository;
       if (!repo || (!repo.one && !repo.two && !repo.later)) throw new Error('No GitHub data');
       // GraphQL can return partial data: retain missing records, update successful ones.
-      const incoming = [repo.one, repo.two, ...(repo.later?.nodes || [])].filter(Boolean).map(pr => ({
+      const incoming = [repo.one, repo.two, ...tracked.map(number => repo[`tracked${number}`]), ...(repo.later?.nodes || [])].filter(Boolean).map(pr => ({
         ...pr, statusCheckRollup: pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes || []
       }));
       // Only the two assigned PRs and explicitly tagged migration steps are included.
       // Unrelated desktop branches and PRs must never appear in this dashboard.
       const unique = new Map([...cache.prs, ...incoming].map(pr => [pr.number, pr]));
       const prs = [...unique.values()].filter(pr => [1312, 1313].includes(pr.number) || /^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi.test(pr.body || '')).map(({ body, commits, ...pr }) => ({ ...pr, body: body?.match(/^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi)?.[0] || '' }));
-      const complete = !response.errors?.length && repo.one && repo.two && repo.later;
+      const complete = !response.errors?.length && repo.one && repo.two && repo.later && tracked.every(number => repo[`tracked${number}`]);
       cache = { prs, lastSuccess: complete ? new Date().toISOString() : cache.lastSuccess, error: complete ? null : 'GitHub returned partial data. Available PRs updated; missing PRs retain their previous state.' };
       try {
         await mkdir(cacheDir, { recursive: true, mode: 0o700 });

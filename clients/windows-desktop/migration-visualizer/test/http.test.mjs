@@ -17,12 +17,15 @@ test('HTTP refresh rereads the shared source, preserves private data, and fails 
   const feed = JSON.parse(await readFile(path.join(root, 'status.json'), 'utf8'));
   feed.actions[2].detail = 'A decision may mention ```json in its own text.';
   await writeFile(feedPath, JSON.stringify(feed));
+  await mkdir(path.join(sandbox, 'cache'), { mode: 0o700 });
+  await writeFile(path.join(sandbox, 'cache/github.json'), JSON.stringify({ prs: [{ number: 1501, state: 'OPEN', body: 'Migration-Step: 4' }], lastSuccess: null, error: null }));
   await writeFile(path.join(bin, 'gh'), `#!/usr/bin/env node
 import { appendFileSync, existsSync } from 'node:fs';
 appendFileSync(${JSON.stringify(path.join(sandbox, 'calls'))}, 'call\\n');
+appendFileSync(${JSON.stringify(path.join(sandbox, 'queries'))}, process.argv.join(' '));
 const pr = number => ({number,title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',commits:{nodes:[]}});
 const partial = existsSync(${JSON.stringify(path.join(sandbox, 'partial'))});
-const repository = partial ? {one:{...pr(1312),title:'Fresh partial PR'},two:null,later:{nodes:[{...pr(1500),body:'Migration-Step: 3',baseRefName:'a-stacked-pr-branch'}]}} : {one:pr(1312),two:pr(1313),later:{nodes:[]}};
+const repository = partial ? {one:{...pr(1312),title:'Fresh partial PR'},two:null,later:{nodes:[{...pr(1500),body:'Migration-Step: 3',baseRefName:'a-stacked-pr-branch'}]}} : {one:pr(1312),two:pr(1313),tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4'},later:{nodes:[]}};
 setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? {errors:[{message:'One PR unavailable'}]} : {})})); if (partial) process.exitCode = 1; }, 300);
 `, { mode: 0o700 });
   const probe = net.createServer();
@@ -56,6 +59,8 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(first.sync.error, null);
   assert.ok(first.sync.lastSuccess);
   assert.equal(first.counts.review, 2);
+  assert.equal(first.steps[3].status, 'complete', 'tracked PR updates even outside the recent discovery window');
+  assert.match(await readFile(path.join(sandbox, 'queries'), 'utf8'), /tracked1501: pullRequest\(number:1501\)/);
   assert.equal(first.actions[0].status, 'open');
   assert.equal(first.actions[2].detail, feed.actions[2].detail);
   assert.ok(!JSON.stringify(first).includes('DO NOT EXPOSE'));
