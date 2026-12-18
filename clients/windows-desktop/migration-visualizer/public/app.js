@@ -58,6 +58,7 @@ function renderSteps() {
 
 function render() {
   const focused = document.activeElement;
+  const focusCardId = focused?.closest('.action-card')?.id;
   const focusRoot = focused?.closest('#metrics, #mini-roadmap, #mini-actions, #action-list, #step-list, #detail');
   const focusIndex = focusRoot ? [...focusRoot.querySelectorAll('button, a, input')].indexOf(focused) : -1;
   const focusKey = focused?.getAttribute('data-step') || focused?.getAttribute('data-action') || focused?.getAttribute('href') || focused?.textContent;
@@ -102,7 +103,8 @@ function render() {
   const dialog = document.querySelector('#step-dialog');
   if (dialog.open) showStep(dialog.dataset.stepId);
   if (focusRoot && !focused.isConnected) {
-    const candidates = [...focusRoot.querySelectorAll('button, a, input')];
+    const scope = focusCardId ? document.getElementById(focusCardId) : focusRoot;
+    const candidates = [...(scope?.querySelectorAll('button, a, input') || [])];
     const replacement = (focused.id && document.getElementById(focused.id)) || candidates.find(el => (el.getAttribute('data-step') || el.getAttribute('data-action') || el.getAttribute('href') || el.textContent) === focusKey) || candidates[focusIndex];
     (replacement || document.querySelector('#page-title')).focus({ preventScroll: true });
   }
