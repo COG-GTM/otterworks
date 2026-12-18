@@ -70,6 +70,8 @@ function render() {
   document.querySelector('#loading').hidden = true;
   document.querySelector('#content').hidden = false;
   renderSteps();
+  const dialog = document.querySelector('#step-dialog');
+  if (dialog.open) showStep(dialog.dataset.stepId);
 }
 
 function showStep(id) {
@@ -81,7 +83,9 @@ function showStep(id) {
   const pending = checks.filter(c => (c.status && c.status !== 'COMPLETED') || ['PENDING', 'EXPECTED'].includes(c.state)).length;
   const checkText = !checks.length ? 'No CI results reported' : failed ? `${failed} failing check(s)` : pending ? `${pending} check(s) pending` : 'Reported checks passed / skipped';
   document.querySelector('#detail').innerHTML = `<div class="eyebrow">STEP ${String(step.id).padStart(2, '0')} / ${esc(step.phase)}</div><h2 id="detail-title">${esc(step.title)}</h2>${badge(step.status)}<p class="detail-description">${esc(step.description)}</p><h3>What done looks like</h3><p>${esc(step.evidence)}</p>${step.note ? `<div class="info-strip">${esc(step.note)}</div>` : ''}<h3>Depends on</h3><p>${step.depends.length ? step.depends.map(id => `${String(id).padStart(2, '0')} · ${esc(data.steps.find(s => s.id === id).title)}`).join('<br>') : 'No earlier migration step. This is the foundation.'}</p><h3>Who is involved</h3><p>${esc(step.owner)}</p>${pr ? `<div class="pr-detail"><span class="eyebrow">PULL REQUEST #${pr.number}</span><h3>${esc(pr.title)}</h3><p>${esc(pr.headRefName)} → ${esc(pr.baseRefName)}</p><p>${esc(checkText)} · ${esc(pr.reviewDecision || 'Review not decided')}</p>${prLink(pr.number, 'Open pull request & recordings')}</div>` : step.pr ? `<div class="info-strip">Live details unavailable. ${prLink(step.pr, 'Check the pull request')}</div>` : '<div class="info-strip">No tagged pull request yet. Future migration PRs appear automatically when their description includes “Migration-Step: N”.</div>'}`;
-  document.querySelector('#step-dialog').showModal();
+  const dialog = document.querySelector('#step-dialog');
+  dialog.dataset.stepId = step.id;
+  if (!dialog.open) dialog.showModal();
 }
 
 async function load() {
