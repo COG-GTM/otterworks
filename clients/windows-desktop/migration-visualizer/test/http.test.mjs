@@ -60,6 +60,10 @@ else console.log(JSON.stringify({number:Number(args[2]),title:'Fixture migration
   assert.equal(updated.actions[2].status, 'resolved');
   assert.equal(updated.steps[2].status, 'working');
   assert.equal(updated.feed.updatedAt, feed.updatedAt);
+  await writeFile(feedPath, JSON.stringify({ ...feed, actions: [null] }));
+  const invalid = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(invalid.sync.feedError, true);
+  assert.equal(invalid.sync.sharedFeed, false);
   await writeFile(feedPath, 'malformed source');
   const fallback = await (await fetch(`${base}/api/status`)).json();
   assert.equal(fallback.sync.feedError, true);
