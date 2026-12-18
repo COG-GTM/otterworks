@@ -34,7 +34,7 @@ async function refresh() {
       ]);
       // Only the two assigned PRs and explicitly tagged migration steps are included.
       // Unrelated desktop branches and PRs must never appear in this dashboard.
-      const unique = new Map([one, two, ...later.filter(p => /^Migration-Step:\s*[1-9]\s*$/mi.test(p.body || ''))].map(p => [p.number, p]));
+      const unique = new Map([one, two, ...later.filter(p => /^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi.test(p.body || ''))].map(p => [p.number, p]));
       cache = { prs: [...unique.values()], lastSuccess: new Date().toISOString(), error: null };
       await mkdir(cacheDir, { recursive: true });
       await writeFile(path.join(cacheDir, 'github.json'), JSON.stringify(cache));

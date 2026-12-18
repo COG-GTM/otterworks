@@ -42,3 +42,8 @@ test('readiness requires all three explicit gates AND all pre-cutover work', () 
   feed.stepOverrides[4].status = 'blocked';
   assert.equal(buildStatus(feed, [], {}).ready, false);
 });
+
+test('a split-line marker is not a standalone migration tag', () => {
+  const data = buildStatus(baseline, [{ number: 1500, state: 'MERGED', body: 'Migration-Step:\n3' }], {});
+  assert.equal(data.steps[2].status, 'planned');
+});

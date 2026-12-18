@@ -21,7 +21,7 @@ export function prStatus(pr) {
 export function buildStatus(feed, prs, sync) {
   const mapped = new Map();
   for (const pr of prs) {
-    const marker = pr.body?.match(/^Migration-Step:\s*([1-9])\s*$/mi);
+    const marker = pr.body?.match(/^Migration-Step:[ \t]*([1-9])[ \t]*\r?$/mi);
     const id = pr.number === 1312 ? 1 : pr.number === 1313 ? 2 : marker ? Number(marker[1]) : null;
     if (id && (!mapped.has(id) || pr.number > mapped.get(id).number)) mapped.set(id, pr);
   }
