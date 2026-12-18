@@ -66,7 +66,12 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(first.actions[0].status, 'open');
   assert.equal(first.actions[2].detail, feed.actions[2].detail);
   assert.ok(!JSON.stringify(first).includes('DO NOT EXPOSE'));
-  const cached = await readFile(path.join(sandbox, 'cache/github.json'), 'utf8');
+  let cached = await readFile(path.join(sandbox, 'cache/github.json'), 'utf8');
+  for (let attempt = 0; JSON.parse(cached).lastSuccess !== first.sync.lastSuccess && attempt < 50; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    cached = await readFile(path.join(sandbox, 'cache/github.json'), 'utf8');
+  }
+  assert.equal(JSON.parse(cached).lastSuccess, first.sync.lastSuccess, 'persistence assertions inspect the refreshed snapshot, not the seed');
   assert.ok(!cached.includes('DO NOT EXPOSE'));
   assert.equal((await stat(path.join(sandbox, 'cache/github.json'))).mode & 0o777, 0o600);
   feed.actions[2].status = 'resolved';
