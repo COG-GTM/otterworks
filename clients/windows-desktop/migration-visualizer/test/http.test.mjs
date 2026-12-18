@@ -65,6 +65,9 @@ else console.log(JSON.stringify({number:Number(args[2]),title:'Fixture migration
   const invalid = await (await fetch(`${base}/api/status`)).json();
   assert.equal(invalid.sync.feedError, true);
   assert.equal(invalid.sync.sharedFeed, false);
+  await writeFile(feedPath, JSON.stringify({ ...feed, actions: [{ ...feed.actions[0], pr: '<a>deceptive link</a>' }] }));
+  const invalidPr = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(invalidPr.sync.feedError, true);
   await writeFile(feedPath, 'malformed source');
   const fallback = await (await fetch(`${base}/api/status`)).json();
   assert.equal(fallback.sync.feedError, true);

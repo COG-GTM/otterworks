@@ -60,6 +60,7 @@ async function status() {
     catch { feed = JSON.parse(source.match(/^```json\s*\r?\n([\s\S]*?)^```[ \t]*$/m)?.[1] || ''); }
     if (!feed || !Array.isArray(feed.actions) || !Array.isArray(feed.gates)
       || !feed.actions.every(a => a && ['id', 'title', 'kind', 'owner', 'detail', 'status'].every(k => typeof a[k] === 'string') && Number.isInteger(a.step) && a.step >= 1 && a.step <= 9)
+      || !feed.actions.every(a => a.pr === undefined || (Number.isInteger(a.pr) && a.pr > 0))
       || !feed.gates.every(g => g && ['id', 'title', 'owner', 'detail', 'status'].every(k => typeof g[k] === 'string'))
       || typeof feed.source !== 'string' || !Number.isFinite(Date.parse(feed.updatedAt))) throw new Error('Invalid feed');
   } catch {
