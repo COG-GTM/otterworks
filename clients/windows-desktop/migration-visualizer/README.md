@@ -18,7 +18,7 @@ Environment variables:
 | --- | --- | --- |
 | `PORT` | `4173` | HTTP port |
 | `MIGRATION_FEED_PATH` | `status.json` | JSON status feed, or a shared Markdown file with a fenced `json` block |
-| `MIGRATION_CACHE_DIR` | `.cache` | Last successful GitHub snapshot; keep outside rebuild directories if moving the app. New directories are private; existing directory permissions are preserved. |
+| `MIGRATION_CACHE_DIR` | `$HOME/.cache/otterworks-migration-map` | Last successful GitHub snapshot, outside repository/Docker build contexts. Keep overrides outside those contexts too. New directories are private; existing directory permissions are preserved. |
 
 Serve behind the authenticated Devin App proxy. The server has no standalone login and is not intended to be exposed directly to the internet. Routes are allowlisted and read-only. No token is sent to the browser. The server uses the existing `gh` credentials, never a token in a committed file.
 

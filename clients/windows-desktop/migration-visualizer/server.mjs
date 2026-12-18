@@ -1,5 +1,6 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, chmod, rename } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -10,7 +11,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const run = promisify(execFile);
 const port = Number(process.env.PORT || 4173);
 const feedPath = path.resolve(process.env.MIGRATION_FEED_PATH || path.join(root, 'status.json'));
-const cacheDir = process.env.MIGRATION_CACHE_DIR || path.join(root, '.cache');
+const cacheDir = process.env.MIGRATION_CACHE_DIR || path.join(homedir(), '.cache', 'otterworks-migration-map');
 let cache = { prs: [], lastSuccess: null, error: null };
 let pending;
 let attemptedAt = 0;
