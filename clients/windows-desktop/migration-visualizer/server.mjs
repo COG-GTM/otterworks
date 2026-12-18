@@ -30,7 +30,7 @@ async function refresh() {
         later: pullRequests(first:100, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...MigrationPR } }
       } } fragment MigrationPR on PullRequest {
         number title url state isDraft baseRefName headRefName reviewDecision updatedAt body
-        commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:100) { nodes {
+        commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:100) { pageInfo { hasNextPage } nodes {
           ... on CheckRun { status conclusion }
           ... on StatusContext { state }
         } } } } } }
@@ -42,9 +42,10 @@ async function refresh() {
       const repo = response.data?.repository;
       if (!repo || (!repo.one && !repo.two && !repo.later)) throw new Error('No GitHub data');
       // GraphQL can return partial data: retain missing records, update successful ones.
-      const incoming = [repo.one, repo.two, ...tracked.map(number => repo[`tracked${number}`]), ...(repo.later?.nodes || [])].filter(Boolean).map(pr => ({
-        ...pr, statusCheckRollup: pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes || []
-      }));
+      const incoming = [repo.one, repo.two, ...tracked.map(number => repo[`tracked${number}`]), ...(repo.later?.nodes || [])].filter(Boolean).map(pr => {
+        const contexts = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+        return { ...pr, statusCheckRollup: [...(contexts?.nodes || []), ...(contexts?.pageInfo?.hasNextPage ? [{ status: 'COMPLETED', conclusion: 'UNKNOWN' }] : [])] };
+      });
       // Only the two assigned PRs and explicitly tagged migration steps are included.
       // Unrelated desktop branches and PRs must never appear in this dashboard.
       const unique = new Map([...cache.prs, ...incoming].map(pr => [pr.number, pr]));
