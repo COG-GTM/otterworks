@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, chmod, rename } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -39,8 +39,10 @@ async function refresh() {
       cache = { prs, lastSuccess: new Date().toISOString(), error: null };
       try {
         await mkdir(cacheDir, { recursive: true, mode: 0o700 });
-        await writeFile(path.join(cacheDir, 'github.json'), JSON.stringify(cache), { mode: 0o600 });
-        await chmod(path.join(cacheDir, 'github.json'), 0o600);
+        const staging = path.join(cacheDir, 'github.json.tmp');
+        await writeFile(staging, JSON.stringify(cache), { mode: 0o600 });
+        await chmod(staging, 0o600);
+        await rename(staging, path.join(cacheDir, 'github.json'));
       } catch { console.error('GitHub synced; its snapshot could not be saved locally.'); }
     } catch {
       cache.error = 'GitHub refresh failed. Showing the last successful snapshot; check GitHub before acting.';
