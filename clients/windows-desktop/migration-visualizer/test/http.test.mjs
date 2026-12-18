@@ -75,6 +75,10 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(updated.actions[2].status, 'resolved');
   assert.equal(updated.steps[2].status, 'working');
   assert.equal(updated.feed.updatedAt, feed.updatedAt);
+  await writeFile(feedPath, JSON.stringify({ ...feed, actions: [{ ...feed.actions[0], status: 'pending' }] }));
+  const invalidStatus = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(invalidStatus.sync.feedError, true);
+  assert.equal(invalidStatus.actions[0].status, 'open');
   await writeFile(feedPath, JSON.stringify({ ...feed, actions: [null] }));
   const invalid = await (await fetch(`${base}/api/status`)).json();
   assert.equal(invalid.sync.feedError, true);
