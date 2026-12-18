@@ -130,4 +130,27 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(partialData.steps[1].pullRequest.title, 'Fixture migration PR');
   assert.equal(partialData.steps[2].pullRequest.number, 1500);
   assert.equal(partialData.sync.lastSuccess, first.sync.lastSuccess);
+
+  // A parseable but unusable snapshot must not prevent startup or recovery.
+  partialChild.kill();
+  await new Promise(resolve => partialChild.exitCode !== null || partialChild.signalCode !== null ? resolve() : partialChild.once('exit', resolve));
+  await writeFile(path.join(sandbox, 'cache/github.json'), JSON.stringify({ lastSuccess: 'invalid' }));
+  const recovery = spawn(process.execPath, ['server.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), PATH: `${bin}${path.delimiter}${process.env.PATH}`, MIGRATION_FEED_PATH: path.join(root, 'status.json'), MIGRATION_CACHE_DIR: path.join(sandbox, 'cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(async () => {
+    recovery.kill();
+    await new Promise(resolve => recovery.exitCode !== null || recovery.signalCode !== null ? resolve() : recovery.once('exit', resolve));
+  });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Recovery server did not start')), 10000);
+    recovery.stdout.on('data', chunk => { if (String(chunk).includes('listening')) { clearTimeout(timeout); resolve(); } });
+    recovery.once('error', reject);
+  });
+  let recovered = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(recovered.sync.sharedFeed, false);
+  assert.equal(recovered.sync.feedError, false);
+  for (let attempt = 0; !recovered.steps[0].pullRequest && attempt < 50; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    recovered = await (await fetch(`${base}/api/status`)).json();
+  }
+  assert.equal(recovered.steps[0].pullRequest.title, 'Fresh partial PR');
 });

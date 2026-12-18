@@ -97,7 +97,12 @@ const files = new Map([
   ['/icon-512.png', ['icon-512.png', 'image/png']],
 ]);
 
-try { cache = JSON.parse(await readFile(path.join(cacheDir, 'github.json'), 'utf8')); } catch { /* First run; no live data yet. */ }
+try {
+  const snapshot = JSON.parse(await readFile(path.join(cacheDir, 'github.json'), 'utf8'));
+  if (Array.isArray(snapshot?.prs) && snapshot.prs.every(pr => pr && Number.isSafeInteger(pr.number) && pr.number > 0 && (pr.body == null || typeof pr.body === 'string') && (!pr.statusCheckRollup || Array.isArray(pr.statusCheckRollup)))) {
+    cache = { prs: snapshot.prs, lastSuccess: typeof snapshot.lastSuccess === 'string' && Number.isFinite(Date.parse(snapshot.lastSuccess)) ? snapshot.lastSuccess : null, error: typeof snapshot.error === 'string' ? snapshot.error : null };
+  }
+} catch { /* Missing or unusable snapshot: start from baseline and refresh. */ }
 http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
