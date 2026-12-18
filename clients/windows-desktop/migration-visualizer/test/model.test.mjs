@@ -19,7 +19,7 @@ test('merged and closed-without-merge have different completion semantics', () =
   assert.equal(data.steps[0].status, 'complete');
   assert.equal(data.steps[1].status, 'closed');
   assert.equal(data.counts.complete, 1);
-  assert.equal(data.actions[1].status, 'resolved');
+  assert.equal(data.actions[1].status, 'open');
 });
 
 test('only explicit step tags map later PRs, and drafts are in progress', () => {

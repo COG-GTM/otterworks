@@ -14,29 +14,41 @@ const cacheDir = process.env.MIGRATION_CACHE_DIR || path.join(root, '.cache');
 let cache = { prs: [], lastSuccess: null, error: null };
 let pending;
 let attemptedAt = 0;
-
-async function github(args) {
-  const { stdout } = await run('gh', args, { timeout: 25000, maxBuffer: 4 * 1024 * 1024 });
-  return JSON.parse(stdout);
-}
+const intervalSeconds = 180;
 
 async function refresh() {
   if (pending) return pending;
-  if (Date.now() - attemptedAt < 60000) return;
+  if (Date.now() - attemptedAt < intervalSeconds * 1000) return;
   attemptedAt = Date.now();
   pending = (async () => {
     try {
-      const fields = 'number,title,url,state,isDraft,baseRefName,headRefName,reviewDecision,statusCheckRollup,updatedAt,body';
-      const [one, two, later] = await Promise.all([
-        github(['pr', 'view', '1312', '--repo', 'COG-GTM/otterworks', '--json', fields]),
-        github(['pr', 'view', '1313', '--repo', 'COG-GTM/otterworks', '--json', fields]),
-        github(['pr', 'list', '--repo', 'COG-GTM/otterworks', '--base', 'migration/desktop-net10-parker', '--state', 'all', '--limit', '100', '--json', fields]),
-      ]);
+      const query = `query { repository(owner:"COG-GTM", name:"otterworks") {
+        one: pullRequest(number:1312) { ...MigrationPR }
+        two: pullRequest(number:1313) { ...MigrationPR }
+        later: pullRequests(first:100, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...MigrationPR } }
+      } } fragment MigrationPR on PullRequest {
+        number title url state isDraft baseRefName headRefName reviewDecision updatedAt body
+        commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:100) { nodes {
+          ... on CheckRun { status conclusion }
+          ... on StatusContext { state }
+        } } } } } }
+      }`;
+      let output;
+      try { output = (await run('gh', ['api', 'graphql', '-f', `query=${query}`], { timeout: 25000, maxBuffer: 4 * 1024 * 1024 })).stdout; }
+      catch (error) { if (!error.stdout) throw error; output = error.stdout; }
+      const response = JSON.parse(output);
+      const repo = response.data?.repository;
+      if (!repo || (!repo.one && !repo.two && !repo.later)) throw new Error('No GitHub data');
+      // GraphQL can return partial data: retain missing records, update successful ones.
+      const incoming = [repo.one, repo.two, ...(repo.later?.nodes || [])].filter(Boolean).map(pr => ({
+        ...pr, statusCheckRollup: pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes || []
+      }));
       // Only the two assigned PRs and explicitly tagged migration steps are included.
       // Unrelated desktop branches and PRs must never appear in this dashboard.
-      const unique = new Map([one, two, ...later.filter(p => /^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi.test(p.body || ''))].map(p => [p.number, p]));
-      const prs = [...unique.values()].map(({ body, ...pr }) => ({ ...pr, body: body?.match(/^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi)?.[0] || '' }));
-      cache = { prs, lastSuccess: new Date().toISOString(), error: null };
+      const unique = new Map([...cache.prs, ...incoming].map(pr => [pr.number, pr]));
+      const prs = [...unique.values()].filter(pr => [1312, 1313].includes(pr.number) || /^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi.test(pr.body || '')).map(({ body, commits, ...pr }) => ({ ...pr, body: body?.match(/^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi)?.[0] || '' }));
+      const complete = !response.errors?.length && repo.one && repo.two && repo.later;
+      cache = { prs, lastSuccess: complete ? new Date().toISOString() : cache.lastSuccess, error: complete ? null : 'GitHub returned partial data. Available PRs updated; missing PRs retain their previous state.' };
       try {
         await mkdir(cacheDir, { recursive: true, mode: 0o700 });
         const staging = path.join(cacheDir, 'github.json.tmp');
@@ -45,7 +57,7 @@ async function refresh() {
         await rename(staging, path.join(cacheDir, 'github.json'));
       } catch { console.error('GitHub synced; its snapshot could not be saved locally.'); }
     } catch {
-      cache.error = 'GitHub refresh failed. Showing the last successful snapshot; check GitHub before acting.';
+      cache.error = 'GitHub refresh failed. Check GitHub before acting.';
     }
   })().finally(() => { pending = null; });
   return pending;
@@ -67,8 +79,8 @@ async function status() {
     feed = JSON.parse(await readFile(path.join(root, 'status.json'), 'utf8'));
     feedError = true;
   }
-  if (!cache.lastSuccess) await refresh(); else void refresh();
-  return buildStatus(feed, cache.prs, { lastSuccess: cache.lastSuccess, error: cache.error, feedError, intervalSeconds: 60, sharedFeed: !feedError && feedPath !== path.join(root, 'status.json') });
+  void refresh();
+  return buildStatus(feed, cache.prs, { lastSuccess: cache.lastSuccess, error: cache.error, feedError, intervalSeconds, sharedFeed: !feedError && feedPath !== path.join(root, 'status.json') });
 }
 
 const files = new Map([
@@ -104,4 +116,4 @@ http.createServer(async (req, res) => {
   } catch { res.writeHead(500).end('Unable to load migration status. Please retry.'); }
 }).listen(port, '0.0.0.0', () => console.log(`Migration visualizer listening on ${port}`));
 void refresh();
-setInterval(() => void refresh(), 60000).unref();
+setInterval(() => void refresh(), intervalSeconds * 1000).unref();

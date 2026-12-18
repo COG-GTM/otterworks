@@ -18,9 +18,12 @@ test('HTTP refresh rereads the shared source, preserves private data, and fails 
   feed.actions[2].detail = 'A decision may mention ```json in its own text.';
   await writeFile(feedPath, JSON.stringify(feed));
   await writeFile(path.join(bin, 'gh'), `#!/usr/bin/env node
-const args = process.argv.slice(2);
-if (args[1] === 'list') console.log('[]');
-else console.log(JSON.stringify({number:Number(args[2]),title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',statusCheckRollup:[]}));
+import { appendFileSync, existsSync } from 'node:fs';
+appendFileSync(${JSON.stringify(path.join(sandbox, 'calls'))}, 'call\\n');
+const pr = number => ({number,title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',commits:{nodes:[]}});
+const partial = existsSync(${JSON.stringify(path.join(sandbox, 'partial'))});
+const repository = partial ? {one:{...pr(1312),title:'Fresh partial PR'},two:null,later:{nodes:[{...pr(1500),body:'Migration-Step: 3',baseRefName:'a-stacked-pr-branch'}]}} : {one:pr(1312),two:pr(1313),later:{nodes:[]}};
+setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? {errors:[{message:'One PR unavailable'}]} : {})})); if (partial) process.exitCode = 1; }, 300);
 `, { mode: 0o700 });
   const probe = net.createServer();
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
@@ -41,7 +44,13 @@ else console.log(JSON.stringify({number:Number(args[2]),title:'Fixture migration
   const response = await fetch(`${base}/api/status`);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
-  const first = await response.json();
+  const immediate = await response.json();
+  assert.equal(immediate.sync.lastSuccess, null, 'cold load serves baseline before slow GitHub lookup');
+  let first = immediate;
+  for (let attempt = 0; !first.sync.lastSuccess && attempt < 50; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    first = await (await fetch(`${base}/api/status`)).json();
+  }
   assert.equal(first.sync.sharedFeed, true);
   assert.equal(first.sync.feedError, false);
   assert.equal(first.sync.error, null);
@@ -78,4 +87,31 @@ else console.log(JSON.stringify({number:Number(args[2]),title:'Fixture migration
   assert.equal((await fetch(`${base}/api/status`, { method: 'POST' })).status, 405);
   assert.equal((await fetch(`${base}/`, { method: 'HEAD' })).status, 200);
   assert.equal((await fetch(`${base}/icon-192.png`)).status, 200);
+  assert.equal((await readFile(path.join(sandbox, 'calls'), 'utf8')).trim().split('\n').length, 1, 'repeated view refreshes do not spend more GitHub calls');
+
+  // A failed alias must not discard the successful PR or the last good missing PR.
+  child.kill();
+  await new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve));
+  await writeFile(path.join(sandbox, 'partial'), 'true');
+  const partialChild = spawn(process.execPath, ['server.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), PATH: `${bin}${path.delimiter}${process.env.PATH}`, MIGRATION_FEED_PATH: feedPath, MIGRATION_CACHE_DIR: path.join(sandbox, 'cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(async () => {
+    partialChild.kill();
+    await new Promise(resolve => partialChild.exitCode !== null || partialChild.signalCode !== null ? resolve() : partialChild.once('exit', resolve));
+  });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Partial server did not start')), 10000);
+    partialChild.stdout.on('data', chunk => { if (String(chunk).includes('listening')) { clearTimeout(timeout); resolve(); } });
+    partialChild.once('error', reject);
+  });
+  let partialData;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    partialData = await (await fetch(`${base}/api/status`)).json();
+    if (partialData.sync.error) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.match(partialData.sync.error, /partial data/);
+  assert.equal(partialData.steps[0].pullRequest.title, 'Fresh partial PR');
+  assert.equal(partialData.steps[1].pullRequest.title, 'Fixture migration PR');
+  assert.equal(partialData.steps[2].pullRequest.number, 1500);
+  assert.equal(partialData.sync.lastSuccess, first.sync.lastSuccess);
 });
