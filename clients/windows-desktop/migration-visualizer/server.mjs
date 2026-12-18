@@ -37,10 +37,12 @@ async function refresh() {
       const unique = new Map([one, two, ...later.filter(p => /^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi.test(p.body || ''))].map(p => [p.number, p]));
       const prs = [...unique.values()].map(({ body, ...pr }) => ({ ...pr, body: body?.match(/^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi)?.[0] || '' }));
       cache = { prs, lastSuccess: new Date().toISOString(), error: null };
-      await mkdir(cacheDir, { recursive: true, mode: 0o700 });
-      await chmod(cacheDir, 0o700);
-      await writeFile(path.join(cacheDir, 'github.json'), JSON.stringify(cache), { mode: 0o600 });
-      await chmod(path.join(cacheDir, 'github.json'), 0o600);
+      try {
+        await mkdir(cacheDir, { recursive: true, mode: 0o700 });
+        await chmod(cacheDir, 0o700);
+        await writeFile(path.join(cacheDir, 'github.json'), JSON.stringify(cache), { mode: 0o600 });
+        await chmod(path.join(cacheDir, 'github.json'), 0o600);
+      } catch { console.error('GitHub synced; its snapshot could not be saved locally.'); }
     } catch {
       cache.error = 'GitHub refresh failed. Showing the last successful snapshot; check GitHub before acting.';
     }
