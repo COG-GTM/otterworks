@@ -38,7 +38,8 @@ export function buildStatus(feed, prs, sync) {
     return matches.length === 1 ? { id, title: matches[0].title, owner: matches[0].owner, detail: matches[0].detail, status: matches[0].status === 'complete' && matches[0].detail.trim() ? 'complete' : 'pending' } : { id, title: `${id === 'qa' ? 'Full QA' : id === 'design' ? 'Design sign-off' : 'Cut-over approval'}`, status: 'pending', owner: 'Verification required', detail: 'Required gate is missing or duplicated in the source. Verify before release.' };
   });
   // Never infer QA/design sign-off from code state, reviews, or an approval to contact someone.
-  const ready = gates.length === 3 && gates.every(g => g.status === 'complete') && result.slice(0, 8).every(s => s.status === 'complete');
+  const qaOwners = (feed.actions || []).filter(a => a.id === 'qa-owner');
+  const ready = gates.length === 3 && gates.every(g => g.status === 'complete') && result.slice(0, 8).every(s => s.status === 'complete') && qaOwners.length === 1 && qaOwners[0].status === 'resolved';
   return {
     steps: result,
     actions: (feed.actions || []).map(action => {

@@ -54,11 +54,13 @@ test('only explicit step tags map later PRs, and drafts are in progress', () => 
   assert.equal(data.steps[2].pullRequest.number, 1501);
 });
 
-test('readiness requires all three explicit gates AND all pre-cutover work', () => {
+test('readiness requires gates, pre-cutover work and a confirmed QA owner', () => {
   const feed = structuredClone(baseline);
   feed.stepOverrides = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, { status: 'complete' }]));
   assert.equal(buildStatus(feed, [], {}).ready, false);
   feed.gates.forEach(g => { g.status = 'complete'; });
+  assert.equal(buildStatus(feed, [], {}).ready, false, 'QA owner is still unconfirmed');
+  feed.actions.find(a => a.id === 'qa-owner').status = 'resolved';
   assert.equal(buildStatus(feed, [], {}).ready, true);
   const evidence = feed.gates[0].detail;
   feed.gates[0].detail = '   ';
