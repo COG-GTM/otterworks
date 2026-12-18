@@ -22,6 +22,12 @@ test('merged and closed-without-merge have different completion semantics', () =
   assert.equal(data.actions[1].status, 'open');
 });
 
+test('null GitHub checks remain unknown without crashing the status endpoint', () => {
+  const data = buildStatus(baseline, [{ number: 1312, state: 'OPEN', statusCheckRollup: [null] }], {});
+  assert.deepEqual(data.steps[0].pullRequest.statusCheckRollup, [{ status: 'COMPLETED', conclusion: 'UNKNOWN' }]);
+  assert.equal(data.ready, false);
+});
+
 test('only explicit step tags map later PRs, and drafts are in progress', () => {
   const data = buildStatus(baseline, [{ number: 1500, state: 'MERGED', title: 'A different desktop project' }, { number: 1501, state: 'OPEN', isDraft: true, body: 'Migration-Step: 3' }], {});
   assert.equal(data.steps[2].status, 'working');

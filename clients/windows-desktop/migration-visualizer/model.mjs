@@ -30,7 +30,7 @@ export function buildStatus(feed, prs, sync) {
     const pr = mapped.get(step.id);
     const override = feed.stepOverrides?.[step.id];
     const publicPr = pr ? Object.fromEntries(['number', 'title', 'url', 'state', 'isDraft', 'baseRefName', 'headRefName', 'reviewDecision', 'statusCheckRollup', 'updatedAt'].map(key => [key, pr[key]])) : null;
-    if (publicPr) publicPr.statusCheckRollup = (pr.statusCheckRollup || []).map(check => ({ status: check.status, conclusion: check.conclusion, state: check.state }));
+    if (publicPr) publicPr.statusCheckRollup = (pr.statusCheckRollup || []).map(check => check ? { status: check.status, conclusion: check.conclusion, state: check.state } : { status: 'COMPLETED', conclusion: 'UNKNOWN' });
     return { ...step, status: pr ? prStatus(pr) : validStates.has(override?.status) ? override.status : 'planned', note: typeof override?.note === 'string' ? override.note : '', pullRequest: publicPr };
   });
   const gates = ['qa', 'design', 'parker'].map(id => {
