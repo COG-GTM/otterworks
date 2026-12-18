@@ -114,7 +114,7 @@ document.addEventListener('click', event => {
   const step = event.target.closest('[data-step]');
   if (step) showStep(step.dataset.step);
   const action = event.target.closest('[data-action]');
-  if (action) { changeView('decisions'); document.querySelector(`#action-${action.dataset.action}`)?.scrollIntoView({ block: 'center' }); }
+  if (action) { changeView('decisions'); document.getElementById(`action-${action.dataset.action}`)?.scrollIntoView({ block: 'center' }); }
   const filterButton = event.target.closest('[data-filter]');
   if (filterButton) {
     filter = filterButton.dataset.filter;
