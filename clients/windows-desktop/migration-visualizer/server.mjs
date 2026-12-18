@@ -50,14 +50,15 @@ async function status() {
   let feedError = false;
   try {
     const source = await readFile(feedPath, 'utf8');
-    feed = JSON.parse(source.includes('```json') ? source.split('```json')[1].split('```')[0] : source);
+    try { feed = JSON.parse(source); }
+    catch { feed = JSON.parse(source.match(/^```json\s*\r?\n([\s\S]*?)^```[ \t]*$/m)?.[1] || ''); }
     if (!Array.isArray(feed.actions) || !Array.isArray(feed.gates)) throw new Error('Invalid feed');
   } catch {
     feed = JSON.parse(await readFile(path.join(root, 'status.json'), 'utf8'));
     feedError = true;
   }
   if (!cache.lastSuccess) await refresh(); else void refresh();
-  return buildStatus(feed, cache.prs, { lastSuccess: cache.lastSuccess, error: cache.error, feedError, intervalSeconds: 60, sharedFeed: feedPath !== path.join(root, 'status.json') });
+  return buildStatus(feed, cache.prs, { lastSuccess: cache.lastSuccess, error: cache.error, feedError, intervalSeconds: 60, sharedFeed: !feedError && feedPath !== path.join(root, 'status.json') });
 }
 
 const files = new Map([
