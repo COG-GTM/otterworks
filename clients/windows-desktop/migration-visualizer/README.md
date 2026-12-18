@@ -1,0 +1,44 @@
+# OtterWorks migration map
+
+A read-only companion app for the desktop .NET 10 migration. It does not alter the desktop client, approve PRs, merge branches, send messages, or release anything.
+
+## Run
+
+Requires Node 20+ and the authenticated GitHub CLI (`gh`) with read access to `COG-GTM/otterworks`. No npm dependencies or build step are needed; the browser uses native ES modules and the server serves the committed static assets.
+
+```sh
+npm start                 # production server, 0.0.0.0:4173
+npm run check             # JavaScript syntax checks
+npm test                  # status invariants and HTTP/refresh integration tests
+```
+
+Environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `4173` | HTTP port |
+| `MIGRATION_FEED_PATH` | `status.json` | JSON status feed, or a shared Markdown file with a fenced `json` block |
+| `MIGRATION_CACHE_DIR` | `.cache` | Last successful GitHub snapshot; keep outside rebuild directories if moving the app |
+
+Serve behind the authenticated Devin App proxy. The server has no standalone login and is not intended to be exposed directly to the internet. Routes are allowlisted and read-only. No token is sent to the browser. The server uses the existing `gh` credentials, never a token in a committed file.
+
+## How automatic updates work
+
+- The server polls PRs #1312 and #1313 every 60 seconds, even with no browser tab open. Tabs refresh every 30 seconds and when brought into view. The refresh button fetches current cached data; GitHub requests are coalesced and limited to one refresh per minute.
+- Later PRs targeting `migration/desktop-net10-parker` are included **only** when their description contains a standalone line `Migration-Step: N` (1–9). This keeps unrelated desktop work out. Use one step per PR. For multiple tagged PRs on one step, the highest PR number is authoritative; use separate step numbers, not multiple simultaneous PRs for one step.
+- A merged PR completes its step; an approval does not. A closed, unmerged PR is not complete. Drafts are in progress. CI results are shown in step details; CI success is not design/QA approval.
+- Decisions, ownership and release gates are read afresh from `MIGRATION_FEED_PATH` on each API request. The managing migration agent updates the shared file after the owner answers a decision or a step/gate changes, then calls `shared_file_sync`. Shared-file subscribers receive the new revision automatically, so the running app needs no redeploy.
+- The seed `status.json` is a verified baseline, **not a live Inbox connection**. Without a shared feed the UI explicitly calls it a baseline snapshot. GitHub failure retains its last successful cache and displays a stale-data warning. Shared-feed failure explicitly falls back to the baseline.
+- `updatedAt` is the source verification timestamp, not the browser refresh time. Do not bump it unless the source was checked.
+
+### Feed contract
+
+Use `status.json` as the initial schema. Keep the `actions`, `gates`, `stepOverrides`, `updatedAt` and `source` keys. A decision action has `status: "open"` until answered, then `"resolved"`. Preserve resolved items so the app can show their outcome in `detail`. `stepOverrides` uses step numbers as keys and accepts `planned`, `working`, `review`, `complete`, or `blocked`, with an optional `note`. Live PR state takes precedence over an override for the same step.
+
+The three gate IDs are `qa`, `design`, and `parker`; set `status: "complete"` only with explicit evidence recorded in `detail`. Approval to contact design is **not** design sign-off. Choosing a QA owner is **not** a green QA pass. Keep gate updates independent of PR status. The UI never offers a release or merge button.
+
+The app is ready for an explicit release decision only when steps 1–8 are complete and all three gates are complete. Step 9 records the actual cut-over separately. Keeping the Framework 4.8 build available is a standing constraint, not an optional gate.
+
+## Provenance and scope
+
+Baseline: migration-status, decisions, people, review and release-rule memory notes; the six open Inbox items checked December 18, 2026; and the actual PRs #1312/#1313. The DPAPI packaging and README notes distinguish the original plan from work already present in #1312. The visualizer follows the navy/steel palette, system font, restrained borders and flat controls from `frontend/client-app/tailwind.config.ts`. It is a companion web app, not a proposed change to the WPF UI.

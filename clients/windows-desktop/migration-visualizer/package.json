@@ -1,0 +1,12 @@
+{
+  "name": "otterworks-migration-visualizer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "check": "node --check server.mjs && node --check model.mjs && node --check public/app.js"
+  },
+  "engines": { "node": ">=20" }
+}

@@ -1,0 +1,18 @@
+{
+  "updatedAt": "2026-12-18T05:29:00Z",
+  "source": "Migration notes and six open Inbox items, verified December 18, 2026",
+  "stepOverrides": { "1": { "status": "review" }, "2": { "status": "review" } },
+  "actions": [
+    { "id": "review-1312", "title": "Review the SDK-style conversion", "kind": "Review", "owner": "Parker", "detail": "One SDK-style WPF project building net48 and net10.0-windows. Review the same-flow recordings in PR #1312.", "step": 1, "pr": 1312, "status": "open" },
+    { "id": "review-1313", "title": "Review the backend error text fix", "kind": "Review", "owner": "Parker", "detail": "Preserve the unreachable-backend error text. PR #1313 is stacked on #1312; review it second.", "step": 2, "pr": 1313, "status": "open" },
+    { "id": "framework", "title": "Confirm WPF, or choose WinUI", "kind": "Decision", "owner": "Parker", "detail": "Current direction: stay on WPF on .NET 10. WinUI would be a separate, later project unless Parker changes direction.", "step": 1, "status": "open" },
+    { "id": "wording", "title": "Decide .NET 10 error wording", "kind": "Decision", "owner": "Parker", "detail": "Choose how the remaining API error messages should match 4.8. Support reviews user-facing text changes.", "step": 3, "status": "open" },
+    { "id": "design-request", "title": "Approve the design sign-off request", "kind": "Approval", "owner": "Parker", "detail": "Approve contacting Priya about the sign-in and sidebar proposal. Permission to ask is not design sign-off.", "step": 7, "status": "open" },
+    { "id": "qa-owner", "title": "Confirm a full QA owner", "kind": "Decision", "owner": "Parker", "detail": "Name the owner of a full-client QA pass before release. A few recorded smoke flows do not replace full QA.", "step": 9, "status": "open" }
+  ],
+  "gates": [
+    { "id": "qa", "title": "Full QA pass", "owner": "Owner not confirmed", "status": "pending", "detail": "A full pass against the rest of OtterWorks must be green." },
+    { "id": "design", "title": "Design sign-off", "owner": "Design lead", "status": "pending", "detail": "Priya signs off visual changes before they are built, and before cut-over." },
+    { "id": "parker", "title": "Cut-over approval", "owner": "Parker", "status": "pending", "detail": "Keep the 4.8 client building until Parker signs off the new client. Approval is not a request to merge." }
+  ]
+}

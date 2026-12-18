@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { buildStatus } from '../model.mjs';
+
+const baseline = JSON.parse(await readFile(new URL('../status.json', import.meta.url), 'utf8'));
+
+test('an approval is not a merge, and does not satisfy release gates', () => {
+  const data = buildStatus(baseline, [{ number: 1312, state: 'OPEN', reviewDecision: 'APPROVED', body: 'private body' }], {});
+  assert.equal(data.steps[0].status, 'review');
+  assert.equal(data.actions[0].status, 'approved');
+  assert.equal(data.counts.complete, 0);
+  assert.equal(data.ready, false);
+  assert.equal(data.steps[0].pullRequest.body, undefined);
+});
+
+test('merged and closed-without-merge have different completion semantics', () => {
+  const data = buildStatus(baseline, [{ number: 1312, state: 'MERGED' }, { number: 1313, state: 'CLOSED' }], {});
+  assert.equal(data.steps[0].status, 'complete');
+  assert.equal(data.steps[1].status, 'closed');
+  assert.equal(data.counts.complete, 1);
+  assert.equal(data.actions[1].status, 'resolved');
+});
+
+test('only explicit step tags map later PRs, and drafts are in progress', () => {
+  const data = buildStatus(baseline, [{ number: 1500, state: 'MERGED', title: 'A different desktop project' }, { number: 1501, state: 'OPEN', isDraft: true, body: 'Migration-Step: 3' }], {});
+  assert.equal(data.steps[2].status, 'working');
+  assert.equal(data.counts.complete, 0);
+  assert.equal(data.steps[2].pullRequest.number, 1501);
+});
+
+test('readiness requires all three explicit gates AND all pre-cutover work', () => {
+  const feed = structuredClone(baseline);
+  feed.stepOverrides = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, { status: 'complete' }]));
+  assert.equal(buildStatus(feed, [], {}).ready, false);
+  feed.gates.forEach(g => { g.status = 'complete'; });
+  assert.equal(buildStatus(feed, [], {}).ready, true);
+  feed.stepOverrides[4].status = 'blocked';
+  assert.equal(buildStatus(feed, [], {}).ready, false);
+});

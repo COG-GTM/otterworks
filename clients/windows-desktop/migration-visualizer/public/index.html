@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102138">
+  <meta name="description" content="The OtterWorks desktop .NET 10 migration: a live roadmap, decisions, reviews, and release gates.">
+  <title>OtterWorks · Migration map</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="OtterWorks migration home"><span class="brand-icon" aria-hidden="true">↗</span><span>OtterWorks<span class="brand-sub">DESKTOP MIGRATION</span></span></a>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav aria-label="Main navigation">
+      <button class="nav-item active" data-view="overview" aria-current="page"><span aria-hidden="true">▦</span> Overview</button>
+      <button class="nav-item" data-view="roadmap"><span aria-hidden="true">≋</span> Work roadmap <span class="nav-count">9</span></button>
+      <button class="nav-item" data-view="decisions"><span aria-hidden="true">◇</span> Needs Parker <span class="nav-count" id="nav-actions">6</span></button>
+      <button class="nav-item" data-view="release"><span aria-hidden="true">⚑</span> Release readiness</button>
+    </nav>
+    <div class="sidebar-bottom"><div class="target-label">THE DESTINATION</div><strong>.NET 10</strong><p>Same desktop. A modern foundation.</p><div class="target-path"><span>4.8</span><span aria-hidden="true">────→</span><span>10</span></div><a href="https://github.com/COG-GTM/otterworks/tree/migration/desktop-net10-parker" target="_blank" rel="noreferrer">Migration branch ↗</a></div>
+    <a class="request-link" href="https://devin-gtm.devinenterprise.com/sessions/71647d83dba6451e96995350eb036923" target="_blank" rel="noreferrer">Request changes ↗</a>
+  </aside>
+  <div class="shell">
+    <header class="topbar"><div><span class="muted">Projects</span><span class="crumb">/</span><strong>Desktop .NET 10</strong></div><div class="sync-control"><span class="live-dot" aria-hidden="true"></span><span id="sync-label">Connecting to GitHub</span><button id="refresh" class="icon-button" aria-label="Refresh status">↻</button></div></header>
+    <main id="main" tabindex="-1">
+      <div id="notice" class="notice" role="status" hidden></div>
+      <div class="page-heading"><div><div class="eyebrow">MIGRATION CONTROL ROOM</div><h1 id="page-title">A clear path to .NET 10.</h1><p id="page-subtitle">The work ahead, the decisions to make, and what stands between us and release.</p></div><a class="outline-button" href="https://github.com/COG-GTM/otterworks/pull/1312" target="_blank" rel="noreferrer">Review first PR <span aria-hidden="true">↗</span></a></div>
+      <div id="loading" class="loading">Loading migration status…</div>
+      <div id="content" hidden>
+        <section class="metrics" aria-label="Migration summary" id="metrics"></section>
+        <div class="view overview-view" id="overview">
+          <section class="focus-banner"><span class="focus-symbol" aria-hidden="true">◎</span><div><div class="eyebrow">THE NEXT MOVE</div><h2>Start with the two reviews.</h2><p>The foundation and error-text fix are ready to review. Seven steps remain after those PRs.</p></div><button class="primary-button" data-view="decisions">See what needs you <span aria-hidden="true">→</span></button></section>
+          <div class="overview-grid"><section class="panel roadmap-panel"><div class="section-heading"><div><div class="eyebrow">THE PLAN</div><h2>Nine steps. One safe cut-over.</h2></div><button class="text-button" data-view="roadmap">Full roadmap →</button></div><div id="mini-roadmap"></div><div class="panel-footer">One step per PR. Small changes, clear evidence.</div></section><div class="right-stack"><section class="panel"><div class="section-heading"><div><div class="eyebrow">YOUR QUEUE</div><h2>Needs Parker <span id="queue-count" class="count-pill">6</span></h2></div><button class="text-button" data-view="decisions">View all →</button></div><div id="mini-actions"></div></section><section class="release-card"><span class="eyebrow">RELEASE GUARDRAIL</span><h2>Progress is not permission to ship.</h2><p>No cut-over until full QA is green and design has signed off. The 4.8 client keeps building.</p><button class="text-button" data-view="release">Check release gates →</button></section></div></div>
+        </div>
+        <section class="view" id="roadmap" hidden><div class="toolbar"><div class="segmented" role="group" aria-label="Filter steps"><button data-filter="all" class="selected" aria-pressed="true">All steps</button><button data-filter="review" aria-pressed="false">In review</button><button data-filter="planned" aria-pressed="false">Remaining</button><button data-filter="complete" aria-pressed="false">Complete</button></div><label class="search-label"><span class="sr-only">Search roadmap</span><input id="search" type="search" placeholder="Search the roadmap…"></label></div><div class="roadmap-legend">Select a step for dependencies, acceptance evidence, and its pull request.</div><div id="step-list"></div></section>
+        <section class="view" id="decisions" hidden><div class="info-strip"><strong>Make decisions in the source.</strong> This app is read-only. PR reviews happen on GitHub; other answers go back to the migration conversation.</div><div id="action-list" class="action-grid"></div><div class="feed-footnote" id="decision-freshness"></div></section>
+        <section class="view" id="release" hidden><div class="release-summary" id="release-summary"></div><div class="gate-grid" id="gates"></div><section class="panel settled"><h2>Already decided</h2><div class="settled-grid"><div><span>Target framework</span><strong>.NET 10</strong><p>The destination is settled, not an open question.</p></div><div><span>Current UI direction</span><strong>Stay on WPF</strong><p>Unless Parker changes direction. WinUI is a separate, later project.</p></div><div><span>Compatibility promise</span><strong>Keep 4.8 building</strong><p>Until Parker signs off the new client.</p></div><div><span>Publishing</span><strong>Framework-dependent</strong><p>Not a single-file publish.</p></div></div></section></section>
+        <footer><span id="source-label"></span><span>Read-only · No merges or release actions</span></footer>
+      </div>
+    </main>
+  </div>
+  <dialog id="step-dialog" aria-labelledby="detail-title"><button class="dialog-close icon-button" aria-label="Close step details">×</button><div id="detail"></div></dialog>
+</body>
+</html>
