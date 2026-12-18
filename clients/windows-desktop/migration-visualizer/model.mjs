@@ -42,7 +42,7 @@ export function buildStatus(feed, prs, sync) {
     steps: result,
     actions: (feed.actions || []).map(action => {
       const pr = prs.find(p => p.number === action.pr);
-      return { ...action, status: pr?.state === 'MERGED' || pr?.state === 'CLOSED' ? 'resolved' : pr?.reviewDecision === 'APPROVED' ? 'approved' : action.status };
+      return { ...action, status: pr?.state === 'MERGED' || pr?.state === 'CLOSED' ? 'resolved' : action.status };
     }),
     gates, ready, sync,
     feed: { updatedAt: feed.updatedAt, source: feed.source },

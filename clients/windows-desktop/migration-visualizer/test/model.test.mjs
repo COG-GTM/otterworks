@@ -8,7 +8,7 @@ const baseline = JSON.parse(await readFile(new URL('../status.json', import.meta
 test('an approval is not a merge, and does not satisfy release gates', () => {
   const data = buildStatus(baseline, [{ number: 1312, state: 'OPEN', reviewDecision: 'APPROVED', body: 'private body' }], {});
   assert.equal(data.steps[0].status, 'review');
-  assert.equal(data.actions[0].status, 'approved');
+  assert.equal(data.actions[0].status, 'open');
   assert.equal(data.counts.complete, 0);
   assert.equal(data.ready, false);
   assert.equal(data.steps[0].pullRequest.body, undefined);
