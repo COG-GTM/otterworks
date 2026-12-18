@@ -26,6 +26,7 @@ appendFileSync(${JSON.stringify(path.join(sandbox, 'queries'))}, process.argv.jo
 const pr = number => ({number,title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',commits:{nodes:[{commit:{statusCheckRollup:{contexts:{pageInfo:{hasNextPage:true},nodes:[{status:'COMPLETED',conclusion:'SUCCESS'}]}}}}]}});
 const partial = existsSync(${JSON.stringify(path.join(sandbox, 'partial'))});
 const repository = partial ? {one:{...pr(1312),title:'Fresh partial PR'},two:null,later:{nodes:[{...pr(1500),body:'Migration-Step: 3',baseRefName:'a-stacked-pr-branch'}]}} : {one:pr(1312),two:pr(1313),tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4'},later:{nodes:[]}};
+repository.later.nodes.push(...Array.from({length:70}, (_, i) => ({...pr(1600 + i),body:'x'.repeat(65536)})));
 setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? {errors:[{message:'One PR unavailable'}]} : {})})); if (partial) process.exitCode = 1; }, 300);
 `, { mode: 0o700 });
   const probe = net.createServer();

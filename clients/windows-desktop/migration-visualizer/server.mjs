@@ -36,7 +36,7 @@ async function refresh() {
         } } } } } }
       }`;
       let output;
-      try { output = (await run('gh', ['api', 'graphql', '-f', `query=${query}`], { timeout: 25000, maxBuffer: 4 * 1024 * 1024 })).stdout; }
+      try { output = (await run('gh', ['api', 'graphql', '-f', `query=${query}`], { timeout: 25000, maxBuffer: 32 * 1024 * 1024 })).stdout; }
       catch (error) { if (!error.stdout) throw error; output = error.stdout; }
       const response = JSON.parse(output);
       const repo = response.data?.repository;
