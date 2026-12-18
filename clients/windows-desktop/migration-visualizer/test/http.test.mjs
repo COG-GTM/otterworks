@@ -26,16 +26,19 @@ test('HTTP refresh rereads the shared source, preserves private data, and fails 
 const { appendFileSync, existsSync } = require('node:fs');
 appendFileSync(${JSON.stringify(path.join(sandbox, 'calls'))}, 'call\\n');
 appendFileSync(${JSON.stringify(path.join(sandbox, 'queries'))}, process.argv.join(' '));
-const pr = number => ({number,title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',commits:{nodes:[{commit:{statusCheckRollup:{contexts:{pageInfo:{hasNextPage:true},nodes:[{status:'COMPLETED',conclusion:number === 1501 ? 'FAILURE' : 'SUCCESS'}]}}}}]}});
+const pr = number => ({number,headRefOid:'head-' + number,title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',commits:{nodes:[{commit:{statusCheckRollup:{contexts:{pageInfo:{hasNextPage:true},nodes:[{id:'check-' + number + '-1',status:number === 1313 ? 'IN_PROGRESS' : 'COMPLETED',conclusion:number === 1501 ? 'FAILURE' : number === 1313 ? null : 'SUCCESS'}]}}}}]}});
 const partial = existsSync(${JSON.stringify(path.join(sandbox, 'partial'))});
 const repository = partial ? {one:{...pr(1312),title:'Fresh partial PR',commits:pr(1501).commits},two:null,tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4',commits:null},later:{nodes:[{...pr(1500),body:'Migration-Step: 3',baseRefName:'a-stacked-pr-branch'},{...pr(1312),title:'Incomplete duplicate',commits:null}]}} : {one:pr(1312),two:pr(1313),tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4'},later:{nodes:[]}};
-if (partial) repository.later.nodes.push({...pr(1312), title:'Null check duplicate', commits:{nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[null,{status:'COMPLETED',conclusion:'SUCCESS'}]}}}}]}});
-if (partial) repository.later.nodes[0].commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [{status:'COMPLETED',conclusion:'FAILURE'},null];
+if (partial) repository.later.nodes.push({...pr(1312), title:'Null check duplicate', commits:{nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[null,{id:'check-1312-2',status:'COMPLETED',conclusion:'SUCCESS'}]}}}}]}});
+if (partial) repository.later.nodes[0].commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [{id:'check-1500-1',status:'COMPLETED',conclusion:'FAILURE'},null];
 if (existsSync(${JSON.stringify(path.join(sandbox, 'repeat'))})) {
   repository.tracked1501.title = 'Repeated partial PR';
-  repository.tracked1501.commits = {nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[{status:'COMPLETED',conclusion:'FAILURE'},null]}}}}]};
+  repository.tracked1501.commits = {nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[{id:'check-1501-1',status:'COMPLETED',conclusion:'SUCCESS'},{id:'check-1501-2',status:'COMPLETED',conclusion:'FAILURE'},null]}}}}]};
+  repository.two = {...pr(1313),commits:{nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[{id:'check-1313-1',status:'COMPLETED',conclusion:'SUCCESS'},null]}}}}]}};
+  repository.one.commits = {nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[{id:'check-1312-new',status:'COMPLETED',conclusion:'TIMED_OUT'},null]}}}}]};
+  for (const row of [repository.one, ...repository.later.nodes].filter(row => row.number === 1312)) row.headRefOid = 'new-head-1312';
 }
-if (!partial) repository.tracked1501.commits.nodes[0].commit.statusCheckRollup.contexts.nodes.push({status:'COMPLETED',conclusion:'FAILURE'});
+if (!partial) repository.tracked1501.commits.nodes[0].commit.statusCheckRollup.contexts.nodes.push({id:'check-1501-2',status:'COMPLETED',conclusion:'FAILURE'});
 repository.later.nodes.push(...Array.from({length:70}, (_, i) => ({...pr(1600 + i),body:'x'.repeat(65536)})));
 setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? {errors:[{message:'One PR unavailable'}]} : {})})); if (partial) process.exitCode = 1; }, 300);
 `, { mode: 0o700 });
@@ -142,6 +145,7 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(partialData.steps[0].pullRequest.statusCheckRollup[0].conclusion, 'FAILURE', 'an incomplete discovery duplicate cannot overwrite a fresh explicit CI failure with cached success');
   assert.equal(partialData.steps[3].pullRequest.statusCheckRollup[0].conclusion, 'FAILURE', 'partial commit lookup retains last-known CI failure');
   assert.equal(partialData.steps[3].pullRequest.statusCheckRollup.at(-1).conclusion, 'UNKNOWN', 'retained checks are explicitly incomplete, not freshly verified');
+  assert.equal(partialData.steps[3].pullRequest.statusCheckRollup.filter(c => c.conclusion === 'FAILURE').length, 2, 'distinct checks with identical results remain distinct');
   assert.equal(partialData.steps[1].pullRequest.title, 'Fixture migration PR');
   assert.equal(partialData.steps[2].pullRequest.number, 1500);
   assert.equal(partialData.steps[2].pullRequest.statusCheckRollup[0].conclusion, 'FAILURE', 'usable check results in a partial lookup must not be discarded');
@@ -175,7 +179,12 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   }
   assert.equal(repeated.steps[3].pullRequest.title, 'Repeated partial PR');
   assert.equal(repeated.steps[2].pullRequest.statusCheckRollup.filter(c => c.conclusion === 'FAILURE').length, 1, 'a repeated partial result cannot double one failing check');
-  assert.equal(repeated.steps[3].pullRequest.statusCheckRollup.filter(c => c.conclusion === 'FAILURE').length, 2, 'overlap removes only one matching occurrence, preserving distinct identical failures');
+  assert.deepEqual({
+    failuresAfterOnePass: repeated.steps[3].pullRequest.statusCheckRollup.filter(c => c.conclusion === 'FAILURE').length,
+    keepsSupersededPending: repeated.steps[1].pullRequest.statusCheckRollup.some(c => c.status === 'IN_PROGRESS'),
+    keepsFreshExplicitFailure: repeated.steps[0].pullRequest.statusCheckRollup.some(c => c.conclusion === 'TIMED_OUT'),
+    inheritsOldHeadFailure: repeated.steps[0].pullRequest.statusCheckRollup.some(c => c.conclusion === 'FAILURE')
+  }, { failuresAfterOnePass: 1, keepsSupersededPending: false, keepsFreshExplicitFailure: true, inheritsOldHeadFailure: false });
   repeatChild.kill();
   await new Promise(resolve => repeatChild.exitCode !== null || repeatChild.signalCode !== null ? resolve() : repeatChild.once('exit', resolve));
   await rm(path.join(sandbox, 'repeat'));

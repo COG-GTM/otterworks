@@ -38,10 +38,10 @@ async function refresh() {
         ${tracked.map(number => `tracked${number}: pullRequest(number:${number}) { ...MigrationPR }`).join('\n')}
         later: pullRequests(first:100, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { ...MigrationPR } }
       } } fragment MigrationPR on PullRequest {
-        number title url state isDraft baseRefName headRefName reviewDecision updatedAt body
+        number title url state isDraft baseRefName headRefName headRefOid reviewDecision updatedAt body
         commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:100) { pageInfo { hasNextPage } nodes {
-          ... on CheckRun { status conclusion }
-          ... on StatusContext { state }
+          ... on CheckRun { id status conclusion }
+          ... on StatusContext { id state }
         } } } } } }
       }`;
       let output;
@@ -52,22 +52,27 @@ async function refresh() {
       if (!repo || (!repo.one && !repo.two && !repo.later)) throw new Error('No GitHub data');
       // GraphQL can return partial data: retain missing records, update successful ones.
       const freshPrs = new Map();
+      const completeLookups = new Set();
       const incoming = [repo.one, repo.two, ...tracked.map(number => repo[`tracked${number}`]), ...(repo.later?.nodes || [])].filter(Boolean).map(pr => {
         const contexts = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
         if (response.errors?.length && (!Array.isArray(contexts?.nodes) || contexts.nodes.some(check => !check))) {
-          if (freshPrs.has(pr.number)) return freshPrs.get(pr.number);
-          const previous = cache.prs.find(saved => saved.number === pr.number)?.statusCheckRollup || [];
-          const retained = previous.filter(check => check && check.conclusion !== 'UNKNOWN');
-          const reported = (contexts?.nodes || []).filter(Boolean);
-          // These anonymous status snapshots overlap; do not count a repeated report twice.
-          for (const check of reported) {
-            const match = retained.findIndex(saved => saved.status === check.status && saved.conclusion === check.conclusion && saved.state === check.state);
-            if (match !== -1) retained.splice(match, 1);
-          }
-          return { ...pr, statusCheckRollup: [...retained, ...reported, { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
+          const saved = freshPrs.get(pr.number) || cache.prs.find(saved => saved.number === pr.number);
+          const sameHead = !saved?.headRefOid || !pr.headRefOid || saved.headRefOid === pr.headRefOid;
+          if (completeLookups.has(pr.number) && sameHead) return saved;
+          completeLookups.delete(pr.number);
+          const previous = sameHead ? saved?.statusCheckRollup || [] : [];
+          const reported = (contexts?.nodes || []).filter(check => typeof check?.id === 'string' && check.id);
+          // Match stable check identities, not changing conclusions. Anonymous legacy
+          // snapshots remain only until identifiable current results become available.
+          const checks = new Map(previous.filter(check => check && check.conclusion !== 'UNKNOWN' && (!reported.length || check.id)).map(check => [check.id || check, check]));
+          for (const check of reported) checks.set(check.id, check);
+          const partial = { ...pr, statusCheckRollup: [...checks.values(), { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
+          freshPrs.set(pr.number, partial);
+          return partial;
         }
         const fresh = { ...pr, statusCheckRollup: [...(contexts?.nodes || []), ...(contexts?.pageInfo?.hasNextPage ? [{ status: 'COMPLETED', conclusion: 'UNKNOWN' }] : [])] };
         freshPrs.set(pr.number, fresh);
+        completeLookups.add(pr.number);
         return fresh;
       });
       // Only the two assigned PRs and explicitly tagged migration steps are included.
