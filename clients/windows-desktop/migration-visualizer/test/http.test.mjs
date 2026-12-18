@@ -135,7 +135,7 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   partialChild.kill();
   await new Promise(resolve => partialChild.exitCode !== null || partialChild.signalCode !== null ? resolve() : partialChild.once('exit', resolve));
   await writeFile(path.join(sandbox, 'cache/github.json'), JSON.stringify({ lastSuccess: 'invalid' }));
-  const recovery = spawn(process.execPath, ['server.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), PATH: `${bin}${path.delimiter}${process.env.PATH}`, MIGRATION_FEED_PATH: path.join(root, 'status.json'), MIGRATION_CACHE_DIR: path.join(sandbox, 'cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const recovery = spawn(process.execPath, ['server.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), PATH: `${bin}${path.delimiter}${process.env.PATH}`, MIGRATION_FEED_PATH: 'status.json', MIGRATION_CACHE_DIR: path.join(sandbox, 'cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(async () => {
     recovery.kill();
     await new Promise(resolve => recovery.exitCode !== null || recovery.signalCode !== null ? resolve() : recovery.once('exit', resolve));

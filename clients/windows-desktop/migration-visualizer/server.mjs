@@ -9,7 +9,7 @@ import { buildStatus } from './model.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const run = promisify(execFile);
 const port = Number(process.env.PORT || 4173);
-const feedPath = process.env.MIGRATION_FEED_PATH || path.join(root, 'status.json');
+const feedPath = path.resolve(process.env.MIGRATION_FEED_PATH || path.join(root, 'status.json'));
 const cacheDir = process.env.MIGRATION_CACHE_DIR || path.join(root, '.cache');
 let cache = { prs: [], lastSuccess: null, error: null };
 let pending;
