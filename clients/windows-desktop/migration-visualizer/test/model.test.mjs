@@ -51,3 +51,13 @@ test('a split-line marker is not a standalone migration tag', () => {
   const data = buildStatus(baseline, [{ number: 1500, state: 'MERGED', body: 'Migration-Step:\n3' }], {});
   assert.equal(data.steps[2].status, 'planned');
 });
+
+test('feed-only metadata and structured notes do not reach dashboard readers', () => {
+  const feed = structuredClone(baseline);
+  feed.actions[0].privateMetadata = 'internal';
+  feed.gates[0].privateMetadata = 'internal';
+  feed.stepOverrides[3] = { status: 'planned', note: { privateMetadata: 'internal' } };
+  const data = buildStatus(feed, [], {});
+  assert.ok(!JSON.stringify(data).includes('privateMetadata'));
+  assert.equal(data.steps[2].note, '');
+});

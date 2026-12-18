@@ -31,11 +31,11 @@ export function buildStatus(feed, prs, sync) {
     const override = feed.stepOverrides?.[step.id];
     const publicPr = pr ? Object.fromEntries(['number', 'title', 'url', 'state', 'isDraft', 'baseRefName', 'headRefName', 'reviewDecision', 'statusCheckRollup', 'updatedAt'].map(key => [key, pr[key]])) : null;
     if (publicPr) publicPr.statusCheckRollup = (pr.statusCheckRollup || []).map(check => ({ status: check.status, conclusion: check.conclusion, state: check.state }));
-    return { ...step, status: pr ? prStatus(pr) : validStates.has(override?.status) ? override.status : 'planned', note: override?.note || '', pullRequest: publicPr };
+    return { ...step, status: pr ? prStatus(pr) : validStates.has(override?.status) ? override.status : 'planned', note: typeof override?.note === 'string' ? override.note : '', pullRequest: publicPr };
   });
   const gates = ['qa', 'design', 'parker'].map(id => {
     const matches = (feed.gates || []).filter(g => g.id === id);
-    return matches.length === 1 ? { ...matches[0], status: matches[0].status === 'complete' && matches[0].detail.trim() ? 'complete' : 'pending' } : { id, title: `${id === 'qa' ? 'Full QA' : id === 'design' ? 'Design sign-off' : 'Cut-over approval'}`, status: 'pending', owner: 'Verification required', detail: 'Required gate is missing or duplicated in the source. Verify before release.' };
+    return matches.length === 1 ? { id, title: matches[0].title, owner: matches[0].owner, detail: matches[0].detail, status: matches[0].status === 'complete' && matches[0].detail.trim() ? 'complete' : 'pending' } : { id, title: `${id === 'qa' ? 'Full QA' : id === 'design' ? 'Design sign-off' : 'Cut-over approval'}`, status: 'pending', owner: 'Verification required', detail: 'Required gate is missing or duplicated in the source. Verify before release.' };
   });
   // Never infer QA/design sign-off from code state, reviews, or an approval to contact someone.
   const ready = gates.length === 3 && gates.every(g => g.status === 'complete') && result.slice(0, 8).every(s => s.status === 'complete');
@@ -43,7 +43,7 @@ export function buildStatus(feed, prs, sync) {
     steps: result,
     actions: (feed.actions || []).map(action => {
       const pr = prs.find(p => p.number === action.pr);
-      return { ...action, status: pr?.state === 'MERGED' || pr?.state === 'CLOSED' ? 'resolved' : action.status };
+      return { ...Object.fromEntries(['id', 'title', 'kind', 'owner', 'detail', 'step', 'pr'].map(key => [key, action[key]])), status: pr?.state === 'MERGED' || pr?.state === 'CLOSED' ? 'resolved' : action.status };
     }),
     gates, ready, sync,
     feed: { updatedAt: feed.updatedAt, source: feed.source },
