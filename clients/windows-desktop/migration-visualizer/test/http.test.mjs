@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, writeFile, rm, mkdir, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
+
+const root = path.resolve(new URL('..', import.meta.url).pathname);
+
+test('HTTP refresh rereads the shared source, preserves private data, and fails visibly', async t => {
+  const sandbox = await mkdtemp(path.join(tmpdir(), 'migration-map-test-'));
+  const bin = path.join(sandbox, 'bin');
+  await mkdir(bin);
+  const feedPath = path.join(sandbox, 'feed.md');
+  const feed = JSON.parse(await readFile(path.join(root, 'status.json'), 'utf8'));
+  feed.actions[2].detail = 'A decision may mention ```json in its own text.';
+  await writeFile(feedPath, JSON.stringify(feed));
+  await writeFile(path.join(bin, 'gh'), `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[1] === 'list') console.log('[]');
+else console.log(JSON.stringify({number:Number(args[2]),title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',statusCheckRollup:[]}));
+`, { mode: 0o700 });
+  const probe = net.createServer();
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const child = spawn(process.execPath, ['server.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), PATH: `${bin}${path.delimiter}${process.env.PATH}`, MIGRATION_FEED_PATH: feedPath, MIGRATION_CACHE_DIR: path.join(sandbox, 'cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(async () => {
+    child.kill();
+    await new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve));
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Server did not start')), 10000);
+    child.stdout.on('data', chunk => { if (String(chunk).includes('listening')) { clearTimeout(timeout); resolve(); } });
+    child.once('error', reject);
+  });
+  const base = `http://127.0.0.1:${port}`;
+  const response = await fetch(`${base}/api/status`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
+  const first = await response.json();
+  assert.equal(first.sync.sharedFeed, true);
+  assert.equal(first.sync.feedError, false);
+  assert.equal(first.sync.error, null);
+  assert.ok(first.sync.lastSuccess);
+  assert.equal(first.counts.review, 2);
+  assert.equal(first.actions[0].status, 'open');
+  assert.equal(first.actions[2].detail, feed.actions[2].detail);
+  assert.ok(!JSON.stringify(first).includes('DO NOT EXPOSE'));
+  const cached = await readFile(path.join(sandbox, 'cache/github.json'), 'utf8');
+  assert.ok(!cached.includes('DO NOT EXPOSE'));
+  assert.equal((await stat(path.join(sandbox, 'cache/github.json'))).mode & 0o777, 0o600);
+  feed.actions[2].status = 'resolved';
+  feed.stepOverrides[3] = { status: 'working', note: 'Source changed without a redeploy' };
+  feed.updatedAt = '2026-12-18T06:00:00Z';
+  await writeFile(feedPath, '# Live status\n\n```json\n' + JSON.stringify(feed) + '\n```\n');
+  const updated = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(updated.actions[2].status, 'resolved');
+  assert.equal(updated.steps[2].status, 'working');
+  assert.equal(updated.feed.updatedAt, feed.updatedAt);
+  await writeFile(feedPath, 'malformed source');
+  const fallback = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(fallback.sync.feedError, true);
+  assert.equal(fallback.sync.sharedFeed, false);
+  assert.equal(fallback.actions[2].status, 'open');
+  assert.equal((await fetch(`${base}/server.mjs`)).status, 404);
+  assert.equal((await fetch(`${base}/.cache/github.json`)).status, 404);
+  assert.equal((await fetch(`${base}/api/status`, { method: 'POST' })).status, 405);
+  assert.equal((await fetch(`${base}/`, { method: 'HEAD' })).status, 200);
+  assert.equal((await fetch(`${base}/icon-192.png`)).status, 200);
+});
