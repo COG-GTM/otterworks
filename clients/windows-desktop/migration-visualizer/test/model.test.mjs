@@ -28,6 +28,15 @@ test('null GitHub checks remain unknown without crashing the status endpoint', (
   assert.equal(data.ready, false);
 });
 
+test('a closed PR never resolves itself but honors explicit feed resolution', () => {
+  const feed = structuredClone(baseline);
+  const prs = [{ number: 1312, state: 'CLOSED' }];
+  assert.equal(buildStatus(feed, prs, {}).actions[0].status, 'open');
+  feed.actions[0].status = 'resolved';
+  assert.equal(buildStatus(feed, prs, {}).actions[0].status, 'resolved');
+  assert.equal(buildStatus(feed, prs, {}).steps[0].status, 'closed');
+});
+
 test('only explicit step tags map later PRs, and drafts are in progress', () => {
   const data = buildStatus(baseline, [{ number: 1500, state: 'MERGED', title: 'A different desktop project' }, { number: 1501, state: 'OPEN', isDraft: true, body: 'Migration-Step: 3' }], {});
   assert.equal(data.steps[2].status, 'working');

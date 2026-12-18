@@ -43,7 +43,7 @@ export function buildStatus(feed, prs, sync) {
     steps: result,
     actions: (feed.actions || []).map(action => {
       const pr = prs.find(p => p.number === action.pr);
-      return { ...Object.fromEntries(['id', 'title', 'kind', 'owner', 'detail', 'step', 'pr'].map(key => [key, action[key]])), status: pr?.state === 'MERGED' ? 'resolved' : pr?.state === 'CLOSED' ? 'open' : action.status, prState: pr?.state };
+      return { ...Object.fromEntries(['id', 'title', 'kind', 'owner', 'detail', 'step', 'pr'].map(key => [key, action[key]])), status: pr?.state === 'MERGED' ? 'resolved' : action.status, prState: pr?.state };
     }),
     gates, ready, sync,
     feed: { updatedAt: feed.updatedAt, source: feed.source },
