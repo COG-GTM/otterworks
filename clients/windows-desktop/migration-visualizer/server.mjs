@@ -125,4 +125,4 @@ http.createServer(async (req, res) => {
   } catch { res.writeHead(500).end('Unable to load migration status. Please retry.'); }
 }).listen(port, '0.0.0.0', () => console.log(`Migration visualizer listening on ${port}`));
 void refresh();
-setInterval(() => void refresh(), intervalSeconds * 1000).unref();
+setInterval(() => void refresh(), 1000).unref();
