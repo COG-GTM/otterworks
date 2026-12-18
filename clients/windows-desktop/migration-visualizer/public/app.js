@@ -115,10 +115,11 @@ function showStep(id, navigate = false) {
   if (!step) return;
   const pr = step.pullRequest;
   const checks = pr?.statusCheckRollup || [];
+  const incomplete = checks.some(c => ['UNKNOWN', 'STALE'].includes(c.conclusion) || c.state === 'UNKNOWN');
   const failed = checks.filter(c => ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED'].includes(c.conclusion || c.state)).length;
   const pending = checks.filter(c => (c.status && c.status !== 'COMPLETED') || ['PENDING', 'EXPECTED'].includes(c.state)).length;
   const uncertain = checks.filter(c => c.status === 'COMPLETED' && !['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(c.conclusion)).length;
-  const checkText = !checks.length ? 'No CI results reported' : failed ? `${failed} failing check(s)` : pending ? `${pending} check(s) pending` : uncertain ? `${uncertain} check(s) need verification (stale or unknown)` : 'Reported checks passed / skipped';
+  const checkText = (!checks.length ? 'No CI results reported' : failed ? `${failed} failing check(s)` : pending ? `${pending} check(s) pending` : uncertain ? `${uncertain} check(s) need verification (stale or unknown)` : 'Reported checks passed / skipped') + (incomplete ? ' · Incomplete CI snapshot; results may be from an older commit. Verify current checks on GitHub.' : '');
   const dependencies = data.steps.filter(s => (step.id === 9 ? s.id < 9 : step.depends.includes(s.id)));
   const unblocks = data.steps.filter(s => s.depends.includes(step.id) || (s.id === 9 && step.id < 9));
   const blockers = blockersFor(step).filter(b => b.type !== 'step');

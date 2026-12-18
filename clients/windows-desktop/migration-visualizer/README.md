@@ -22,6 +22,8 @@ Environment variables:
 
 Serve behind the authenticated Devin App proxy. The server has no standalone login and is not intended to be exposed directly to the internet. Routes are allowlisted and read-only. No token is sent to the browser. The server uses the existing `gh` credentials, never a token in a committed file.
 
+When rolling back to a build that defaults to repository-local `.cache`, keep using the relocated snapshot: `MIGRATION_CACHE_DIR="$HOME/.cache/otterworks-migration-map" npm start`. Earlier builds already support this override; do not copy snapshots back into a Docker build context.
+
 ## How automatic updates work
 
 - One `gh api graphql` request polls PRs #1312/#1313 and the 100 most recently updated repository PRs every 3 minutes, even with no browser tab open (20 CLI calls/hour). No base-branch restriction: explicitly tagged stacked PRs are discoverable too. Tabs reread the current snapshot every 30 seconds and when brought into view. The refresh button updates the view, not the GitHub polling limit. First load serves cached/baseline data immediately while GitHub refreshes in the background. Partial GitHub responses update available PRs and retain missing records with a warning. Missing check lookups retain last-known checks plus an unknown marker, never a fresh all-passed result.
