@@ -51,13 +51,17 @@ async function refresh() {
       const repo = response.data?.repository;
       if (!repo || (!repo.one && !repo.two && !repo.later)) throw new Error('No GitHub data');
       // GraphQL can return partial data: retain missing records, update successful ones.
+      const freshPrs = new Map();
       const incoming = [repo.one, repo.two, ...tracked.map(number => repo[`tracked${number}`]), ...(repo.later?.nodes || [])].filter(Boolean).map(pr => {
         const contexts = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
         if (response.errors?.length && !Array.isArray(contexts?.nodes)) {
+          if (freshPrs.has(pr.number)) return freshPrs.get(pr.number);
           const previous = cache.prs.find(saved => saved.number === pr.number)?.statusCheckRollup || [];
           return { ...pr, statusCheckRollup: [...previous.filter(check => check?.conclusion !== 'UNKNOWN'), { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
         }
-        return { ...pr, statusCheckRollup: [...(contexts?.nodes || []), ...(contexts?.pageInfo?.hasNextPage ? [{ status: 'COMPLETED', conclusion: 'UNKNOWN' }] : [])] };
+        const fresh = { ...pr, statusCheckRollup: [...(contexts?.nodes || []), ...(contexts?.pageInfo?.hasNextPage ? [{ status: 'COMPLETED', conclusion: 'UNKNOWN' }] : [])] };
+        freshPrs.set(pr.number, fresh);
+        return fresh;
       });
       // Only the two assigned PRs and explicitly tagged migration steps are included.
       // Unrelated desktop branches and PRs must never appear in this dashboard.
