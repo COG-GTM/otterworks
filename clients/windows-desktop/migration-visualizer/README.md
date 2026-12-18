@@ -37,7 +37,9 @@ Use `status.json` as the initial schema. Keep the `actions`, `gates`, `stepOverr
 
 The three gate IDs are `qa`, `design`, and `parker`; set `status: "complete"` only with explicit evidence recorded in `detail`. Approval to contact design is **not** design sign-off. Choosing a QA owner is **not** a green QA pass. Keep gate updates independent of PR status. The UI never offers a release or merge button.
 
-The app is ready for an explicit release decision only when steps 1–8 are complete and all three gates are complete. Step 9 records the actual cut-over separately. Keeping the Framework 4.8 build available is a standing constraint, not an optional gate.
+Only actions with `kind: "Review"` automatically resolve when their referenced PR merges. Decisions and approvals need an explicit source answer, even when they reference a merged PR. Closed-unmerged PRs never auto-resolve a review, but an explicit source resolution is respected.
+
+The app is ready for an explicit release decision only when steps 1–8 are complete, all three gates are complete, and exactly one `qa-owner` action is explicitly `resolved`. Step 9 records the actual cut-over separately. Keeping the Framework 4.8 build available is a standing constraint, not an optional gate.
 
 ## Provenance and scope
 
