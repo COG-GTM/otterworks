@@ -57,7 +57,14 @@ async function refresh() {
         if (response.errors?.length && (!Array.isArray(contexts?.nodes) || contexts.nodes.some(check => !check))) {
           if (freshPrs.has(pr.number)) return freshPrs.get(pr.number);
           const previous = cache.prs.find(saved => saved.number === pr.number)?.statusCheckRollup || [];
-          return { ...pr, statusCheckRollup: [...previous.filter(check => check && check.conclusion !== 'UNKNOWN'), ...(contexts?.nodes || []).filter(Boolean), { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
+          const retained = previous.filter(check => check && check.conclusion !== 'UNKNOWN');
+          const reported = (contexts?.nodes || []).filter(Boolean);
+          // These anonymous status snapshots overlap; do not count a repeated report twice.
+          for (const check of reported) {
+            const match = retained.findIndex(saved => saved.status === check.status && saved.conclusion === check.conclusion && saved.state === check.state);
+            if (match !== -1) retained.splice(match, 1);
+          }
+          return { ...pr, statusCheckRollup: [...retained, ...reported, { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
         }
         const fresh = { ...pr, statusCheckRollup: [...(contexts?.nodes || []), ...(contexts?.pageInfo?.hasNextPage ? [{ status: 'COMPLETED', conclusion: 'UNKNOWN' }] : [])] };
         freshPrs.set(pr.number, fresh);

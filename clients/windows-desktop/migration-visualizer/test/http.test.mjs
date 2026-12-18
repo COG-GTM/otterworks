@@ -31,6 +31,11 @@ const partial = existsSync(${JSON.stringify(path.join(sandbox, 'partial'))});
 const repository = partial ? {one:{...pr(1312),title:'Fresh partial PR',commits:pr(1501).commits},two:null,tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4',commits:null},later:{nodes:[{...pr(1500),body:'Migration-Step: 3',baseRefName:'a-stacked-pr-branch'},{...pr(1312),title:'Incomplete duplicate',commits:null}]}} : {one:pr(1312),two:pr(1313),tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4'},later:{nodes:[]}};
 if (partial) repository.later.nodes.push({...pr(1312), title:'Null check duplicate', commits:{nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[null,{status:'COMPLETED',conclusion:'SUCCESS'}]}}}}]}});
 if (partial) repository.later.nodes[0].commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [{status:'COMPLETED',conclusion:'FAILURE'},null];
+if (existsSync(${JSON.stringify(path.join(sandbox, 'repeat'))})) {
+  repository.tracked1501.title = 'Repeated partial PR';
+  repository.tracked1501.commits = {nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[{status:'COMPLETED',conclusion:'FAILURE'},null]}}}}]};
+}
+if (!partial) repository.tracked1501.commits.nodes[0].commit.statusCheckRollup.contexts.nodes.push({status:'COMPLETED',conclusion:'FAILURE'});
 repository.later.nodes.push(...Array.from({length:70}, (_, i) => ({...pr(1600 + i),body:'x'.repeat(65536)})));
 setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? {errors:[{message:'One PR unavailable'}]} : {})})); if (partial) process.exitCode = 1; }, 300);
 `, { mode: 0o700 });
@@ -142,6 +147,38 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(partialData.steps[2].pullRequest.statusCheckRollup[0].conclusion, 'FAILURE', 'usable check results in a partial lookup must not be discarded');
   assert.equal(partialData.steps[2].pullRequest.statusCheckRollup.at(-1).conclusion, 'UNKNOWN');
   assert.equal(partialData.sync.lastSuccess, first.sync.lastSuccess);
+
+  // Repeating an incomplete snapshot must not invent extra copies of a check.
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (JSON.parse(await readFile(path.join(sandbox, 'cache/github.json'), 'utf8')).error) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(JSON.parse(await readFile(path.join(sandbox, 'cache/github.json'), 'utf8')).error);
+  partialChild.kill();
+  await new Promise(resolve => partialChild.exitCode !== null || partialChild.signalCode !== null ? resolve() : partialChild.once('exit', resolve));
+  await writeFile(path.join(sandbox, 'repeat'), 'true');
+  const repeatChild = spawn(process.execPath, ['server.mjs'], { cwd: root, env: { ...process.env, PORT: String(port), PATH: `${bin}${path.delimiter}${process.env.PATH}`, MIGRATION_FEED_PATH: feedPath, MIGRATION_CACHE_DIR: path.join(sandbox, 'cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(async () => {
+    repeatChild.kill();
+    await new Promise(resolve => repeatChild.exitCode !== null || repeatChild.signalCode !== null ? resolve() : repeatChild.once('exit', resolve));
+  });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Repeated partial server did not start')), 10000);
+    repeatChild.stdout.on('data', chunk => { if (String(chunk).includes('listening')) { clearTimeout(timeout); resolve(); } });
+    repeatChild.once('error', reject);
+  });
+  let repeated;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    repeated = await (await fetch(`${base}/api/status`)).json();
+    if (repeated.steps[3].pullRequest.title === 'Repeated partial PR') break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(repeated.steps[3].pullRequest.title, 'Repeated partial PR');
+  assert.equal(repeated.steps[2].pullRequest.statusCheckRollup.filter(c => c.conclusion === 'FAILURE').length, 1, 'a repeated partial result cannot double one failing check');
+  assert.equal(repeated.steps[3].pullRequest.statusCheckRollup.filter(c => c.conclusion === 'FAILURE').length, 2, 'overlap removes only one matching occurrence, preserving distinct identical failures');
+  repeatChild.kill();
+  await new Promise(resolve => repeatChild.exitCode !== null || repeatChild.signalCode !== null ? resolve() : repeatChild.once('exit', resolve));
+  await rm(path.join(sandbox, 'repeat'));
 
   // A parseable but unusable snapshot must not prevent startup or recovery.
   partialChild.kill();
