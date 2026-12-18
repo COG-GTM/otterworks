@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, mkdir, stat, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, mkdir, stat, symlink, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
@@ -157,4 +157,51 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
     recovered = await (await fetch(`${base}/api/status`)).json();
   }
   assert.equal(recovered.steps[0].pullRequest.title, 'Fresh partial PR');
+});
+
+test('relocating the default snapshot preserves tracked PRs outside recent discovery', async t => {
+  const sandbox = await mkdtemp(path.join(tmpdir(), 'migration-upgrade-test-'));
+  const appRoot = path.join(sandbox, 'app');
+  const bin = path.join(sandbox, 'bin');
+  const userHome = path.join(sandbox, 'home');
+  await mkdir(appRoot);
+  await mkdir(bin);
+  await mkdir(path.join(appRoot, '.cache'));
+  for (const file of ['server.mjs', 'model.mjs', 'status.json']) await copyFile(path.join(root, file), path.join(appRoot, file));
+  const legacyPath = path.join(appRoot, '.cache/github.json');
+  const tracked = { number: 1501, state: 'OPEN', title: 'Previously discovered PR', body: 'Migration-Step: 4' };
+  await writeFile(legacyPath, JSON.stringify({ prs: [tracked], lastSuccess: null, error: null }));
+  await writeFile(path.join(bin, 'gh'), `#!/usr/bin/env node
+require('node:fs').writeFileSync(${JSON.stringify(path.join(sandbox, 'query'))}, process.argv.join(' '));
+setTimeout(() => console.log(JSON.stringify({data:{repository:{one:{number:1312,state:'OPEN'},two:{number:1313,state:'OPEN'},later:{nodes:[]},tracked1501:{...${JSON.stringify(tracked)},state:'MERGED'}}}})),300);
+`, { mode: 0o700 });
+  const probe = net.createServer();
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const env = { ...process.env, HOME: userHome, PORT: String(port), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  delete env.MIGRATION_CACHE_DIR;
+  delete env.MIGRATION_FEED_PATH;
+  const child = spawn(process.execPath, ['server.mjs'], { cwd: appRoot, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(async () => {
+    child.kill();
+    await new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve));
+    await rm(sandbox, { recursive: true, force: true });
+  });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Upgrade server did not start')), 10000);
+    child.stdout.on('data', chunk => { if (String(chunk).includes('listening')) { clearTimeout(timeout); resolve(); } });
+    child.once('error', reject);
+  });
+  const relocated = JSON.parse(await readFile(path.join(userHome, '.cache/otterworks-migration-map/github.json'), 'utf8'));
+  assert.ok(relocated.prs.some(pr => pr.number === 1501));
+  await assert.rejects(stat(legacyPath), { code: 'ENOENT' });
+  let status;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    status = await (await fetch(`http://127.0.0.1:${port}/api/status`)).json();
+    if (status.sync.lastSuccess) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(status.steps[3].status, 'complete');
+  assert.match(await readFile(path.join(sandbox, 'query'), 'utf8'), /tracked1501: pullRequest\(number:1501\)/);
 });

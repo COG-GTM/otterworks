@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -17,6 +17,13 @@ let cache = { prs: [], lastSuccess: null, error: null };
 let pending;
 let attemptedAt = 0;
 const intervalSeconds = 180;
+
+async function persistCache() {
+  await mkdir(cacheDir, { recursive: true, mode: 0o700 });
+  const staging = path.join(cacheDir, `github.${randomUUID()}.tmp`);
+  await writeFile(staging, JSON.stringify(cache), { mode: 0o600, flag: 'wx' });
+  await rename(staging, path.join(cacheDir, 'github.json'));
+}
 
 async function refresh() {
   if (pending) return pending;
@@ -54,12 +61,8 @@ async function refresh() {
       const prs = [...unique.values()].filter(pr => [1312, 1313].includes(pr.number) || /^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi.test(pr.body || '')).map(({ body, commits, ...pr }) => ({ ...pr, body: body?.match(/^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi)?.[0] || '' }));
       const complete = !response.errors?.length && repo.one && repo.two && repo.later && tracked.every(number => repo[`tracked${number}`]);
       cache = { prs, lastSuccess: complete ? new Date().toISOString() : cache.lastSuccess, error: complete ? null : 'GitHub returned partial data. Available PRs updated; missing PRs retain their previous state.' };
-      try {
-        await mkdir(cacheDir, { recursive: true, mode: 0o700 });
-        const staging = path.join(cacheDir, `github.${randomUUID()}.tmp`);
-        await writeFile(staging, JSON.stringify(cache), { mode: 0o600, flag: 'wx' });
-        await rename(staging, path.join(cacheDir, 'github.json'));
-      } catch { console.error('GitHub synced; its snapshot could not be saved locally.'); }
+      try { await persistCache(); }
+      catch { console.error('GitHub synced; its snapshot could not be saved locally.'); }
     } catch {
       cache.error = 'GitHub refresh failed. Check GitHub before acting.';
     }
@@ -98,12 +101,21 @@ const files = new Map([
   ['/icon-512.png', ['icon-512.png', 'image/png']],
 ]);
 
-try {
-  const snapshot = JSON.parse(await readFile(path.join(cacheDir, 'github.json'), 'utf8'));
+const snapshotPath = path.join(cacheDir, 'github.json');
+const legacyPath = path.join(root, '.cache', 'github.json');
+for (const candidate of [snapshotPath, ...(process.env.MIGRATION_CACHE_DIR ? [] : [legacyPath])]) {
+  try {
+  const snapshot = JSON.parse(await readFile(candidate, 'utf8'));
   if (Array.isArray(snapshot?.prs) && snapshot.prs.every(pr => pr && Number.isSafeInteger(pr.number) && pr.number > 0 && (pr.body == null || typeof pr.body === 'string') && (!pr.statusCheckRollup || Array.isArray(pr.statusCheckRollup)))) {
     cache = { prs: snapshot.prs, lastSuccess: typeof snapshot.lastSuccess === 'string' && Number.isFinite(Date.parse(snapshot.lastSuccess)) ? snapshot.lastSuccess : null, error: typeof snapshot.error === 'string' ? snapshot.error : null };
+    if (candidate === legacyPath) {
+      await persistCache();
+      await unlink(legacyPath);
+    }
+    break;
   }
-} catch { /* Missing or unusable snapshot: start from baseline and refresh. */ }
+  } catch { /* Keep legacy data if relocation fails; otherwise use baseline and refresh. */ }
+}
 http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
