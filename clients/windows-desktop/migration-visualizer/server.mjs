@@ -54,10 +54,10 @@ async function refresh() {
       const freshPrs = new Map();
       const incoming = [repo.one, repo.two, ...tracked.map(number => repo[`tracked${number}`]), ...(repo.later?.nodes || [])].filter(Boolean).map(pr => {
         const contexts = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
-        if (response.errors?.length && !Array.isArray(contexts?.nodes)) {
+        if (response.errors?.length && (!Array.isArray(contexts?.nodes) || contexts.nodes.some(check => !check))) {
           if (freshPrs.has(pr.number)) return freshPrs.get(pr.number);
           const previous = cache.prs.find(saved => saved.number === pr.number)?.statusCheckRollup || [];
-          return { ...pr, statusCheckRollup: [...previous.filter(check => check?.conclusion !== 'UNKNOWN'), { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
+          return { ...pr, statusCheckRollup: [...previous.filter(check => check && check.conclusion !== 'UNKNOWN'), ...(contexts?.nodes || []).filter(Boolean), { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
         }
         const fresh = { ...pr, statusCheckRollup: [...(contexts?.nodes || []), ...(contexts?.pageInfo?.hasNextPage ? [{ status: 'COMPLETED', conclusion: 'UNKNOWN' }] : [])] };
         freshPrs.set(pr.number, fresh);

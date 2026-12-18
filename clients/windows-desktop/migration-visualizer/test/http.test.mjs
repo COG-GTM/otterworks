@@ -29,6 +29,8 @@ appendFileSync(${JSON.stringify(path.join(sandbox, 'queries'))}, process.argv.jo
 const pr = number => ({number,title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',commits:{nodes:[{commit:{statusCheckRollup:{contexts:{pageInfo:{hasNextPage:true},nodes:[{status:'COMPLETED',conclusion:number === 1501 ? 'FAILURE' : 'SUCCESS'}]}}}}]}});
 const partial = existsSync(${JSON.stringify(path.join(sandbox, 'partial'))});
 const repository = partial ? {one:{...pr(1312),title:'Fresh partial PR',commits:pr(1501).commits},two:null,tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4',commits:null},later:{nodes:[{...pr(1500),body:'Migration-Step: 3',baseRefName:'a-stacked-pr-branch'},{...pr(1312),title:'Incomplete duplicate',commits:null}]}} : {one:pr(1312),two:pr(1313),tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4'},later:{nodes:[]}};
+if (partial) repository.later.nodes.push({...pr(1312), title:'Null check duplicate', commits:{nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[null,{status:'COMPLETED',conclusion:'SUCCESS'}]}}}}]}});
+if (partial) repository.later.nodes[0].commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [{status:'COMPLETED',conclusion:'FAILURE'},null];
 repository.later.nodes.push(...Array.from({length:70}, (_, i) => ({...pr(1600 + i),body:'x'.repeat(65536)})));
 setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? {errors:[{message:'One PR unavailable'}]} : {})})); if (partial) process.exitCode = 1; }, 300);
 `, { mode: 0o700 });
@@ -137,6 +139,8 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(partialData.steps[3].pullRequest.statusCheckRollup.at(-1).conclusion, 'UNKNOWN', 'retained checks are explicitly incomplete, not freshly verified');
   assert.equal(partialData.steps[1].pullRequest.title, 'Fixture migration PR');
   assert.equal(partialData.steps[2].pullRequest.number, 1500);
+  assert.equal(partialData.steps[2].pullRequest.statusCheckRollup[0].conclusion, 'FAILURE', 'usable check results in a partial lookup must not be discarded');
+  assert.equal(partialData.steps[2].pullRequest.statusCheckRollup.at(-1).conclusion, 'UNKNOWN');
   assert.equal(partialData.sync.lastSuccess, first.sync.lastSuccess);
 
   // A parseable but unusable snapshot must not prevent startup or recovery.
