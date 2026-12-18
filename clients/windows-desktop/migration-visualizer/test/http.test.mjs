@@ -20,7 +20,7 @@ test('HTTP refresh rereads the shared source, preserves private data, and fails 
   await mkdir(path.join(sandbox, 'cache'), { mode: 0o700 });
   await writeFile(path.join(sandbox, 'cache/github.json'), JSON.stringify({ prs: [{ number: 1501, state: 'OPEN', body: 'Migration-Step: 4' }], lastSuccess: null, error: null }));
   await writeFile(path.join(bin, 'gh'), `#!/usr/bin/env node
-import { appendFileSync, existsSync } from 'node:fs';
+const { appendFileSync, existsSync } = require('node:fs');
 appendFileSync(${JSON.stringify(path.join(sandbox, 'calls'))}, 'call\\n');
 appendFileSync(${JSON.stringify(path.join(sandbox, 'queries'))}, process.argv.join(' '));
 const pr = number => ({number,title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',commits:{nodes:[]}});
