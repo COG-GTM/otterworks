@@ -39,7 +39,6 @@ async function refresh() {
       cache = { prs, lastSuccess: new Date().toISOString(), error: null };
       try {
         await mkdir(cacheDir, { recursive: true, mode: 0o700 });
-        await chmod(cacheDir, 0o700);
         await writeFile(path.join(cacheDir, 'github.json'), JSON.stringify(cache), { mode: 0o600 });
         await chmod(path.join(cacheDir, 'github.json'), 0o600);
       } catch { console.error('GitHub synced; its snapshot could not be saved locally.'); }
