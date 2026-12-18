@@ -105,15 +105,15 @@ const snapshotPath = path.join(cacheDir, 'github.json');
 const legacyPath = path.join(root, '.cache', 'github.json');
 for (const candidate of [snapshotPath, ...(process.env.MIGRATION_CACHE_DIR ? [] : [legacyPath])]) {
   try {
-  const snapshot = JSON.parse(await readFile(candidate, 'utf8'));
-  if (Array.isArray(snapshot?.prs) && snapshot.prs.every(pr => pr && Number.isSafeInteger(pr.number) && pr.number > 0 && (pr.body == null || typeof pr.body === 'string') && (!pr.statusCheckRollup || Array.isArray(pr.statusCheckRollup)))) {
-    cache = { prs: snapshot.prs, lastSuccess: typeof snapshot.lastSuccess === 'string' && Number.isFinite(Date.parse(snapshot.lastSuccess)) ? snapshot.lastSuccess : null, error: typeof snapshot.error === 'string' ? snapshot.error : null };
-    if (candidate === legacyPath) {
-      await persistCache();
-      await unlink(legacyPath);
+    const snapshot = JSON.parse(await readFile(candidate, 'utf8'));
+    if (Array.isArray(snapshot?.prs) && snapshot.prs.every(pr => pr && Number.isSafeInteger(pr.number) && pr.number > 0 && (pr.body == null || typeof pr.body === 'string') && (!pr.statusCheckRollup || Array.isArray(pr.statusCheckRollup)))) {
+      cache = { prs: snapshot.prs.map(({ body, commits, ...pr }) => ({ ...pr, body: body?.match(/^Migration-Step:[ \t]*[1-9][ \t]*\r?$/mi)?.[0] || '' })), lastSuccess: typeof snapshot.lastSuccess === 'string' && Number.isFinite(Date.parse(snapshot.lastSuccess)) ? snapshot.lastSuccess : null, error: typeof snapshot.error === 'string' ? snapshot.error : null };
+      if (candidate !== snapshotPath) {
+        await persistCache();
+        await unlink(legacyPath);
+      }
+      break;
     }
-    break;
-  }
   } catch { /* Keep legacy data if relocation fails; otherwise use baseline and refresh. */ }
 }
 http.createServer(async (req, res) => {

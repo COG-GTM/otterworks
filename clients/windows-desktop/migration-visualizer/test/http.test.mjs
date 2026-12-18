@@ -169,7 +169,7 @@ test('relocating the default snapshot preserves tracked PRs outside recent disco
   await mkdir(path.join(appRoot, '.cache'));
   for (const file of ['server.mjs', 'model.mjs', 'status.json']) await copyFile(path.join(root, file), path.join(appRoot, file));
   const legacyPath = path.join(appRoot, '.cache/github.json');
-  const tracked = { number: 1501, state: 'OPEN', title: 'Previously discovered PR', body: 'Migration-Step: 4' };
+  const tracked = { number: 1501, state: 'OPEN', title: 'Previously discovered PR', body: 'Private legacy description\nMigration-Step: 4' };
   await writeFile(legacyPath, JSON.stringify({ prs: [tracked], lastSuccess: null, error: null }));
   await writeFile(path.join(bin, 'gh'), `#!/usr/bin/env node
 require('node:fs').writeFileSync(${JSON.stringify(path.join(sandbox, 'query'))}, process.argv.join(' '));
@@ -182,7 +182,7 @@ setTimeout(() => console.log(JSON.stringify({data:{repository:{one:{number:1312,
   const env = { ...process.env, HOME: userHome, PORT: String(port), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
   delete env.MIGRATION_CACHE_DIR;
   delete env.MIGRATION_FEED_PATH;
-  const child = spawn(process.execPath, ['server.mjs'], { cwd: appRoot, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let child = spawn(process.execPath, ['server.mjs'], { cwd: appRoot, env, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(async () => {
     child.kill();
     await new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve));
@@ -195,6 +195,7 @@ setTimeout(() => console.log(JSON.stringify({data:{repository:{one:{number:1312,
   });
   const relocated = JSON.parse(await readFile(path.join(userHome, '.cache/otterworks-migration-map/github.json'), 'utf8'));
   assert.ok(relocated.prs.some(pr => pr.number === 1501));
+  assert.ok(!JSON.stringify(relocated).includes('Private legacy description'));
   await assert.rejects(stat(legacyPath), { code: 'ENOENT' });
   let status;
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -204,4 +205,14 @@ setTimeout(() => console.log(JSON.stringify({data:{repository:{one:{number:1312,
   }
   assert.equal(status.steps[3].status, 'complete');
   assert.match(await readFile(path.join(sandbox, 'query'), 'utf8'), /tracked1501: pullRequest\(number:1501\)/);
+  child.kill();
+  await new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve));
+  await writeFile(legacyPath, JSON.stringify({ prs: [tracked], lastSuccess: null, error: null }));
+  child = spawn(process.execPath, ['server.mjs'], { cwd: appRoot, env: { ...env, MIGRATION_CACHE_DIR: path.dirname(legacyPath) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Explicit-cache server did not start')), 10000);
+    child.stdout.on('data', chunk => { if (String(chunk).includes('listening')) { clearTimeout(timeout); resolve(); } });
+    child.once('error', reject);
+  });
+  assert.ok((await stat(legacyPath)).isFile(), 'an explicit legacy-path override must never relocate or unlink its own snapshot');
 });
