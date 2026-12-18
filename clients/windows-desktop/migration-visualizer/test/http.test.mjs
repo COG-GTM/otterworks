@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm, mkdir, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm, mkdir, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
@@ -18,6 +18,9 @@ test('HTTP refresh rereads the shared source, preserves private data, and fails 
   feed.actions[2].detail = 'A decision may mention ```json in its own text.';
   await writeFile(feedPath, JSON.stringify(feed));
   await mkdir(path.join(sandbox, 'cache'), { mode: 0o700 });
+  const outsideCache = path.join(sandbox, 'untouched.txt');
+  await writeFile(outsideCache, 'cache test sentinel');
+  await symlink(outsideCache, path.join(sandbox, 'cache/github.json.tmp'));
   await writeFile(path.join(sandbox, 'cache/github.json'), JSON.stringify({ prs: [{ number: 1501, state: 'OPEN', body: 'Migration-Step: 4' }], lastSuccess: null, error: null }));
   await writeFile(path.join(bin, 'gh'), `#!/usr/bin/env node
 const { appendFileSync, existsSync } = require('node:fs');
@@ -74,6 +77,7 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(JSON.parse(cached).lastSuccess, first.sync.lastSuccess, 'persistence assertions inspect the refreshed snapshot, not the seed');
   assert.ok(!cached.includes('DO NOT EXPOSE'));
   assert.equal((await stat(path.join(sandbox, 'cache/github.json'))).mode & 0o777, 0o600);
+  assert.equal(await readFile(outsideCache, 'utf8'), 'cache test sentinel', 'snapshot writes must not follow a pre-existing staging symlink');
   feed.actions[2].status = 'resolved';
   feed.stepOverrides[3] = { status: 'working', note: 'Source changed without a redeploy' };
   feed.updatedAt = '2026-12-18T06:00:00Z';

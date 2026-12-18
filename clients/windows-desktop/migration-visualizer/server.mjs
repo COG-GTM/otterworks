@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
@@ -55,9 +56,8 @@ async function refresh() {
       cache = { prs, lastSuccess: complete ? new Date().toISOString() : cache.lastSuccess, error: complete ? null : 'GitHub returned partial data. Available PRs updated; missing PRs retain their previous state.' };
       try {
         await mkdir(cacheDir, { recursive: true, mode: 0o700 });
-        const staging = path.join(cacheDir, 'github.json.tmp');
-        await writeFile(staging, JSON.stringify(cache), { mode: 0o600 });
-        await chmod(staging, 0o600);
+        const staging = path.join(cacheDir, `github.${randomUUID()}.tmp`);
+        await writeFile(staging, JSON.stringify(cache), { mode: 0o600, flag: 'wx' });
         await rename(staging, path.join(cacheDir, 'github.json'));
       } catch { console.error('GitHub synced; its snapshot could not be saved locally.'); }
     } catch {
