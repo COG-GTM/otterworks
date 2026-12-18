@@ -55,7 +55,7 @@ async function refresh() {
       const completeLookups = new Set();
       const incoming = [repo.one, repo.two, ...tracked.map(number => repo[`tracked${number}`]), ...(repo.later?.nodes || [])].filter(Boolean).map(pr => {
         const contexts = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
-        if (response.errors?.length && (!Array.isArray(contexts?.nodes) || contexts.nodes.some(check => !check))) {
+        if (contexts?.pageInfo?.hasNextPage || (response.errors?.length && (!Array.isArray(contexts?.nodes) || contexts.nodes.some(check => !check)))) {
           const saved = freshPrs.get(pr.number) || cache.prs.find(saved => saved.number === pr.number);
           const sameHead = !saved?.headRefOid || !pr.headRefOid || saved.headRefOid === pr.headRefOid;
           if (completeLookups.has(pr.number) && sameHead) return saved;
@@ -66,11 +66,11 @@ async function refresh() {
           // snapshots remain only until identifiable current results become available.
           const checks = new Map(previous.filter(check => check && check.conclusion !== 'UNKNOWN' && (!reported.length || check.id)).map(check => [check.id || check, check]));
           for (const check of reported) checks.set(check.id, check);
-          const partial = { ...pr, statusCheckRollup: [...checks.values(), { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
+          const partial = { ...(sameHead && freshPrs.has(pr.number) ? saved : pr), statusCheckRollup: [...checks.values(), { status: 'COMPLETED', conclusion: 'UNKNOWN' }] };
           freshPrs.set(pr.number, partial);
           return partial;
         }
-        const fresh = { ...pr, statusCheckRollup: [...(contexts?.nodes || []), ...(contexts?.pageInfo?.hasNextPage ? [{ status: 'COMPLETED', conclusion: 'UNKNOWN' }] : [])] };
+        const fresh = { ...pr, statusCheckRollup: contexts?.nodes || [] };
         freshPrs.set(pr.number, fresh);
         completeLookups.add(pr.number);
         return fresh;

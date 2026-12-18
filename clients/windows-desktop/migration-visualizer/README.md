@@ -22,13 +22,21 @@ Environment variables:
 
 Serve behind the authenticated Devin App proxy. The server has no standalone login and is not intended to be exposed directly to the internet. Routes are allowlisted and read-only. No token is sent to the browser. The server uses the existing `gh` credentials, never a token in a committed file.
 
-When rolling back to a build that defaults to repository-local `.cache`, keep using the relocated snapshot: `MIGRATION_CACHE_DIR="$HOME/.cache/otterworks-migration-map" npm start`. Earlier builds already support this override; do not copy snapshots back into a Docker build context.
+Before a rollback, stop the current server and give the older build a private **copy** of the snapshot, never the live cache directory. Early builds can discard tracked PRs outside their discovery results. From the older checkout:
+
+```sh
+rollback_cache="$(mktemp -d "$HOME/.cache/otterworks-migration-map-rollback.XXXXXX")"
+install -m 600 "$HOME/.cache/otterworks-migration-map/github.json" "$rollback_cache/github.json"
+MIGRATION_CACHE_DIR="$rollback_cache" npm start
+```
+
+After re-upgrading, use the original `$HOME/.cache/otterworks-migration-map` directory again (the current default); it retains the tracked PRs the older build may have dropped from its copy. Do not copy the rollback cache over the original, or put either snapshot inside a repository/Docker build context. For a custom cache location, substitute that original snapshot path and restore that same override on upgrade.
 
 ## How automatic updates work
 
 - One `gh api graphql` request polls PRs #1312/#1313 and the 100 most recently updated repository PRs every 3 minutes, even with no browser tab open (20 CLI calls/hour). No base-branch restriction: explicitly tagged stacked PRs are discoverable too. Tabs reread the current snapshot every 30 seconds and when brought into view. The refresh button updates the view, not the GitHub polling limit. First load serves cached/baseline data immediately while GitHub refreshes in the background. Partial GitHub responses update available PRs and retain missing records with a warning. Missing check lookups retain last-known checks plus an unknown marker, never a fresh all-passed result.
 - Later PRs are included **only** when their description contains a standalone line `Migration-Step: N` (1–9). Once discovered, every tracked PR is refreshed explicitly in the same GraphQL request, even outside the recent-100 discovery window. This keeps unrelated desktop work out. Use one step per PR. For multiple tagged PRs on one step, the highest PR number is authoritative; use separate step numbers, not multiple simultaneous PRs for one step.
-- Partial CI results merge by GitHub check ID, so a newer pass replaces the same check's cached failure/pending result without duplicating it. Incomplete aliases also merge within one poll; a successful lookup takes precedence only for the same known PR head. Checks from a different known head are not carried forward. Anonymous legacy check snapshots remain only until identifiable current results arrive; an incomplete snapshot always retains an unknown marker.
+- Partial CI results merge by GitHub check ID, so a newer pass replaces the same check's cached failure/pending result without duplicating it. Incomplete and truncated aliases also merge within one poll; only a non-truncated successful lookup takes precedence for the same known PR head. Checks from a different known head are not carried forward. Anonymous legacy check snapshots remain only until identifiable current results arrive; an incomplete snapshot always retains an unknown marker.
 - A merged PR completes its step; an approval does not. A closed, unmerged PR is not complete and keeps its review action open for follow-up. Drafts are in progress. CI results are shown in step details; these GitHub checks do not prove Windows build CI, full QA, or design approval. Missing and older-than-six-minute full syncs are visibly identified, with the last good sync date and relative age.
 - Decisions, ownership and release gates are read afresh from `MIGRATION_FEED_PATH` on each API request. The managing migration agent updates the shared file after the owner answers a decision or a step/gate changes, then calls `shared_file_sync`. Shared-file subscribers receive the new revision automatically, so the running app needs no redeploy.
 - The seed `status.json` is a verified baseline, **not a live Inbox connection**. Without a shared feed the UI explicitly calls it a baseline snapshot. GitHub failure retains its last successful cache and displays a stale-data warning. Shared-feed failure explicitly falls back to the baseline.

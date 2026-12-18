@@ -29,7 +29,8 @@ appendFileSync(${JSON.stringify(path.join(sandbox, 'queries'))}, process.argv.jo
 const pr = number => ({number,headRefOid:'head-' + number,title:'Fixture migration PR',state:'OPEN',reviewDecision:'APPROVED',body:'DO NOT EXPOSE THIS DESCRIPTION',commits:{nodes:[{commit:{statusCheckRollup:{contexts:{pageInfo:{hasNextPage:true},nodes:[{id:'check-' + number + '-1',status:number === 1313 ? 'IN_PROGRESS' : 'COMPLETED',conclusion:number === 1501 ? 'FAILURE' : number === 1313 ? null : 'SUCCESS'}]}}}}]}});
 const partial = existsSync(${JSON.stringify(path.join(sandbox, 'partial'))});
 const repository = partial ? {one:{...pr(1312),title:'Fresh partial PR',commits:pr(1501).commits},two:null,tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4',commits:null},later:{nodes:[{...pr(1500),body:'Migration-Step: 3',baseRefName:'a-stacked-pr-branch'},{...pr(1312),title:'Incomplete duplicate',commits:null}]}} : {one:pr(1312),two:pr(1313),tracked1501:{...pr(1501),state:'MERGED',body:'Migration-Step: 4'},later:{nodes:[]}};
-if (partial) repository.later.nodes.push({...pr(1312), title:'Null check duplicate', commits:{nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[null,{id:'check-1312-2',status:'COMPLETED',conclusion:'SUCCESS'}]}}}}]}});
+if (partial) repository.one.commits.nodes[0].commit.statusCheckRollup.contexts.nodes[0].id = 'check-1312-1';
+if (partial) repository.later.nodes.push({...pr(1312), title:'Null check duplicate', commits:{nodes:[{commit:{statusCheckRollup:{contexts:{nodes:[null,{id:'check-1312-2',status:'COMPLETED',conclusion:'SUCCESS'},{id:'check-1312-extra',status:'COMPLETED',conclusion:'CANCELLED'}]}}}}]}});
 if (partial) repository.later.nodes[0].commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [{id:'check-1500-1',status:'COMPLETED',conclusion:'FAILURE'},null];
 if (existsSync(${JSON.stringify(path.join(sandbox, 'repeat'))})) {
   repository.tracked1501.title = 'Repeated partial PR';
@@ -143,6 +144,7 @@ setTimeout(() => { console.log(JSON.stringify({data:{repository}, ...(partial ? 
   assert.equal(partialData.steps[0].pullRequest.title, 'Fresh partial PR');
   assert.equal(first.steps[0].pullRequest.statusCheckRollup[0].conclusion, 'SUCCESS');
   assert.equal(partialData.steps[0].pullRequest.statusCheckRollup[0].conclusion, 'FAILURE', 'an incomplete discovery duplicate cannot overwrite a fresh explicit CI failure with cached success');
+  assert.ok(partialData.steps[0].pullRequest.statusCheckRollup.some(c => c.conclusion === 'CANCELLED'), 'a truncated explicit lookup must merge a fresh failure from a later incomplete alias');
   assert.equal(partialData.steps[3].pullRequest.statusCheckRollup[0].conclusion, 'FAILURE', 'partial commit lookup retains last-known CI failure');
   assert.equal(partialData.steps[3].pullRequest.statusCheckRollup.at(-1).conclusion, 'UNKNOWN', 'retained checks are explicitly incomplete, not freshly verified');
   assert.equal(partialData.steps[3].pullRequest.statusCheckRollup.filter(c => c.conclusion === 'FAILURE').length, 2, 'distinct checks with identical results remain distinct');
