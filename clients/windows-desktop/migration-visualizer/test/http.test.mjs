@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(new URL('..', import.meta.url).pathname);
+const root = fileURLToPath(new URL('..', import.meta.url));
 
 test('HTTP refresh rereads the shared source, preserves private data, and fails visibly', async t => {
   const sandbox = await mkdtemp(path.join(tmpdir(), 'migration-map-test-'));
