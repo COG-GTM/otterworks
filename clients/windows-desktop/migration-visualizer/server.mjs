@@ -49,7 +49,7 @@ async function refresh() {
       catch (error) { if (!error.stdout) throw error; output = error.stdout; }
       const response = JSON.parse(output);
       const repo = response.data?.repository;
-      if (!repo || (!repo.one && !repo.two && !repo.later)) throw new Error('No GitHub data');
+      if (!repo || (!repo.one && !repo.two && !repo.later && !tracked.some(number => repo[`tracked${number}`]))) throw new Error('No GitHub data');
       // GraphQL can return partial data: retain missing records, update successful ones.
       const freshPrs = new Map();
       const completeLookups = new Set();

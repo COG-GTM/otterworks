@@ -229,7 +229,11 @@ test('relocating the default snapshot preserves tracked PRs outside recent disco
   await writeFile(legacyPath, JSON.stringify({ prs: [tracked], lastSuccess: null, error: null }));
   await writeFile(path.join(bin, 'gh'), `#!/usr/bin/env node
 require('node:fs').writeFileSync(${JSON.stringify(path.join(sandbox, 'query'))}, process.argv.join(' '));
-setTimeout(() => console.log(JSON.stringify({data:{repository:{one:{number:1312,state:'OPEN'},two:{number:1313,state:'OPEN'},later:{nodes:[]},tracked1501:{...${JSON.stringify(tracked)},state:'MERGED'}}}})),300);
+const onlyTracked = require('node:fs').existsSync(${JSON.stringify(path.join(sandbox, 'only-tracked'))});
+setTimeout(() => {
+  console.log(JSON.stringify({data:{repository:{one:onlyTracked ? null : {number:1312,state:'OPEN'},two:onlyTracked ? null : {number:1313,state:'OPEN'},later:onlyTracked ? null : {nodes:[]},tracked1501:{...${JSON.stringify(tracked)},state:'MERGED'}}},...(onlyTracked ? {errors:[{message:'Base lookups unavailable'}]} : {})}));
+  if (onlyTracked) process.exitCode = 1;
+},300);
 `, { mode: 0o700 });
   const probe = net.createServer();
   await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
@@ -264,6 +268,7 @@ setTimeout(() => console.log(JSON.stringify({data:{repository:{one:{number:1312,
   child.kill();
   await new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve));
   await writeFile(legacyPath, JSON.stringify({ prs: [tracked], lastSuccess: null, error: null }));
+  await writeFile(path.join(sandbox, 'only-tracked'), 'true');
   child = spawn(process.execPath, ['server.mjs'], { cwd: appRoot, env: { ...env, MIGRATION_CACHE_DIR: path.dirname(legacyPath) }, stdio: ['ignore', 'pipe', 'pipe'] });
   await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('Explicit-cache server did not start')), 10000);
@@ -271,4 +276,12 @@ setTimeout(() => console.log(JSON.stringify({data:{repository:{one:{number:1312,
     child.once('error', reject);
   });
   assert.ok((await stat(legacyPath)).isFile(), 'an explicit legacy-path override must never relocate or unlink its own snapshot');
+  for (let attempt = 0; attempt < 50; attempt++) {
+    status = await (await fetch(`http://127.0.0.1:${port}/api/status`)).json();
+    if (status.sync.error) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.match(status.sync.error, /partial data/);
+  assert.equal(status.steps[3].status, 'complete', 'a successful tracked-only lookup must update its cached PR state');
+  assert.equal(status.sync.lastSuccess, null, 'tracked-only data must not claim a complete GitHub sync');
 });
