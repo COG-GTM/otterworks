@@ -35,6 +35,10 @@ test('readiness requires all three explicit gates AND all pre-cutover work', () 
   assert.equal(buildStatus(feed, [], {}).ready, false);
   feed.gates.forEach(g => { g.status = 'complete'; });
   assert.equal(buildStatus(feed, [], {}).ready, true);
+  feed.gates[2] = structuredClone(feed.gates[0]);
+  assert.equal(buildStatus(feed, [], {}).ready, false);
+  assert.equal(buildStatus(feed, [], {}).gates.find(g => g.id === 'parker').status, 'pending');
+  feed.gates = baseline.gates.map(g => ({ ...g, status: 'complete' }));
   feed.stepOverrides[4].status = 'blocked';
   assert.equal(buildStatus(feed, [], {}).ready, false);
 });
