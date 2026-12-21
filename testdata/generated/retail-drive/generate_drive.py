@@ -63,10 +63,21 @@ class Client:
 
     def register(self, display_name="OtterWorks Enterprise Drive"):
         """Create the shared drive account (no-op if it already exists)."""
-        self.s.post(f"{self.gw}/api/v1/auth/register", json={
+        r = self.s.post(f"{self.gw}/api/v1/auth/register", json={
             "displayName": display_name, "email": self.email,
             "password": self.password, "confirmPassword": self.password,
         }, timeout=30)
+        if r.status_code == 400:
+            try:
+                body = r.json()
+            except ValueError:
+                body = None
+            message = body.get("message") if isinstance(body, dict) else None
+            if message == "Email already registered":
+                return
+            if isinstance(message, str) and message:
+                raise requests.HTTPError(f"Drive account registration failed: {message}", response=r)
+        r.raise_for_status()
 
     def login(self, register_if_missing=False):
         r = self.s.post(f"{self.gw}/api/v1/auth/login",
