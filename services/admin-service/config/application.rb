@@ -15,6 +15,7 @@ require_relative '../app/middleware/jwt_authenticator'
 module AdminService
   class Application < Rails::Application
     config.load_defaults 7.1
+    config.active_support.to_time_preserves_timezone = :zone
     config.api_only = true
 
     # Exclude middleware from Zeitwerk autoloading — it is manually
@@ -25,6 +26,7 @@ module AdminService
     config.active_job.queue_adapter = :sidekiq
     config.log_formatter = ::Logger::Formatter.new
     config.time_zone = 'UTC'
+    config.x.jwt_secret = config_for(:secrets)[:jwt_secret]
 
     config.middleware.use Rack::Attack
     config.middleware.use JwtAuthenticator
