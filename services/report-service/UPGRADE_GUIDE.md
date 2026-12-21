@@ -18,7 +18,7 @@ files, imports, and annotations that change, together with a verification step.
 | 6 | iText 5 to OpenPDF / iText 7 | iText 5.5.13.3 | OpenPDF 1.3+ or iText 7+ | `PdfReportGenerator.java` |
 | 7 | Commons Lang 2 to 3 | `commons-lang:commons-lang:2.6` | `org.apache.commons:commons-lang3:3.14+` | `ReportDateUtils.java`, `PdfReportGenerator.java`, `ExcelReportGenerator.java`, `ReportDataFetcher.java` |
 | 8 | Commons IO | 2.6 | 2.15+ | `pom.xml`, `ReportController.java` |
-| 9 | Guava | 28.0-jre | 33+ | `pom.xml`, `ReportDataFetcher.java` |
+| 9 | Guava | 28.0-jre | 33.7.2+ (CVE-2026-102554) | `pom.xml`, `ReportDataFetcher.java` |
 | 10 | Apache POI | 4.1.2 | 5.2+ | `pom.xml`, `ExcelReportGenerator.java` |
 | 11 | Mockito | 3.12.4 | 5.x | `pom.xml`, all test files |
 
@@ -492,11 +492,14 @@ In `pom.xml`:
 <guava.version>28.0-jre</guava.version>
 
 <!-- AFTER -->
-<guava.version>33.1.0-jre</guava.version>
+<guava.version>33.7.2-jre</guava.version>
 ```
 
+Do not go below 33.7.2: earlier releases are affected by CVE-2026-102554.
+
 No import changes needed for the APIs used (`CacheBuilder`, `CacheLoader`,
-`LoadingCache`). They are stable in Guava 33.
+`LoadingCache`). They are stable in Guava 33; the only deprecation is
+`expireAfterWrite(long, TimeUnit)`, replaced by `expireAfterWrite(Duration)`.
 
 Alternatively, consider replacing `com.google.common.cache.CacheBuilder` with
 Caffeine (`com.github.ben-manes.caffeine:caffeine`) since Spring Boot uses
@@ -510,7 +513,7 @@ import com.google.common.cache.LoadingCache;
 
 CacheBuilder.newBuilder()
     .maximumSize(100)
-    .expireAfterWrite(5, TimeUnit.MINUTES)
+    .expireAfterWrite(Duration.ofMinutes(5))
     .build(new CacheLoader<>() { ... });
 
 // AFTER (Caffeine)
@@ -527,7 +530,7 @@ Caffeine.newBuilder()
 
 ```bash
 mvn dependency:tree | grep guava
-# Should show com.google.guava:guava:jar:33.1.0-jre
+# Should show com.google.guava:guava:jar:33.7.2-jre (or later)
 mvn test
 ```
 
@@ -634,7 +637,7 @@ mvn test   # all tests pass with Mockito 5
 7. **Commons Lang 3** (Axis 7) -- simple package rename
 8. **iText 5 to OpenPDF** (Axis 6) -- simple package rename if using OpenPDF
 9. **Commons IO** (Axis 8) -- version bump only
-10. **Guava 33** (Axis 9) -- version bump only (or migrate to Caffeine)
+10. **Guava 33.7.2+** (Axis 9) -- version bump only (or migrate to Caffeine)
 11. **Apache POI 5** (Axis 10) -- version bump only
 
 After each axis, run `mvn clean test` to confirm nothing is broken before
