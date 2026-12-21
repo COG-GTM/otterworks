@@ -293,12 +293,13 @@ initialize: |
     fi
   }
 
+  refresh_desktop_node_path
   if ! desktop_node_supported && command -v winget >/dev/null 2>&1; then
     winget install --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements || true
     refresh_desktop_node_path
   fi
   if ! desktop_node_supported && command -v choco >/dev/null 2>&1; then
-    choco install nodejs-lts -y --no-progress || true
+    choco upgrade nodejs-lts -y --no-progress || true
     refresh_desktop_node_path
   fi
   desktop_node_supported || { echo "Desktop requires Node 22.22.2+, 24.15.0+, or 26+ on supported release lines; restart the shell after upgrading."; exit 1; }
