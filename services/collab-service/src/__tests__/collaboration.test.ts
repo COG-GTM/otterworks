@@ -196,7 +196,8 @@ describe('CollaborationManager', () => {
       const text = 'collaboration state '.repeat(200);
       const doc = new Y.Doc();
       doc.getText('content').insert(0, text);
-      const loadState = jest.spyOn(documentStore, 'getDocumentState')
+      const loadState = jest
+        .spyOn(documentStore, 'getDocumentState')
         .mockResolvedValueOnce(Y.encodeStateAsUpdate(doc));
       doc.destroy();
 
@@ -213,7 +214,9 @@ describe('CollaborationManager', () => {
         const sync = new Promise<{ documentId: string; state: string }>((resolve) => {
           pollingClient.once('sync-document', resolve);
         });
-        const response = await pollingClient.timeout(3000).emitWithAck('join-document', { documentId });
+        const response = await pollingClient
+          .timeout(3000)
+          .emitWithAck('join-document', { documentId });
         expect(response.success).toBe(true);
         const received = await sync;
         expect(received.documentId).toBe(documentId);
