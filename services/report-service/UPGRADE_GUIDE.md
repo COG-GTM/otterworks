@@ -510,6 +510,7 @@ Caffeine by default. The migration would change:
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
+import java.time.Duration;
 
 CacheBuilder.newBuilder()
     .maximumSize(100)
