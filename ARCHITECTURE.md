@@ -45,7 +45,7 @@ OtterWorks is a collaborative file storage and document editing platform (functi
 ## Services
 
 ### 1. API Gateway (`services/api-gateway/`)
-- **Language**: Go 1.22
+- **Language**: Go 1.26.12
 - **Framework**: Chi router
 - **Purpose**: Central entry point for all client requests. Routes to backend services, handles rate limiting, request logging, CORS, and JWT validation.
 - **Port**: 8080
