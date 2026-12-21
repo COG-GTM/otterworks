@@ -381,7 +381,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: demo-platform/dashboard/package-lock.json
       - run: npm ci
@@ -398,6 +398,12 @@ jobs:
       - run: ./demo-platform/reaper/test-idle-suspend.sh
       - run: ./demo-platform/reaper/test-infra-sweep.sh
       - run: ./demo-platform/reaper/test-orphan-sweep.sh
+      - name: Smoke-test the dashboard image
+        run: |
+          docker build -t otterworks-dashboard-ci demo-platform/dashboard
+          container=$(docker run --rm -d -p 127.0.0.1:3000:3000 otterworks-dashboard-ci)
+          trap 'docker logs "$container"; docker rm -f "$container"' EXIT
+          curl --fail --silent --show-error --max-time 4 --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:3000/api/health
 
   # Terraform validation for the demo control plane's own stack
   demo-platform-terraform:
