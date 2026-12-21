@@ -12,7 +12,7 @@ import { Incident } from '../models/incident.model';
 // Service metadata not available from the health endpoint — kept here for display purposes
 const SERVICE_META: Record<string, { version: string; port: number; language: string; details: string }> = {
   'auth-service':         { version: '3.1.0', port: 8081, language: 'Java 17',     details: 'Authentication, authorization, user management' },
-  'file-service':         { version: '1.8.2', port: 8082, language: 'Rust 1.77',   details: 'File upload/download, S3 integration, versioning' },
+  'file-service':         { version: '1.8.2', port: 8082, language: 'Rust 1.91',   details: 'File upload/download, S3 integration, versioning' },
   'document-service':     { version: '2.2.0', port: 8083, language: 'Python 3.12', details: 'Document editing, versioning, templates' },
   'collab-service':       { version: '1.5.3', port: 8084, language: 'Node.js 20',  details: 'Real-time collaborative editing (CRDT)' },
   'notification-service': { version: '1.3.1', port: 8086, language: 'Kotlin 1.9',  details: 'Event-driven notifications (email, in-app, webhook)' },

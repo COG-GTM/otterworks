@@ -13,7 +13,7 @@ export const MOCK_SERVICE_HEALTH: ServiceHealth[] = [
   },
   {
     name: 'File Service', status: 'healthy', uptime: '99.95%', responseTime: 28,
-    lastChecked: '2026-04-17T14:00:00Z', version: '1.8.2', port: 8082, language: 'Rust 1.77',
+    lastChecked: '2026-04-17T14:00:00Z', version: '1.8.2', port: 8082, language: 'Rust 1.91',
     details: 'File upload/download, S3 integration, versioning',
   },
   {
