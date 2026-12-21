@@ -19,5 +19,13 @@
     "electron": "43.1.0",
     "electron-builder": "^26.15.3",
     "typescript": "^5.3.3"
+  },
+  "overrides": {
+    "@electron/get": {
+      "undici": "^7.30.4"
+    },
+    "node-gyp": {
+      "undici": "^6.29.2"
+    }
   }
 }
