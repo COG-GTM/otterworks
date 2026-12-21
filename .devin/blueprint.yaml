@@ -275,7 +275,7 @@ initialize: |
 
   # Match the desktop package's engine floor before installing its dependencies.
   desktop_node_supported() {
-    node -e 'const [major, minor, patch] = process.versions.node.split(".").map(Number); process.exit(major === 22 && (minor > 22 || minor === 22 && patch >= 2) || major === 24 && minor >= 15 || major >= 26 ? 0 : 1)'
+    "${1:-node}" -e 'const [major, minor, patch] = process.versions.node.split(".").map(Number); process.exit(major === 22 && (minor > 22 || minor === 22 && patch >= 2) || major === 24 && minor >= 15 || major >= 26 ? 0 : 1)'
   }
   if ! desktop_node_supported; then
     if command -v winget >/dev/null 2>&1; then
@@ -284,6 +284,17 @@ initialize: |
       choco install nodejs-lts -y --no-progress || true
     else
       echo "No winget/choco available to upgrade Node."
+    fi
+    hash -r
+    if ! desktop_node_supported && command -v powershell.exe >/dev/null 2>&1; then
+      while IFS= read -r windows_dir; do
+        node_dir=$(cygpath -u "${windows_dir%$'\r'}") || continue
+        if [ -x "$node_dir/node.exe" ] && desktop_node_supported "$node_dir/node.exe"; then
+          export PATH="$node_dir:$PATH"
+          hash -r
+          break
+        fi
+      done < <(powershell.exe -NoProfile -NonInteractive -Command 'foreach ($scope in "Machine", "User") { [Environment]::GetEnvironmentVariable("Path", $scope) -split ";" | Where-Object { $_ } | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) } }')
     fi
   fi
   desktop_node_supported || { echo "Desktop requires Node 22.22.2+, 24.15.0+, or 26+ on supported release lines; restart the shell after upgrading."; exit 1; }
