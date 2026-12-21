@@ -109,6 +109,17 @@ func newProxyHandler(route Route, cfg RouterConfig) http.HandlerFunc {
 	cb := cfg.CBManager.Get(route.Prefix)
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		// httputil.ReverseProxy cannot forward CONNECT and reports it through
+		// ErrorHandler as a 502, which the circuit breaker would count as a
+		// backend failure. Reject it here so clients cannot trip the breaker.
+		if r.Method == http.MethodConnect {
+			w.Header().Set("Allow", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			json.NewEncoder(w).Encode(map[string]string{"error": "method not allowed"})
+			return
+		}
+
 		if err := cb.Execute(handler, w, r); err != nil {
 			cfg.Logger.Warn().
 				Str("circuit_breaker", route.Prefix).

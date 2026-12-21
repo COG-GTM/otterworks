@@ -102,3 +102,39 @@ func TestProxyStripsSpoofedIdentityHeaders(t *testing.T) {
 	assert.False(t, emailPresent, "spoofed X-User-Email must not reach the backend when the JWT has no email claim")
 	assert.Equal(t, "user-123", gotUserID, "X-User-ID must come from the JWT, not the client")
 }
+
+func TestProxyConnectDoesNotTripCircuitBreaker(t *testing.T) {
+	var backendHits int
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backendHits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	cbManager := NewCircuitBreakerManager(CircuitBreakerConfig{
+		MaxRequests:  1,
+		Interval:     time.Minute,
+		Timeout:      time.Minute,
+		FailureRatio: 0.5,
+	})
+	router := NewRouter(RouterConfig{
+		Routes:    []Route{{Prefix: "/api/v1/auth", TargetURL: backend.URL}},
+		CBManager: cbManager,
+		Logger:    zerolog.Nop(),
+	})
+
+	for i := 0; i < 20; i++ {
+		req := httptest.NewRequest(http.MethodConnect, "/api/v1/auth/login", nil)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	}
+	assert.Equal(t, 0, backendHits)
+	assert.Equal(t, StateClosed, cbManager.Get("/api/v1/auth").State())
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, 1, backendHits)
+}
