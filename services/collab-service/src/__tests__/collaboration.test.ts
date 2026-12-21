@@ -101,7 +101,11 @@ describe('CollaborationManager', () => {
     jest.clearAllMocks();
   });
 
-  function connectClient(userId: string, displayName: string): Promise<ClientSocket> {
+  function connectClient(
+    userId: string,
+    displayName: string,
+    transport: 'websocket' | 'polling' = 'websocket',
+  ): Promise<ClientSocket> {
     return new Promise((resolve, reject) => {
       const token = createToken({
         sub: userId,
@@ -112,7 +116,7 @@ describe('CollaborationManager', () => {
 
       const client = clientIO(`http://localhost:${PORT}`, {
         auth: { token },
-        transports: ['websocket'],
+        transports: [transport],
       });
 
       client.on('connect', () => resolve(client));
@@ -170,6 +174,19 @@ describe('CollaborationManager', () => {
 
       expect(response.success).toBe(true);
       client.disconnect();
+    });
+
+    it('should accept a document join over HTTP polling', async () => {
+      const client = await connectClient('user-polling', 'Polling User', 'polling');
+      try {
+        expect(client.io.engine.transport.name).toBe('polling');
+        const response = await client.timeout(3000).emitWithAck('join-document', {
+          documentId: 'doc-polling-test',
+        });
+        expect(response.success).toBe(true);
+      } finally {
+        client.disconnect();
+      }
     });
 
     it('should sync document state to joining client', async () => {
