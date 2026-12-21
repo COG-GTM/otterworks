@@ -45,13 +45,19 @@ render the config template (see `docker-compose.yml`).
 
 The `mobile/android/` and `mobile/ios/` directories are Capacitor platform projects
 generated around the same `dist/` bundle (locations set via `android.path` / `ios.path`
-in `capacitor.config.ts`). After changing web code:
+in `capacitor.config.ts`). The Capacitor 8 CLI needs Node 22.12+ (it `require()`s the ESM-only `plist` 5), and the Android build needs
+JDK 21 installed (Gradle picks it via `gradle/gradle-daemon-jvm.properties`, even when
+`JAVA_HOME` points at JDK 17). After changing web code:
 
 ```bash
 npm run build && npx cap sync
 npx cap run android   # build & launch on an Android emulator/device
-npx cap open ios      # open in Xcode to run on an iOS simulator/device
+npx cap open ios      # open in Xcode 26.x to run on an iOS simulator/device
 ```
+
+Use Xcode for physical iOS devices: the bundled `native-run` does not support
+the updated `plist` API for device pairing. Xcode 27 / iOS 27 SDK support is
+pending the app's migration to the iOS scene lifecycle.
 
 Native builds cannot use the same-origin `/api/v1` proxy, so they call the API gateway
 directly. Defaults target local development:

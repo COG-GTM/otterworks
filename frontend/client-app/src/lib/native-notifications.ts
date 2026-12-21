@@ -21,7 +21,9 @@ async function notify(title: string, body: string, channelId?: string): Promise<
   try {
     if (!(await hasDisplayPermission())) return;
     await LocalNotifications.schedule({
-      notifications: [{ id: ++notificationId, title, body, channelId }],
+      // Immediate notices need no exact alarm; leaving the default (true) makes
+      // Android 12+ open the "Alarms & reminders" settings screen on every post.
+      notifications: [{ id: ++notificationId, title, body, channelId, isExactNotification: false }],
     });
   } catch {
     // A missed notification must never surface as an upload error.
@@ -29,13 +31,15 @@ async function notify(title: string, body: string, channelId?: string): Promise<
 }
 
 export function notifyUploadComplete(fileName: string): Promise<void> {
-  return notify("Upload complete", `${fileName} finished uploading.`);
+  const body = Capacitor.getPlatform() === "ios"
+    ? "A file finished uploading."
+    : `${fileName} finished uploading.`;
+  return notify("Upload complete", body);
 }
 
 export function notifyUploadFailed(fileName: string): Promise<void> {
-  return notify(
-    "Upload failed",
-    `${fileName} could not be uploaded.`,
-    UPLOAD_ERROR_CHANNEL_ID,
-  );
+  const body = Capacitor.getPlatform() === "ios"
+    ? "A file could not be uploaded."
+    : `${fileName} could not be uploaded.`;
+  return notify("Upload failed", body, UPLOAD_ERROR_CHANNEL_ID);
 }

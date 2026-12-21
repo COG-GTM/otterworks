@@ -92,15 +92,14 @@ Gotchas:
   with in-app breadcrumbs / the nav drawer instead of Back. Re-login mid-test is disruptive to a
   recording, so avoid Back entirely once recording has started.
 - After sign-in the nav drawer is open; dismiss it by tapping the scrim (e.g. `adb shell input tap
-  650 900`). The header/hamburger sits *under* the status bar (y < ~50 px), so taps there hit the
-  status bar instead of the web view.
+  650 900`). The header is below the status bar; take a fresh screenshot to locate the hamburger
+  before tapping it.
 - The tap coordinates above assume the pristine form. **A failed sign-in inserts a red error banner
   and pushes the form down**, so the old "Sign in" y no longer hits the button (it re-focuses the
   password field and reopens the IME). After any failed attempt: `keyevent 4` to hide the IME, then
   tap the button at its *current* position (~`360 1121` with the banner shown). Re-screenshot instead
   of reusing coordinates across layout changes.
-- Tapping the hamburger is unreliable (status-bar overlap). A reliable way into the Files page from
-  the dashboard is the **"View all"** link at the right of the *Recent files* section
+- Another way into the Files page from the dashboard is the **"View all"** link at the right of the *Recent files* section
   (~`adb shell input tap 622 1521` on a freshly loaded dashboard).
 
 ## The "Try out your stylus" popup
