@@ -1,5 +1,6 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { createServer } from 'http';
+import { Fetch } from 'engine.io-client';
 import { io as clientIO, Socket as ClientSocket } from 'socket.io-client';
 import jwt from 'jsonwebtoken';
 import * as Y from 'yjs';
@@ -101,7 +102,11 @@ describe('CollaborationManager', () => {
     jest.clearAllMocks();
   });
 
-  function connectClient(userId: string, displayName: string): Promise<ClientSocket> {
+  function connectClient(
+    userId: string,
+    displayName: string,
+    transports: string[] | [typeof Fetch] = ['websocket'],
+  ): Promise<ClientSocket> {
     return new Promise((resolve, reject) => {
       const token = createToken({
         sub: userId,
@@ -112,7 +117,8 @@ describe('CollaborationManager', () => {
 
       const client = clientIO(`http://localhost:${PORT}`, {
         auth: { token },
-        transports: ['websocket'],
+        transports,
+        forceNew: true,
       });
 
       client.on('connect', () => resolve(client));
@@ -170,6 +176,60 @@ describe('CollaborationManager', () => {
 
       expect(response.success).toBe(true);
       client.disconnect();
+    });
+
+    it('should accept a document join over HTTP polling', async () => {
+      const client = await connectClient('user-polling', 'Polling User', ['polling']);
+      try {
+        expect(client.io.engine.transport.name).toBe('polling');
+        const response = await client.timeout(3000).emitWithAck('join-document', {
+          documentId: 'doc-polling-test',
+        });
+        expect(response.success).toBe(true);
+      } finally {
+        client.disconnect();
+      }
+    });
+
+    it('should deliver compressed document state over HTTP polling', async () => {
+      const documentId = 'doc-polling-compression';
+      const text = 'collaboration state '.repeat(200);
+      const doc = new Y.Doc();
+      doc.getText('content').insert(0, text);
+      const loadState = jest
+        .spyOn(documentStore, 'getDocumentState')
+        .mockResolvedValueOnce(Y.encodeStateAsUpdate(doc));
+      doc.destroy();
+
+      const encodings: string[] = [];
+      function recordEncoding(headers: Record<string, string>): void {
+        if (headers['Content-Encoding']) encodings.push(headers['Content-Encoding']);
+      }
+      io.engine.on('headers', recordEncoding);
+      let client: ClientSocket | undefined;
+      try {
+        const pollingClient = await connectClient('user-gzip', 'Polling User', [Fetch]);
+        client = pollingClient;
+        expect(pollingClient.io.engine.transport.name).toBe('polling');
+        const sync = new Promise<{ documentId: string; state: string }>((resolve) => {
+          pollingClient.once('sync-document', resolve);
+        });
+        const response = await pollingClient
+          .timeout(3000)
+          .emitWithAck('join-document', { documentId });
+        expect(response.success).toBe(true);
+        const received = await sync;
+        expect(received.documentId).toBe(documentId);
+        const restored = new Y.Doc();
+        Y.applyUpdate(restored, Buffer.from(received.state, 'base64'));
+        expect(restored.getText('content').toString()).toBe(text);
+        restored.destroy();
+        expect(encodings).toContain('gzip');
+      } finally {
+        client?.disconnect();
+        io.engine.off('headers', recordEncoding);
+        loadState.mockRestore();
+      }
     });
 
     it('should sync document state to joining client', async () => {
