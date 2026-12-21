@@ -273,26 +273,7 @@ runs-on: windows
 initialize: |
   export npm_config_audit=false npm_config_fund=false npm_config_loglevel=error
 
-  # Match the desktop package's engine floor before installing its dependencies.
-  desktop_node_supported() {
-    "${1:-node}" -e 'if (process.version.includes("-")) process.exit(1); const [major, minor, patch] = process.versions.node.split(".").map(Number); process.exit(major === 22 && (minor > 22 || minor === 22 && patch >= 2) || major === 24 && minor >= 15 || major >= 26 ? 0 : 1)'
-  }
-
-  refresh_desktop_node_path() {
-    local windows_dir node_dir
-    hash -r
-    if ! desktop_node_supported && command -v powershell.exe >/dev/null 2>&1; then
-      while IFS= read -r windows_dir; do
-        node_dir=$(cygpath -u "${windows_dir%$'\r'}") || continue
-        if [ -x "$node_dir/node.exe" ] && desktop_node_supported "$node_dir/node.exe"; then
-          export PATH="$node_dir:$PATH"
-          hash -r
-          break
-        fi
-      done < <(powershell.exe -NoProfile -NonInteractive -Command 'foreach ($scope in "Machine", "User") { [Environment]::GetEnvironmentVariable("Path", $scope) -split ";" | Where-Object { $_ } | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) } }')
-    fi
-  }
-
+  source .devin/windows-desktop-node.sh || exit 1
   refresh_desktop_node_path
   if ! desktop_node_supported && command -v winget >/dev/null 2>&1; then
     winget install --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements || true
@@ -300,9 +281,8 @@ initialize: |
   fi
   if ! desktop_node_supported && command -v choco >/dev/null 2>&1; then
     choco upgrade nodejs-lts -y --no-progress || true
-    refresh_desktop_node_path
   fi
-  desktop_node_supported || { echo "Desktop requires Node 22.22.2+, 24.15.0+, or 26+ on supported release lines; restart the shell after upgrading."; exit 1; }
+  select_desktop_node || exit 1
 
   # Web client: deps + production bundle. The Electron shell serves frontend/client-app/dist.
   (cd frontend/client-app && npm ci && npm run build) || { echo "client-app setup failed"; exit 1; }
@@ -314,13 +294,14 @@ initialize: |
   # pre-download it via Electron's own installer to keep the snapshot boot fast.
   (cd frontend/client-app/desktop && node node_modules/electron/install.js) || { echo "electron binary download failed"; exit 1; }
 maintenance: |
+  source .devin/windows-desktop-node.sh && select_desktop_node || exit 1
   (cd frontend/client-app && npm install)
   (cd frontend/client-app/desktop && npm install)
 knowledge:
   - name: run electron desktop app
     contents: |
-      (cd frontend/client-app/desktop && npm start)   # builds then launches the Electron shell
+      (source .devin/windows-desktop-node.sh && select_desktop_node && cd frontend/client-app/desktop && npm start)
       # Embedded server on :34117 proxies /api/v1 to a gateway; use Node 22.22.2+ on 22.x.
   - name: build web bundle
     contents: |
-      (cd frontend/client-app && npm run build)   # Electron serves frontend/client-app/dist
+      (source .devin/windows-desktop-node.sh && select_desktop_node && cd frontend/client-app && npm run build)
