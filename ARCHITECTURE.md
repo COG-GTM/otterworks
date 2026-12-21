@@ -60,7 +60,7 @@ OtterWorks is a collaborative file storage and document editing platform (functi
 - **Key Patterns**: Spring Security filter chain, BCrypt hashing, refresh token rotation, Flyway migrations, JPA/Hibernate, Micrometer metrics
 
 ### 3. File Service (`services/file-service/`)
-- **Language**: Rust 1.77
+- **Language**: Rust (stable; minimum 1.91.1, set by the AWS SDK and actix-web dependencies)
 - **Framework**: Actix-Web 4
 - **Database**: DynamoDB (file metadata), S3 (file blobs)
 - **Purpose**: File upload (multipart + resumable), download, delete, folder management, file versioning, presigned URL generation. Handles large files efficiently with streaming.
