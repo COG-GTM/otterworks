@@ -206,6 +206,28 @@ class AuthControllerIntegrationTest {
   }
 
   @Test
+  void changePassword_shouldRejectNewPasswordOverBcryptByteLimit() throws Exception {
+    String accessToken =
+        registerAndGetAccessToken("changepw-long@otterworks.dev", "password123", "PW User");
+
+    // 40 characters passes @Size(max = 128) but is 80 UTF-8 bytes.
+    String body =
+        objectMapper.writeValueAsString(
+            java.util.Map.of("currentPassword", "password123", "newPassword", "\u00e9".repeat(40)));
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/change-password")
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message")
+                .value(org.hamcrest.Matchers.containsString("password must be at most 72 bytes")));
+  }
+
+  @Test
   void health_shouldReturnHealthStatus() throws Exception {
     mockMvc
         .perform(get("/health"))
