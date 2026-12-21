@@ -49,6 +49,7 @@
     "parse5": "^8.1.1",
     "parse5-html-rewriting-stream": "^8.0.0",
     "parse5-sax-parser": "^8.0.0",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "node-gyp": "^13.2.0"
   }
 }
