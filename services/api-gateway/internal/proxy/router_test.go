@@ -127,7 +127,8 @@ func TestProxyConnectDoesNotTripCircuitBreaker(t *testing.T) {
 		req := httptest.NewRequest(http.MethodConnect, "/api/v1/auth/login", nil)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
-		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+		assert.Equal(t, http.StatusNotImplemented, rec.Code)
+		assert.Empty(t, rec.Header().Get("Allow"))
 	}
 	assert.Equal(t, 0, backendHits)
 	assert.Equal(t, StateClosed, cbManager.Get("/api/v1/auth").State())

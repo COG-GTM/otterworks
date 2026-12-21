@@ -113,10 +113,9 @@ func newProxyHandler(route Route, cfg RouterConfig) http.HandlerFunc {
 		// ErrorHandler as a 502, which the circuit breaker would count as a
 		// backend failure. Reject it here so clients cannot trip the breaker.
 		if r.Method == http.MethodConnect {
-			w.Header().Set("Allow", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			json.NewEncoder(w).Encode(map[string]string{"error": "method not allowed"})
+			w.WriteHeader(http.StatusNotImplemented)
+			json.NewEncoder(w).Encode(map[string]string{"error": "method not supported"})
 			return
 		}
 
