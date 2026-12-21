@@ -259,7 +259,7 @@ knowledge:
   - name: run electron desktop app
     contents: |
       DISPLAY=:0 make dev-electron
-      # Embedded server on :34117 proxies /api/v1 to the gateway; run with Node 22.
+      # Embedded server on :34117 proxies /api/v1 to the gateway; use Node 22.22.2+ on 22.x.
   - name: test
     contents: |
       make test
@@ -273,20 +273,16 @@ runs-on: windows
 initialize: |
   export npm_config_audit=false npm_config_fund=false npm_config_loglevel=error
 
-  # Prefer Node >=22. Vite 8 is happy on the image's 20.19, but electron@43 and its toolchain
-  # (@electron/get, @electron/rebuild, node-abi) declare engines >=22.12 and spray EBADENGINE
-  # warnings -- today only warnings, but a latent breakage. Best-effort and fully guarded: if no
-  # package manager is present the existing Node is kept and the build continues unchanged.
-  major=$(node -v 2>/dev/null | sed 's/^v//' | cut -d. -f1)
-  if [ -n "$major" ] && [ "$major" -lt 22 ]; then
-    if command -v winget >/dev/null 2>&1; then
-      winget install --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements || true
-    elif command -v choco >/dev/null 2>&1; then
-      choco install nodejs-lts -y --no-progress || true
-    else
-      echo "No winget/choco available; keeping Node $major (EBADENGINE warnings expected)."
-    fi
+  source .devin/windows-desktop-node.sh || exit 1
+  refresh_desktop_node_path
+  if ! desktop_node_supported && command -v winget >/dev/null 2>&1; then
+    winget install --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements || true
+    refresh_desktop_node_path
   fi
+  if ! desktop_node_supported && command -v choco >/dev/null 2>&1; then
+    choco upgrade nodejs-lts -y --no-progress || true
+  fi
+  select_desktop_node || exit 1
 
   # Web client: deps + production bundle. The Electron shell serves frontend/client-app/dist.
   (cd frontend/client-app && npm ci && npm run build) || { echo "client-app setup failed"; exit 1; }
@@ -298,13 +294,14 @@ initialize: |
   # pre-download it via Electron's own installer to keep the snapshot boot fast.
   (cd frontend/client-app/desktop && node node_modules/electron/install.js) || { echo "electron binary download failed"; exit 1; }
 maintenance: |
+  source .devin/windows-desktop-node.sh && select_desktop_node || exit 1
   (cd frontend/client-app && npm install)
   (cd frontend/client-app/desktop && npm install)
 knowledge:
   - name: run electron desktop app
     contents: |
-      (cd frontend/client-app/desktop && npm start)   # builds then launches the Electron shell
-      # Embedded server on :34117 proxies /api/v1 to a gateway; run with Node 22.
+      (source .devin/windows-desktop-node.sh && select_desktop_node && cd frontend/client-app/desktop && npm start)
+      # Embedded server on :34117 proxies /api/v1 to a gateway; use Node 22.22.2+ on 22.x.
   - name: build web bundle
     contents: |
-      (cd frontend/client-app && npm run build)   # Electron serves frontend/client-app/dist
+      (source .devin/windows-desktop-node.sh && select_desktop_node && cd frontend/client-app && npm run build)

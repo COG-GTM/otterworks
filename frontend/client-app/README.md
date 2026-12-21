@@ -87,6 +87,9 @@ server (mirroring `nginx/default.conf.template`) serves the SPA with the index.h
 fallback and reverse-proxies `/api/v1/*` - HTTP and WebSocket upgrades - to the API
 gateway, so no `VITE_API_BASE_URL` rebuild is needed.
 
+Requires Node `^22.22.2 || ^24.15.0 || >=26` (the floor set by `node-gyp` 13 / `tar` 8 and
+`@electron/rebuild`; see `engines` in `desktop/package.json`).
+
 ```bash
 npm run build          # produce dist/ first (from frontend/client-app)
 cd desktop

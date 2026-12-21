@@ -19,5 +19,14 @@
     "electron": "43.1.0",
     "electron-builder": "^26.15.3",
     "typescript": "^5.3.3"
+  },
+  "overrides": {
+    "tar": "8.1.10",
+    "plist": "^5.0.1",
+    "js-yaml": "^4.3.3",
+    "node-gyp": "^13.2.0"
+  },
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   }
 }
