@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.*;
 
 import com.otterworks.auth.entity.User;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -21,6 +25,38 @@ class JwtTokenProviderTest {
             "test-jwt-secret-otterworks-must-be-at-least-32-bytes-long-for-hmac",
             3600,
             2592000); // nosemgrep: java.lang.security.audit.crypto.no-static-initialization-vector
+  }
+
+  private static final String SECRET =
+      "test-jwt-secret-otterworks-must-be-at-least-32-bytes-long-for-hmac";
+
+  @Test
+  void validateAndGetClaims_rejectsCompressedJws_CVE_2026_142242() {
+    String compressed =
+        Jwts.builder()
+            .subject(UUID.randomUUID().toString())
+            .claim("type", "access")
+            .compressWith(Jwts.ZIP.DEF)
+            .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+            .compact();
+
+    assertThatThrownBy(() -> jwtTokenProvider.validateAndGetClaims(compressed))
+        .isInstanceOf(JwtException.class);
+    assertThat(jwtTokenProvider.isTokenValid(compressed)).isFalse();
+  }
+
+  @Test
+  void validateAndGetClaims_rejectsCompressedJwe_CVE_2026_142242() {
+    String compressedJwe =
+        Jwts.builder()
+            .subject(UUID.randomUUID().toString())
+            .compressWith(Jwts.ZIP.DEF)
+            .encryptWith(Jwts.ENC.A256GCM.key().build(), Jwts.ENC.A256GCM)
+            .compact();
+
+    assertThatThrownBy(() -> jwtTokenProvider.validateAndGetClaims(compressedJwe))
+        .isInstanceOf(JwtException.class);
+    assertThat(jwtTokenProvider.isTokenValid(compressedJwe)).isFalse();
   }
 
   @Test
