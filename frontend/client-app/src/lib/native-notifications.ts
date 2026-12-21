@@ -21,7 +21,9 @@ async function notify(title: string, body: string, channelId?: string): Promise<
   try {
     if (!(await hasDisplayPermission())) return;
     await LocalNotifications.schedule({
-      notifications: [{ id: ++notificationId, title, body, channelId }],
+      // Immediate notices need no exact alarm; leaving the default (true) makes
+      // Android 12+ open the "Alarms & reminders" settings screen on every post.
+      notifications: [{ id: ++notificationId, title, body, channelId, isExactNotification: false }],
     });
   } catch {
     // A missed notification must never surface as an upload error.
