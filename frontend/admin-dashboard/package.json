@@ -38,5 +38,14 @@
     "karma-jasmine": "~5.1.0",
     "karma-jasmine-html-reporter": "~2.1.0",
     "typescript": "~5.4.2"
+  },
+  "overrides": {
+    "node-forge": "^1.4.5",
+    "websocket-driver": "^0.8.2",
+    "http-proxy-middleware": "^2.0.12",
+    "webpack-dev-middleware": "^7.4.6",
+    "image-size": "^2.1.0",
+    "domutils": "^4.1.0",
+    "css-select": "^7.0.0"
   }
 }
