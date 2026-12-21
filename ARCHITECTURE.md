@@ -109,7 +109,7 @@ OtterWorks is a collaborative file storage and document editing platform (functi
 
 ### 9. Admin Service (`services/admin-service/`)
 - **Language**: Ruby 3.3
-- **Framework**: Rails 7.1
+- **Framework**: Rails 8.0
 - **Database**: PostgreSQL (shared with auth DB, read replicas)
 - **Purpose**: Administrative dashboard backend. User management, content moderation, system health overview, feature flags, audit log viewer.
 - **Port**: 8089
