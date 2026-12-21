@@ -520,10 +520,11 @@ CacheBuilder.newBuilder()
 // AFTER (Caffeine)
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.LoadingCache;
+import java.time.Duration;
 
 Caffeine.newBuilder()
     .maximumSize(100)
-    .expireAfterWrite(5, TimeUnit.MINUTES)
+    .expireAfterWrite(Duration.ofMinutes(5))
     .build(key -> Collections.emptyList());
 ```
 
