@@ -84,15 +84,6 @@ After PR #31 (this PR):
 2. **Automated dependency updates** — Enable Dependabot or Renovate for all service dependency files (package.json, Cargo.toml, build.gradle, Gemfile, etc.).
 3. **Performance regression testing** — Add benchmark CI steps for critical paths (API gateway routing, document service CRUD, file service upload/download).
 
-## Known CVE Acknowledgements (.trivyignore)
-
-| CVE | Package | Reason |
-|-----|---------|--------|
-| CVE-2026-33195 | activestorage (Rails) | Requires Rails 7.2+ upgrade |
-| CVE-2026-33658 | activestorage (Rails) | Requires Rails 7.2+ upgrade |
-
-These are tracked in `.trivyignore` and should be resolved when the admin-service is upgraded to Rails 7.2+.
-
 ## Running CI Locally
 
 Each service can be tested locally using the same commands as CI:
