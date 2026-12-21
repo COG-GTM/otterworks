@@ -123,9 +123,9 @@ initialize: |
   # Warm the Gradle cache so runtime `make dev-android` builds are incremental.
   export ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk
   export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
-  # JAVA_HOME is only written to $ENVRC (for later sessions), so set it for assembleDebug
-  # (Capacitor 8 needs JDK 21).
-  export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+  # JAVA_HOME is only written to $ENVRC (for later sessions), so set it for assembleDebug and
+  # the Maven warm-ups below. Gradle starts the Android build on JDK 21 by itself.
+  export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
   nvm use default
   # Best-effort, like the Maven warm-ups below: a cold Gradle cache only makes the first
   # runtime `make dev-android` slow, whereas failing here aborts initialize and skips the
