@@ -21,7 +21,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * - Commons Lang 2 (EOL; target: commons-lang3)
  * - iText 5 (AGPL license; target: OpenPDF or iText 7)
  * - Apache POI 4.x (target: 5.2+)
- * - Guava 28 (multiple CVEs; target: 33+)
+ * - Guava 33.7.2 (upgraded from 28 for CVE-2026-102554)
  */
 @SpringBootApplication
 @EnableScheduling
