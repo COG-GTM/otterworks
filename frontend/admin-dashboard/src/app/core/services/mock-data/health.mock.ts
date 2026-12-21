@@ -28,7 +28,7 @@ export const MOCK_SERVICE_HEALTH: ServiceHealth[] = [
   },
   {
     name: 'Notification Service', status: 'healthy', uptime: '99.97%', responseTime: 55,
-    lastChecked: '2026-04-17T14:00:00Z', version: '1.3.1', port: 8086, language: 'Kotlin 1.9',
+    lastChecked: '2026-04-17T14:00:00Z', version: '1.3.1', port: 8086, language: 'Kotlin 2.5',
     details: 'Event-driven notifications (email, in-app, webhook)',
   },
   {

@@ -53,7 +53,7 @@ OtterWorks is a collaborative file storage and document editing platform (functi
 
 ### 2. Auth Service (`services/auth-service/`)
 - **Language**: Java 17
-- **Framework**: Spring Boot 3.2, Spring Security 6
+- **Framework**: Spring Boot 3.5, Spring Security 6
 - **Database**: PostgreSQL (users, roles, sessions)
 - **Purpose**: User registration, login, JWT issuance/validation, OAuth2 integration, RBAC, MFA support. Integrates with AWS Cognito for identity federation.
 - **Port**: 8081
@@ -84,7 +84,7 @@ OtterWorks is a collaborative file storage and document editing platform (functi
 - **Key Patterns**: CRDT (Yjs), WebSocket rooms, Redis pub/sub for multi-instance sync, Winston logging, event-driven architecture
 
 ### 6. Notification Service (`services/notification-service/`)
-- **Language**: Kotlin 1.9
+- **Language**: Kotlin 2.5
 - **Framework**: Ktor 2.3
 - **Database**: SQS (event queue), SNS (fan-out), DynamoDB (notification history)
 - **Purpose**: Processes domain events (file shared, comment added, document edited) and delivers notifications via email (SES), in-app (WebSocket push), and webhook. Event-driven consumer pattern.
