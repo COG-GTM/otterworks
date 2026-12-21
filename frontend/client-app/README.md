@@ -45,7 +45,9 @@ render the config template (see `docker-compose.yml`).
 
 The `mobile/android/` and `mobile/ios/` directories are Capacitor platform projects
 generated around the same `dist/` bundle (locations set via `android.path` / `ios.path`
-in `capacitor.config.ts`). After changing web code:
+in `capacitor.config.ts`). The Capacitor 8 CLI needs Node 22+, and the Android build needs
+JDK 21 installed (Gradle picks it via `gradle/gradle-daemon-jvm.properties`, even when
+`JAVA_HOME` points at JDK 17). After changing web code:
 
 ```bash
 npm run build && npx cap sync
