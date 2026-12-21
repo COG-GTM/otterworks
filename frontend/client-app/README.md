@@ -52,7 +52,7 @@ JDK 21 installed (Gradle picks it via `gradle/gradle-daemon-jvm.properties`, eve
 ```bash
 npm run build && npx cap sync
 npx cap run android   # build & launch on an Android emulator/device
-npx cap open ios      # open in Xcode to run on an iOS simulator/device
+npx cap open ios      # open in Xcode (26.0+ for Capacitor 8) to run on an iOS simulator/device
 ```
 
 Native builds cannot use the same-origin `/api/v1` proxy, so they call the API gateway
