@@ -27,6 +27,7 @@ services/report-service/target/
 services/legacy-portal/target/
 *.class
 *.jar
+!/services/auth-service/gradle/wrapper/gradle-wrapper.jar
 
 # --- Rust ---
 services/file-service/target/

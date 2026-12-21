@@ -75,6 +75,27 @@ class AuthControllerIntegrationTest {
   }
 
   @Test
+  void register_shouldRejectPasswordOverBcryptByteLimit() throws Exception {
+    // 40 characters passes @Size(max = 128) but is 80 UTF-8 bytes.
+    String body =
+        objectMapper.writeValueAsString(
+            java.util.Map.of(
+                "email", "longpw@otterworks.dev",
+                "password", "\u00e9".repeat(40),
+                "displayName", "Long PW"));
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message")
+                .value(org.hamcrest.Matchers.containsString("password must be at most 72 bytes")));
+
+    assertThat(userRepository.existsByEmail("longpw@otterworks.dev")).isFalse();
+  }
+
+  @Test
   void register_shouldRejectInvalidEmail() throws Exception {
     String body =
         """
@@ -140,7 +161,8 @@ class AuthControllerIntegrationTest {
     String accessToken =
         registerAndGetAccessToken("update@otterworks.dev", "password123", "Original Name");
 
-    String body = """
+    String body =
+        """
         {"displayName": "Updated Name"}
         """;
 
@@ -181,6 +203,28 @@ class AuthControllerIntegrationTest {
         .perform(
             post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(loginBody))
         .andExpect(status().isOk());
+  }
+
+  @Test
+  void changePassword_shouldRejectNewPasswordOverBcryptByteLimit() throws Exception {
+    String accessToken =
+        registerAndGetAccessToken("changepw-long@otterworks.dev", "password123", "PW User");
+
+    // 40 characters passes @Size(max = 128) but is 80 UTF-8 bytes.
+    String body =
+        objectMapper.writeValueAsString(
+            java.util.Map.of("currentPassword", "password123", "newPassword", "\u00e9".repeat(40)));
+
+    mockMvc
+        .perform(
+            post("/api/v1/auth/change-password")
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.message")
+                .value(org.hamcrest.Matchers.containsString("password must be at most 72 bytes")));
   }
 
   @Test

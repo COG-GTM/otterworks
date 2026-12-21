@@ -12,21 +12,65 @@ Scenario traceability (docs/bdd/otd14-multimodal-seed-drive-bdd.md):
 from __future__ import annotations
 
 import io
+import json
 import re
 import sys
 import zipfile
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
+import requests
 
 DRIVE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(DRIVE_DIR))
 
 import catalog  # noqa: E402
 import filegen  # noqa: E402
+import generate_drive  # noqa: E402
 import taxonomy  # noqa: E402
+
+
+def auth_response(status, **body):
+    response = requests.Response()
+    response.status_code = status
+    response._content = json.dumps(body).encode()
+    return response
+
+
+def test_seed_login_surfaces_registration_password_rejection():
+    client = generate_drive.Client("http://gateway.example", "drive@example.com", "é" * 40)
+    client.s.post = Mock(side_effect=[
+        auth_response(400, message="Invalid credentials"),
+        auth_response(400, message="passwordWithinBcryptLimit: password must be at most 72 bytes"),
+    ])
+
+    with pytest.raises(requests.HTTPError, match="registration failed: .*password must be at most 72 bytes"):
+        client.login(register_if_missing=True)
+
+    assert [call.args[0].rsplit("/", 1)[-1] for call in client.s.post.call_args_list] == [
+        "login", "register",
+    ]
+
+
+@pytest.mark.parametrize("registration", [
+    auth_response(201),
+    auth_response(400, message="Email already registered"),
+])
+def test_seed_login_retries_after_registration(registration):
+    client = generate_drive.Client("http://gateway.example", "drive@example.com", "test-password")
+    client.s.post = Mock(side_effect=[
+        auth_response(400, message="Invalid credentials"),
+        registration,
+        auth_response(200, accessToken="header.eyJzdWIiOiJkcml2ZS1vd25lciJ9.signature"),
+    ])
+
+    assert client.login(register_if_missing=True).owner_id == "drive-owner"
+    assert [call.args[0].rsplit("/", 1)[-1] for call in client.s.post.call_args_list] == [
+        "login", "register", "login",
+    ]
 
 
 # ---- AC-04 / BDD-08: shared-series determinism ------------------------------

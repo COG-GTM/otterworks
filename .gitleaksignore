@@ -1,0 +1,2 @@
+# Synthetic JWT fixture in the retail seed test; contains only a test subject.
+59a613a85901613c16ec8077c58160d555a3c360:testdata/generated/retail-drive/tests/test_seed_pipeline.py:generic-api-key:67

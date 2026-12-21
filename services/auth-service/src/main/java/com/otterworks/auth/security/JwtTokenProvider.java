@@ -3,6 +3,7 @@ package com.otterworks.auth.security;
 import com.otterworks.auth.entity.User;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 public class JwtTokenProvider {
 
   private final SecretKey key;
+  private final JwtParser parser;
   private final long accessTokenExpiry;
   private final long refreshTokenExpiry;
 
@@ -27,6 +29,9 @@ public class JwtTokenProvider {
       @Value("${jwt.access-token-expiry:3600}") long accessTokenExpiry,
       @Value("${jwt.refresh-token-expiry:2592000}") long refreshTokenExpiry) {
     this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    // Tokens issued here are never compressed; refusing every `zip` algorithm keeps
+    // attacker-supplied JWS/JWE payloads from reaching JJWT's decompression path.
+    this.parser = Jwts.parser().verifyWith(key).zip().clear().and().build();
     this.accessTokenExpiry = accessTokenExpiry;
     this.refreshTokenExpiry = refreshTokenExpiry;
   }
@@ -59,7 +64,7 @@ public class JwtTokenProvider {
   }
 
   public Claims validateAndGetClaims(String token) {
-    return Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+    return parser.parseSignedClaims(token).getPayload();
   }
 
   public String validateTokenAndGetUserId(String token) {

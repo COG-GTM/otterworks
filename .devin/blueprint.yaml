@@ -105,10 +105,11 @@ initialize: |
   # The wrapper jar is gitignored and version-specific, so generate it in a scratch project.
   # Running `gradle wrapper` in the android project would configure Capacitor modules whose
   # files only exist after `npx cap sync`, which hasn't run yet.
-  curl -sL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.14.3-bin.zip
+  curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.14.9-bin.zip || exit 1
+  echo "a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff  /tmp/gradle.zip" | sha256sum -c - || exit 1
   unzip -q -o /tmp/gradle.zip -d $HOME/gradle-dist
   mkdir -p /tmp/gradle-wrapper-gen && touch /tmp/gradle-wrapper-gen/settings.gradle
-  (cd /tmp/gradle-wrapper-gen && $HOME/gradle-dist/gradle-8.14.3/bin/gradle wrapper --gradle-version 8.14.3)
+  (cd /tmp/gradle-wrapper-gen && $HOME/gradle-dist/gradle-8.14.9/bin/gradle wrapper --gradle-version 8.14.9)
   cp /tmp/gradle-wrapper-gen/gradle/wrapper/gradle-wrapper.jar \
      frontend/client-app/mobile/android/gradle/wrapper/gradle-wrapper.jar
 
