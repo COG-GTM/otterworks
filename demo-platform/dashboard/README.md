@@ -21,6 +21,8 @@ described in [`../docs/control-table-schema.md`](../docs/control-table-schema.md
 
 ## Scripts
 
+Use Node.js 22 for local development.
+
 ```bash
 npm run dev        # local dev server
 npm run build      # production build (output: standalone)
@@ -46,5 +48,5 @@ are referenced via `secretKeyRef` (never placed on argv).
 
 ## Docker
 
-Multi-stage `Dockerfile` (node:20-alpine, `output: 'standalone'`) builds a minimal runnable
+Multi-stage `Dockerfile` (node:22-alpine, `output: 'standalone'`) builds a minimal runnable
 image serving on port 3000.
