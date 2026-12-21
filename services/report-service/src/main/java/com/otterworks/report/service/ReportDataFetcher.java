@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -20,14 +21,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Fetches report data from analytics and audit services via REST.
  *
  * LEGACY PATTERNS:
  * - RestTemplate instead of WebClient (reactive) or RestClient (Spring 6.1+)
- * - Guava LoadingCache (old version 28, CVEs) instead of Caffeine or Spring Cache
+ * - Guava LoadingCache instead of Caffeine or Spring Cache
  * - Manual JSON response handling with Map<String, Object>
  * - java.util.Date parameters
  * - Commons Lang 2 StringUtils
@@ -41,7 +41,7 @@ public class ReportDataFetcher {
     private final RestTemplate restTemplate;
     private final AppConfig appConfig;
 
-    // LEGACY: Guava 28 LoadingCache. Upgrade target: Caffeine (Spring Boot default) or Spring @Cacheable
+    // LEGACY: Guava LoadingCache. Upgrade target: Caffeine (Spring Boot default) or Spring @Cacheable
     private final LoadingCache<String, List<Map<String, Object>>> dataCache;
 
     public ReportDataFetcher(RestTemplate restTemplate, AppConfig appConfig) {
@@ -50,7 +50,7 @@ public class ReportDataFetcher {
 
         this.dataCache = CacheBuilder.newBuilder()
                 .maximumSize(100)
-                .expireAfterWrite(5, TimeUnit.MINUTES)
+                .expireAfterWrite(Duration.ofMinutes(5))
                 .build(new CacheLoader<String, List<Map<String, Object>>>() {
                     @Override
                     public List<Map<String, Object>> load(String key) throws Exception {
