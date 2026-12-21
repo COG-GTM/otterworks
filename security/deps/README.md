@@ -91,10 +91,9 @@ Each module names `tool` candidates most-pinned first — its checked-in wrapper
 elsewhere in CI, then the tool on `PATH`. The first candidate that can actually
 start runs both the suite and the dependency tree, and every report names it, so
 the evidence says which toolchain produced it. A module whose candidates all fail
-is reported `unmeasured` (exit 2), never clean: `services/auth-service` ships a
-wrapper with no `gradle-wrapper.jar`, and `./mvnw` cannot pin anything on a
-machine that cannot reach its distribution, so the fallback keeps the estate
-measured instead of silently skipping a module.
+is reported `unmeasured` (exit 2), never clean. If a wrapper cannot reach its
+distribution, the fallback keeps the module measured instead of silently
+skipping it.
 
 ## Adding a module
 

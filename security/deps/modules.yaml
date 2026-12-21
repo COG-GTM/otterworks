@@ -63,8 +63,7 @@ modules:
     java_home:
       - $JAVA_HOME_17_X64
       - /usr/lib/jvm/java-17-openjdk-amd64
-    # The wrapper pins 9.9.4 but ships no gradle-wrapper.jar, so it only resolves where
-    # one has been generated; otherwise the pinned `gradle` on PATH measures it.
+    # Prefer the 9.9.4 wrapper; fall back to the pinned `gradle` on PATH if needed.
     tool:
       - ./gradlew
       - gradle

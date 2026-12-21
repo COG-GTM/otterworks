@@ -208,9 +208,8 @@ def resolve_tool(
     """First candidate build tool that can actually start in this module.
 
     Candidates are ordered most-pinned first (a checked-in wrapper, then the tool on
-    PATH): the wrapper pins the version the module is built with everywhere else, but a
-    wrapper is not always usable — `services/auth-service` ships no `gradle-wrapper.jar`,
-    and `./mvnw` cannot pin anything on a machine that cannot reach the distribution.
+    PATH): the wrapper pins the version the module is built with everywhere else, but
+    it cannot start on a machine that cannot reach its uncached distribution.
     Falling back keeps the module measured; the tool that did it is named in the report.
     """
     env = dict(os.environ)
