@@ -273,20 +273,20 @@ runs-on: windows
 initialize: |
   export npm_config_audit=false npm_config_fund=false npm_config_loglevel=error
 
-  # Prefer Node >=22. Vite 8 is happy on the image's 20.19, but electron@43 and its toolchain
-  # (@electron/get, @electron/rebuild, node-abi) declare engines >=22.12 and spray EBADENGINE
-  # warnings -- today only warnings, but a latent breakage. Best-effort and fully guarded: if no
-  # package manager is present the existing Node is kept and the build continues unchanged.
-  major=$(node -v 2>/dev/null | sed 's/^v//' | cut -d. -f1)
-  if [ -n "$major" ] && [ "$major" -lt 22 ]; then
+  # Match the desktop package's engine floor before installing its dependencies.
+  desktop_node_supported() {
+    node -e 'const [major, minor, patch] = process.versions.node.split(".").map(Number); process.exit(major === 22 && (minor > 22 || minor === 22 && patch >= 2) || major === 24 && minor >= 15 || major >= 26 ? 0 : 1)'
+  }
+  if ! desktop_node_supported; then
     if command -v winget >/dev/null 2>&1; then
       winget install --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements || true
     elif command -v choco >/dev/null 2>&1; then
       choco install nodejs-lts -y --no-progress || true
     else
-      echo "No winget/choco available; keeping Node $major (EBADENGINE warnings expected)."
+      echo "No winget/choco available to upgrade Node."
     fi
   fi
+  desktop_node_supported || { echo "Desktop requires Node 22.22.2+, 24.15.0+, or 26+ on supported release lines; restart the shell after upgrading."; exit 1; }
 
   # Web client: deps + production bundle. The Electron shell serves frontend/client-app/dist.
   (cd frontend/client-app && npm ci && npm run build) || { echo "client-app setup failed"; exit 1; }
