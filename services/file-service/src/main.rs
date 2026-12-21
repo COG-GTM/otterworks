@@ -98,6 +98,7 @@ async fn main() -> std::io::Result<()> {
                     .route("/{folder_id}", web::delete().to(handlers::delete_folder)),
             )
     })
+    .auto_h2c(false)
     .bind(format!("0.0.0.0:{port}"))?
     .run()
     .await
