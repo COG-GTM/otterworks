@@ -46,17 +46,19 @@ class JwtTokenProviderTest {
   }
 
   @Test
-  void validateAndGetClaims_rejectsCompressedJwe_CVE_2026_142242() {
-    String compressedJwe =
+  void validateAndGetClaims_rejectsJwe() {
+    // No decryption key is configured, so JWE is rejected before decryption and its
+    // payload can never reach decompression; the zip policy is covered by the JWS test.
+    String jwe =
         Jwts.builder()
             .subject(UUID.randomUUID().toString())
             .compressWith(Jwts.ZIP.DEF)
             .encryptWith(Jwts.ENC.A256GCM.key().build(), Jwts.ENC.A256GCM)
             .compact();
 
-    assertThatThrownBy(() -> jwtTokenProvider.validateAndGetClaims(compressedJwe))
+    assertThatThrownBy(() -> jwtTokenProvider.validateAndGetClaims(jwe))
         .isInstanceOf(JwtException.class);
-    assertThat(jwtTokenProvider.isTokenValid(compressedJwe)).isFalse();
+    assertThat(jwtTokenProvider.isTokenValid(jwe)).isFalse();
   }
 
   @Test
