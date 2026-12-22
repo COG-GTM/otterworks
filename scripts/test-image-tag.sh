@@ -8,6 +8,9 @@
 # values so a stray value cannot add fields. No cluster or AWS access is needed.
 # ------------------------------------------------------------------------------
 set -uo pipefail
+# Bash regex brackets are locale-dependent; test under a UTF-8 locale when one
+# exists, since that is where ranges like A-Z can match accented letters.
+if locale -a 2>/dev/null | grep -qix 'en_US.utf-\?8'; then export LC_ALL=en_US.UTF-8; fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -20,12 +23,13 @@ BAD_TAGS=(
   $'main\nimage.pullPolicy=Always'
   'main=x'
   '-main'
+  'mäin'
   ''
 )
 NL=$'\n'
 
 echo "deploy-tenant.sh / inject-bug.sh reject malformed --image-tag:"
-for tag in "${BAD_TAGS[@]:0:4}"; do
+for tag in "${BAD_TAGS[@]:0:5}"; do
   label="${tag//${NL}/\\n}"
   out="$(/bin/bash "${REPO_ROOT}/scripts/deploy-tenant.sh" t1 --image-tag "${tag}" 2>&1)"; rc=$?
   if [ "${rc}" -ne 0 ] && [[ "${out}" == *"not a valid image tag"* ]]; then
@@ -77,6 +81,25 @@ if command -v helm >/dev/null 2>&1; then
       nope "${name}: image renders as '${images//${NL}/, }' (rc=${rc})"
     fi
   done
+
+  # A valid tag must reach Helm through the values file intact: run the real
+  # code-variant path against stub kubectl/helm, then render what it handed over.
+  stub="$(mktemp -d)"
+  printf '#!/bin/sh\nexit 0\n' > "${stub}/kubectl"
+  cat > "${stub}/helm" <<STUB
+#!/usr/bin/env bash
+while [ \$# -gt 0 ]; do [ "\$1" = -f ] && cp "\$2" "${stub}/values.json"; shift; done
+STUB
+  chmod +x "${stub}/kubectl" "${stub}/helm"
+  PATH="${stub}:${PATH}" /bin/bash "${REPO_ROOT}/scripts/inject-bug.sh" t1 code-variant --image-tag 123 >/dev/null 2>&1; rc=$?
+  out="$(helm template t "${REPO_ROOT}/infrastructure/helm/file-service" -f "${stub}/values.json" \
+    --set image.repository=r --show-only templates/deployment.yaml 2>&1)"
+  if [ "${rc}" -eq 0 ] && grep -q '^ *image: "r:123"$' <<<"${out}"; then
+    ok "inject-bug.sh hands tag 123 to helm as image \"r:123\""
+  else
+    nope "inject-bug.sh values file did not render image \"r:123\" (rc=${rc})"
+  fi
+  rm -rf "${stub}"
 else
   echo "  skip - helm not installed; chart rendering not checked"
 fi
