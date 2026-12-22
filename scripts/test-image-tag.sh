@@ -67,6 +67,15 @@ if command -v helm >/dev/null 2>&1; then
     else
       nope "${name}: pullPolicy injected into manifest (rc=${rc})"
     fi
+    # Every rendered image (Deployments and the analytics CronJob) must be the
+    # exact repository:tag, including numeric tags that --set turns into ints.
+    out="$(helm template t "${chart}" --set image.repository=r --set image.tag=123 2>&1)"; rc=$?
+    images="$(grep -E '^ +image:' <<<"${out}" | sed -E 's/^ +//' | sort -u)"
+    if [ "${rc}" -eq 0 ] && [ "${images}" = 'image: "r:123"' ]; then
+      ok "${name}: image renders as \"r:123\""
+    else
+      nope "${name}: image renders as '${images//${NL}/, }' (rc=${rc})"
+    fi
   done
 else
   echo "  skip - helm not installed; chart rendering not checked"
