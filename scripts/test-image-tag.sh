@@ -64,9 +64,12 @@ if command -v helm >/dev/null 2>&1; then
     [ -f "${chart}/Chart.yaml" ] || continue
     [ -f "${chart}/templates/deployment.yaml" ] || continue
     out="$(helm template t "${chart}" --set-string image.tag=main \
-      --set-string "image.pullPolicy=${injected}" --show-only templates/deployment.yaml 2>&1)"; rc=$?
+      --set-string "image.pullPolicy=${injected}" 2>&1)"; rc=$?
+    # Every imagePullPolicy (Deployments and the analytics CronJob) must be quoted.
+    policies="$(grep -c 'imagePullPolicy:' <<<"${out}")"
+    quoted="$(grep -c 'imagePullPolicy: "Always\\n' <<<"${out}")"
     if [ "${rc}" -eq 0 ] && ! grep -q '^ *privileged: true' <<<"${out}" &&
-       grep -q 'imagePullPolicy: "Always\\n' <<<"${out}"; then
+       [ "${quoted}" -ge 1 ] && [ "${quoted}" -eq "${policies}" ]; then
       ok "${name}: multi-line pullPolicy stays one quoted scalar"
     else
       nope "${name}: pullPolicy injected into manifest (rc=${rc})"
