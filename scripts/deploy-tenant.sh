@@ -58,6 +58,9 @@ done
 
 [ -n "${ATTENDEE_ID}" ] || { err "Usage: $0 <ATTENDEE_ID> [--tier A|B] [--image-tag TAG] [--branch BRANCH] [--ttl 8h|never] [--profile core|full]"; exit 1; }
 case "${TIER}" in A|B) ;; *) err "--tier must be A or B"; exit 1 ;; esac
+if [ -n "${IMAGE_TAG_OVERRIDE}" ] && ! [[ "${IMAGE_TAG_OVERRIDE}" =~ ${IMAGE_TAG_RE} ]]; then
+  err "--image-tag is not a valid image tag"; exit 1
+fi
 case "${PROFILE}" in core|full) ;; *) err "--profile must be core or full"; exit 1 ;; esac
 mapfile -t TENANT_SERVICES < <(profile_services "${PROFILE}")
 
@@ -435,8 +438,16 @@ deploy_service() {
     warn "No image in ECR for ${service}; skipping."
     return 0
   fi
+  if ! [[ "${tag}" =~ ${IMAGE_TAG_RE} ]]; then
+    warn "Invalid image tag for ${service}; skipping."
+    return 1
+  fi
 
   build_helm_args "${service}"
+  # Image values go in a file, not --set, so Helm never parses them as key=value lists.
+  local image_file; image_file="$(mktemp)"
+  jq -n --arg repo "${ECR_REGISTRY}/${ECR_PREFIX}${service}" --arg tag "${tag}" \
+    '{image: {repository: $repo, tag: $tag}}' > "${image_file}"
   local secret_file="" secret_args=()
   if [ "${#SECRET_KV[@]}" -gt 0 ]; then
     secret_file="$(mktemp)"; chmod 600 "${secret_file}"
@@ -449,12 +460,12 @@ deploy_service() {
   log "Deploying ${service} (tag ${tag})..."
   helm upgrade --install "${service}" "${chart_dir}" \
     --namespace "${NS}" \
-    --set image.repository="${ECR_REGISTRY}/${ECR_PREFIX}${service}" \
-    --set image.tag="${tag}" \
+    -f "${image_file}" \
     "${EXTRA_ARGS[@]}" \
     "${secret_args[@]}" \
     --timeout 4m \
     && local rc=0 || local rc=1
+  rm -f "${image_file}"
   [ -n "${secret_file}" ] && rm -f "${secret_file}"
   if [ "${rc}" -ne 0 ]; then
     warn "Helm deploy failed for ${service}"

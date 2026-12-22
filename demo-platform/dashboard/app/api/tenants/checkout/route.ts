@@ -3,7 +3,7 @@ import { withSession, json, error } from "@/lib/api";
 import { appendAudit, checkout } from "@/lib/control";
 import { createRunnerJob } from "@/lib/jobs";
 import { env } from "@/lib/env";
-import { isNeverTtl, isValidId, randomIdSuffix, sanitizeId, ttlToSeconds } from "@/lib/util";
+import { IMAGE_TAG_RE, isNeverTtl, isValidId, randomIdSuffix, sanitizeId, ttlToSeconds } from "@/lib/util";
 import type { CheckoutRequest, TenantTier } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -21,6 +21,7 @@ export const POST = withSession(async (req: NextRequest, { actor }) => {
     typeof body.branch === "string" && body.branch.trim() ? body.branch.trim() : `workshop-${id}`;
   const tier: TenantTier = body.tier === "B" ? "B" : "A";
   const imageTag = typeof body.image_tag === "string" && body.image_tag ? body.image_tag : undefined;
+  if (imageTag !== undefined && !IMAGE_TAG_RE.test(imageTag)) return error(400, "invalid image_tag");
 
   // "never" and persistent:true are the same request; accept either spelling so
   // a caller cannot end up with a tenant it believes is perpetual while the

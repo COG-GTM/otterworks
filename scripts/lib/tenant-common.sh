@@ -87,6 +87,15 @@ branch_tag_slug() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g'
 }
 
+# Docker tag grammar; must match IMAGE_TAG_RE in demo-platform/dashboard/lib/util.ts.
+# Every tag ends up in a Helm value: anything outside this (commas, '=', line
+# breaks) could set other chart values or reshape the rendered manifest.
+# Letters are spelled out because ranges like A-Z also match accented letters
+# in UTF-8 locales.
+_TAG_CHARS='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_'
+# shellcheck disable=SC2034
+IMAGE_TAG_RE="^[${_TAG_CHARS}][${_TAG_CHARS}.-]{0,127}\$"
+
 # The tag a tenant's own build is published under. Keyed by tenant id, not by
 # branch: several repositories (this one and its forks) push to one registry and
 # would otherwise both claim `branch-demo-x`, each serving the other's build.
