@@ -32,6 +32,10 @@ done
 [ -n "${ATTENDEE_ID}" ] && [ -n "${SCENARIO}" ] || {
   err "Usage: $0 <ATTENDEE_ID> <list|reset|scenario> [--image-tag TAG]"; exit 1; }
 
+if [ -n "${IMAGE_TAG_ARG}" ] && ! [[ "${IMAGE_TAG_ARG}" =~ ${IMAGE_TAG_RE} ]]; then
+  err "--image-tag is not a valid image tag"; exit 1
+fi
+
 require_bins kubectl
 NS="$(tenant_namespace "${ATTENDEE_ID}")"
 
@@ -125,8 +129,12 @@ if [ "${SCENARIO}" = "code-variant" ]; then
   [ -n "${IMAGE_TAG_ARG}" ] || { err "code-variant requires --image-tag <variant-tag>"; exit 1; }
   svc="${VARIANT_SERVICE:-file-service}"
   log "Swapping ${svc} in ${NS} to variant image tag ${IMAGE_TAG_ARG}..."
+  image_file="$(mktemp)"
+  jq -n --arg tag "${IMAGE_TAG_ARG}" '{image: {tag: $tag}}' > "${image_file}"
   helm upgrade "${svc}" "${REPO_ROOT}/infrastructure/helm/${svc}" -n "${NS}" --reuse-values \
-    --set image.tag="${IMAGE_TAG_ARG}"
+    -f "${image_file}" && rc=0 || rc=1
+  rm -f "${image_file}"
+  [ "${rc}" -eq 0 ] || exit 1
   log "Applied. Rollback: re-run deploy-tenant.sh ${ATTENDEE_ID} (golden tag)."
   exit 0
 fi

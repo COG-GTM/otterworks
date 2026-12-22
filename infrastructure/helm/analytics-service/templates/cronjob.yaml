@@ -34,8 +34,8 @@ spec:
           restartPolicy: Never
           containers:
             - name: usage-rollup
-              image: "{{ .Values.image.repository }}:{{ required "image.tag must be set (ECR uses IMMUTABLE tags)" .Values.image.tag }}"
-              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              image: {{ printf "%s:%s" .Values.image.repository (required "image.tag must be set (ECR uses IMMUTABLE tags)" .Values.image.tag) | quote }}
+              imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
               command: ["java"]
               args:
                 - "-cp"
