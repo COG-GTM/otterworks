@@ -127,6 +127,7 @@ fi
 # --- Variant-image scenario ---
 if [ "${SCENARIO}" = "code-variant" ]; then
   [ -n "${IMAGE_TAG_ARG}" ] || { err "code-variant requires --image-tag <variant-tag>"; exit 1; }
+  require_bins helm jq
   svc="${VARIANT_SERVICE:-file-service}"
   log "Swapping ${svc} in ${NS} to variant image tag ${IMAGE_TAG_ARG}..."
   image_file="$(mktemp)"
