@@ -64,6 +64,7 @@ jobs:
             demo-platform:
               - 'demo-platform/**'
               - 'scripts/**'
+              - 'infrastructure/helm/**'
             infrastructure:
               - 'infrastructure/**'
             report-service:
