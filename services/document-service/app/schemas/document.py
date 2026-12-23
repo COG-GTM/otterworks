@@ -128,3 +128,44 @@ class DocumentFromTemplate(BaseModel):
     title: str = Field(..., min_length=1, max_length=500)
     owner_id: UUID
     folder_id: UUID | None = None
+
+
+# ---- Pin schemas ----
+
+
+class DocumentPinCreate(BaseModel):
+    label: str | None = Field(default=None, max_length=100)
+
+
+class DocumentPinResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    document_id: UUID
+    label: str | None
+    position: int
+    pinned_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class PinnedDocumentSummary(BaseModel):
+    pin_id: UUID
+    document_id: UUID
+    title: str
+    content_type: str
+    word_count: int
+    version: int
+    version_count: int
+    comment_count: int
+    label: str | None
+    position: int
+    pinned_at: datetime
+    updated_at: datetime
+
+
+class PinnedDocumentListResponse(BaseModel):
+    items: list[PinnedDocumentSummary]
+    total: int
+    page: int
+    size: int
+    pages: int

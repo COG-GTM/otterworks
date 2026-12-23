@@ -19,13 +19,18 @@ from app.schemas.document import (
     DocumentFromTemplate,
     DocumentListResponse,
     DocumentPatch,
+    DocumentPinCreate,
+    DocumentPinResponse,
     DocumentResponse,
     DocumentUpdate,
     DocumentVersionResponse,
+    PinnedDocumentListResponse,
+    PinnedDocumentSummary,
 )
 from app.services.document_query_repository import DocumentQueryRepository
 from app.services.document_service import DocumentService
 from app.services.export_archive import ExportArchive
+from app.services.pin_service import DocumentPinService, PinLimitExceededError
 from app.services.share_link import ShareLinkService
 
 logger = structlog.get_logger()
@@ -338,6 +343,27 @@ async def list_documents_no_slash(
     return await _do_list_documents(effective_owner, folder_id, page, size, db)
 
 
+@router.get("/pinned", response_model=PinnedDocumentListResponse)
+async def list_pinned_documents(
+    request: Request,
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    """List pinned documents for the authenticated user."""
+    await _maybe_inject_latency()
+    user_id = _require_user_id(request)
+    pin_service = DocumentPinService(db)
+    rows, total = await pin_service.list_pinned(user_id, page=page, size=size)
+    return PinnedDocumentListResponse(
+        items=[PinnedDocumentSummary.model_validate(row) for row in rows],
+        total=total,
+        page=page,
+        size=size,
+        pages=DocumentService.paginate(total, page, size),
+    )
+
+
 @router.get("/{document_id}", response_model=DocumentResponse)
 async def get_document(
     document_id: UUID,
@@ -458,6 +484,55 @@ async def restore_version(
         version_id=str(version_id),
     )
     return document
+
+
+@router.post(
+    "/{document_id}/pin",
+    response_model=DocumentPinResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def pin_document(
+    document_id: UUID,
+    request: Request,
+    body: DocumentPinCreate | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Pin a document to the authenticated user's workspace."""
+    await _maybe_inject_latency()
+    user_id = _require_user_id(request)
+    service = DocumentService(db)
+    document = await service.get(document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    pin_service = DocumentPinService(db)
+    try:
+        pin = await pin_service.pin_document(
+            user_id=user_id,
+            document_id=document_id,
+            label=body.label if body else None,
+        )
+    except PinLimitExceededError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    logger.info("document_pinned", document_id=str(document_id), user_id=str(user_id))
+    return pin
+
+
+@router.delete("/{document_id}/pin", status_code=status.HTTP_204_NO_CONTENT)
+async def unpin_document(
+    document_id: UUID,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Remove a document from the authenticated user's pinned workspace items."""
+    await _maybe_inject_latency()
+    user_id = _require_user_id(request)
+    pin_service = DocumentPinService(db)
+    removed = await pin_service.unpin_document(user_id=user_id, document_id=document_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Pin not found")
+    logger.info("document_unpinned", document_id=str(document_id), user_id=str(user_id))
 
 
 @router.post("/{document_id}/share")
