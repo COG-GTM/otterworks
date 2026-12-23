@@ -11,6 +11,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Full-context test: the whole modular monolith boots and every module's routes are wired. */
 @SpringBootTest
@@ -32,7 +33,9 @@ class LegacyPortalApplicationTest {
         mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
     }
 
+    // Rolled back because every test context in the JVM shares one in-memory database.
     @Test
+    @Transactional
     void announcementsModuleRoundTrips() throws Exception {
         mockMvc.perform(
                         post("/api/announcements")
