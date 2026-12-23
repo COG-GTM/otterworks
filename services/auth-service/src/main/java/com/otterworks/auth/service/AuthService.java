@@ -76,6 +76,20 @@ public class AuthService {
   }
 
   @Transactional
+  public AuthResponse loginWithMagicLink(UUID userId) {
+    User user =
+        userRepository
+            .findById(userId)
+            .orElseThrow(() -> new IllegalArgumentException("Invalid or expired magic link"));
+
+    user.setLastLoginAt(Instant.now());
+    userRepository.save(user);
+
+    log.info("User logged in via magic link: email={}", user.getEmail());
+    return buildAuthResponse(user);
+  }
+
+  @Transactional
   public AuthResponse refreshToken(String token) {
     String jti = jwtTokenProvider.extractJti(token);
     String userId = jwtTokenProvider.validateRefreshTokenAndGetUserId(token);

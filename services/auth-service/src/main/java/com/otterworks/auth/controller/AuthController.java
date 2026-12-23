@@ -2,6 +2,7 @@ package com.otterworks.auth.controller;
 
 import com.otterworks.auth.dto.*;
 import com.otterworks.auth.service.AuthService;
+import com.otterworks.auth.service.MagicLinkService;
 import com.otterworks.auth.service.UserService;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -19,10 +20,13 @@ public class AuthController {
 
   private final AuthService authService;
   private final UserService userService;
+  private final MagicLinkService magicLinkService;
 
-  public AuthController(AuthService authService, UserService userService) {
+  public AuthController(
+      AuthService authService, UserService userService, MagicLinkService magicLinkService) {
     this.authService = authService;
     this.userService = userService;
+    this.magicLinkService = magicLinkService;
   }
 
   @PostMapping("/register")
@@ -35,6 +39,18 @@ public class AuthController {
   public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
     AuthResponse response = authService.login(request);
     return ResponseEntity.ok(response);
+  }
+
+  @PostMapping("/magic-link")
+  public ResponseEntity<Void> requestMagicLink(@Valid @RequestBody MagicLinkRequest request) {
+    magicLinkService.requestMagicLink(request.getEmail());
+    return ResponseEntity.accepted().build();
+  }
+
+  @PostMapping("/magic-link/verify")
+  public ResponseEntity<AuthResponse> verifyMagicLink(
+      @Valid @RequestBody MagicLinkVerifyRequest request) {
+    return ResponseEntity.ok(magicLinkService.verify(request.getToken()));
   }
 
   @PostMapping("/refresh")
