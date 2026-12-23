@@ -209,6 +209,7 @@ class MagicLinkIntegrationTest {
 
     verify(magicLinkSender, never()).send(any(), anyString());
     assertThat(redisTemplate.keys(TOKEN_KEYS)).isEmpty();
+    assertThat(redisTemplate.hasKey("auth:magic-link:decoy")).isTrue();
     requestLink(EMAIL).andExpect(status().isAccepted()).andExpect(content().string(""));
   }
 

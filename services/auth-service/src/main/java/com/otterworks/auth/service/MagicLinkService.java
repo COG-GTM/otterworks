@@ -13,6 +13,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +26,7 @@ public class MagicLinkService {
 
   static final String TOKEN_KEY_PREFIX = "auth:magic-link:token:";
   static final String RATE_KEY_PREFIX = "auth:magic-link:rate:";
+  static final String DECOY_KEY = "auth:magic-link:decoy";
   static final Duration TOKEN_TTL = Duration.ofMinutes(15);
   static final int MAX_REQUESTS_PER_WINDOW = 5;
   static final Duration RATE_WINDOW = Duration.ofHours(1);
@@ -69,7 +71,18 @@ public class MagicLinkService {
   public void requestMagicLink(String email) {
     // Checked before the user lookup so a 429 does not reveal whether the account exists.
     enforceRateLimit(email);
-    userRepository.findByEmail(email).ifPresent(this::issueToken);
+    Optional<User> user = userRepository.findByEmail(email);
+
+    // Unknown emails do the same token and Redis work, so timing does not reveal accounts either.
+    String token = newToken();
+    String key = tokenKey(token);
+    redisTemplate
+        .opsForValue()
+        .set(
+            user.isPresent() ? key : DECOY_KEY,
+            user.map(User::getId).orElseGet(UUID::randomUUID).toString(),
+            TOKEN_TTL);
+    user.ifPresent(recipient -> deliver(recipient, token));
   }
 
   public AuthResponse verify(String token) {
@@ -93,12 +106,13 @@ public class MagicLinkService {
     }
   }
 
-  private void issueToken(User user) {
+  private String newToken() {
     byte[] bytes = new byte[TOKEN_BYTES];
     secureRandom.nextBytes(bytes);
-    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    redisTemplate.opsForValue().set(tokenKey(token), user.getId().toString(), TOKEN_TTL);
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+  }
 
+  private void deliver(User user, String token) {
     try {
       magicLinkSender.send(user, token);
     } catch (RuntimeException e) {
