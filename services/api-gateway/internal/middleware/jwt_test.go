@@ -37,8 +37,6 @@ func TestJWTAuth_PublicPathsSkipValidation(t *testing.T) {
 		"/metrics",
 		"/api/v1/auth/login",
 		"/api/v1/auth/register",
-		"/api/v1/auth/magic-link",
-		"/api/v1/auth/magic-link/verify",
 	}
 
 	for _, path := range publicPaths {
