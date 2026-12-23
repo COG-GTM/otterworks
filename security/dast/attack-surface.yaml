@@ -30,6 +30,8 @@ routes:
     public:
       - POST /api/v1/auth/login
       - POST /api/v1/auth/register
+      - POST /api/v1/auth/magic-link
+      - POST /api/v1/auth/magic-link/verify
     expect:
       - failed logins are throttled or locked out per account
       - responses never contain password, passwordHash, salt, or mfaSecret

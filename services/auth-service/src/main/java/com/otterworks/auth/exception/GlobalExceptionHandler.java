@@ -43,6 +43,11 @@ public class GlobalExceptionHandler {
     return buildErrorResponse(HttpStatus.FORBIDDEN, "Access denied");
   }
 
+  @ExceptionHandler(RateLimitExceededException.class)
+  public ResponseEntity<Map<String, Object>> handleRateLimit(RateLimitExceededException ex) {
+    return buildErrorResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
+  }
+
   @ExceptionHandler(Exception.class)
   public ResponseEntity<Map<String, Object>> handleGeneral(Exception ex) {
     log.error("Unhandled exception", ex);
